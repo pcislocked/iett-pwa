@@ -1,6 +1,25 @@
 {
-  "updatedAt": "2026-11-26",
+  "updatedAt": "2026-12-03",
   "releases": [
+    {
+      "version": "0.4.13.1",
+      "date": "2026-12-03",
+      "title": {
+        "tr": "Tuşlu Telefon (Qin F22) Uyumluluğu ve D-pad Gezinme",
+        "en": "Keypad Phone (Qin F22) Compatibility and D-pad Navigation"
+      },
+      "changes": {
+        "tr": [
+          "Eski Android WebView'larda içeriğin boş görünmesine yol açan ekran yüksekliği hatası düzeltildi; dar ekranlarda alt çubuk sığacak şekilde ayarlandı.",
+          "Donanım D-pad / ok tuşlarıyla odak gezinmesi ve görünür odak halkası eklendi."
+        ],
+        "en": [
+          "Fixed the viewport height collapse that left content blank on older Android WebViews; the bottom bar now fits narrow screens.",
+          "Added hardware D-pad / arrow-key focus navigation with a visible focus ring."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.13.1"
+    },
     {
       "version": "0.4.13",
       "date": "2026-11-26",

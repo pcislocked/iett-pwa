@@ -106,8 +106,9 @@ export default function AppBar() {
   return (
     <div
       className="flex-none safe-area-pb bg-surface-card border-t border-surface-border"
+      data-dpad-bar=""
     >
-      <div className="flex items-end justify-center gap-8 px-6 py-2.5">
+      <div className="flex items-end justify-around gap-1 px-1 py-2.5 min-[360px]:justify-center min-[360px]:gap-8 min-[360px]:px-6">
         <AppBtn icon={<IconBack />}     label={t('nav.back', { defaultValue: 'Geri' })}    dim={isHome}      onPress={() => navigate(-1)} />
         <AppBtn icon={<IconHome />}     label={t('nav.home', { defaultValue: 'Ana' })}     active={isHome}   onPress={() => { if (location.pathname !== '/') navigate('/') }} />
         <AppBtn icon={<IconSearch />}   label={t('nav.search', { defaultValue: 'Ara' })}     active={isSearch} onPress={() => { if (!isSearch) navigate('/search') }} />
