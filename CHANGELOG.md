@@ -3,6 +3,17 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.4.13.1] - 2026-12-03
+### Fixed
+- **Older WebView viewport collapse (Qin F22):** `h-svh` (Chrome 108+) replaced by `.app-shell` with `100%` / `100vh` / `100svh` cascade fallbacks so content no longer renders blank above a top-pinned AppBar.
+- **Narrow screens:** AppBar spacing adapts below 360px so all four buttons fit on 240px QVGA screens.
+- **Route chip tint:** hex alpha fallback for `color-mix()` on Chrome < 111.
+
+### Added
+- **D-pad navigation (`useDpadNavigation`):** geometric arrow-key focus movement, modal scoping, text-input/map/slider exclusions, native scroll when no target, and a visible `:focus-visible` ring.
+
+---
+
 ## [0.4.12.3] - 2026-10-29
 ### Fixed
 - **iOS Standalone PWA Refresh Loop:** Permanently resolved infinite reload cycle on iOS WebKit standalone PWAs by adding a 60-second cooldown lock via `localStorage` in `forceReloadForNewVersion` and adding `Cache-Control: no-cache, no-store, must-revalidate` to SPA fallback paths in `nginx.conf`.

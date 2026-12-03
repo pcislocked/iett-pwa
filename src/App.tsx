@@ -7,6 +7,7 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 import InstallBanner from '@/components/InstallBanner'
 import { useInstallBanner } from '@/hooks/useInstallBanner'
 import { useKioskMode } from '@/hooks/useKioskMode'
+import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
 import { MAIN_PATHS } from '@/routes'
@@ -287,10 +288,11 @@ function InstallBannerWrapper() {
 }
 
 function AppShell() {
+  useDpadNavigation()
   const isKiosk = useKioskMode()
   const isIOS = isIOSDevice()
   return (
-    <div className="flex flex-col h-svh bg-[var(--color-bg)] overflow-hidden">
+    <div className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden">
       <OrientationGuard />
       {isIOS && (
         <div

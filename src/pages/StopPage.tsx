@@ -1525,7 +1525,7 @@ export default function StopPage() {
                       isActive
                         ? { backgroundColor: color, borderColor: color }
                         : isTop3
-                        ? { borderColor: color, color, backgroundColor: `color-mix(in srgb, ${color} 15%, transparent)` }
+                        ? { borderColor: color, color, backgroundColor: /^#[0-9a-f]{6}$/i.test(color) ? `${color}26` : `color-mix(in srgb, ${color} 15%, transparent)` }
                         : {}
                     }
                     className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
