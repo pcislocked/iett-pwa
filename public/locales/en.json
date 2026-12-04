@@ -345,6 +345,7 @@
     "forceRefresh": "Force Refresh",
     "completed": "Completed",
     "pending": "Pending",
+    "active": "Active",
     "reconnect": "Reconnect",
     "verifyingCaptcha": "Verifying Captcha...",
     "loadingData": "Loading vehicle data...",

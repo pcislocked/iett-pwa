@@ -345,6 +345,7 @@
     "forceRefresh": "⠀",
     "completed": "⠀",
     "pending": "⠀",
+    "active": "⠀",
     "reconnect": "⠀",
     "verifyingCaptcha": "⠀",
     "loadingData": "⠀",
