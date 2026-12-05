@@ -2,15 +2,18 @@ import { useState, useCallback } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 export const TILE_URLS = {
-  light: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-  dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 }
 
 export const TILE_ATTRIBUTION = {
-  esri: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+  esri: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  carto: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
   satellite: 'Tiles &copy; Esri &mdash; Source: Esri',
 }
+
+export const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd']
 
 export function useMapTiles() {
   const { theme } = useTheme()
@@ -41,10 +44,19 @@ export function useMapTiles() {
       ? TILE_URLS.light
       : TILE_URLS.dark
 
-  const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.esri
+  const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.carto
+  const currentSubdomains = satellite ? undefined : CARTO_SUBDOMAINS
 
   const mapClassName = satellite ? 'map-satellite' : 'map-base'
   const tileClassName = satellite ? 'leaflet-tiles-satellite' : 'leaflet-tiles-base'
 
-  return { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName }
+  return {
+    currentUrl,
+    currentAttribution,
+    currentSubdomains,
+    satellite,
+    toggleSatellite,
+    mapClassName,
+    tileClassName,
+  }
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useMapTiles, TILE_URLS, TILE_ATTRIBUTION } from '../useMapTiles'
+import { useMapTiles, TILE_URLS, TILE_ATTRIBUTION, CARTO_SUBDOMAINS } from '../useMapTiles'
 import { applyTheme } from '../useTheme'
 
 describe('useMapTiles hook', () => {
@@ -14,7 +14,8 @@ describe('useMapTiles hook', () => {
 
     expect(result.current.satellite).toBe(false)
     expect(result.current.currentUrl).toBe(TILE_URLS.dark)
-    expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.esri)
+    expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.carto)
+    expect(result.current.currentSubdomains).toEqual(CARTO_SUBDOMAINS)
     expect(result.current.mapClassName).toBe('map-base')
     expect(result.current.tileClassName).toBe('leaflet-tiles-base')
   })
