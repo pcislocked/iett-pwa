@@ -680,7 +680,7 @@ export default function StopPage() {
 
   useBottomBar(bottomBarTabs)
 
-  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
+  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, forceRefresh: forceRefreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
 
   const maxGpsTime = useMemo(() => {
     if (!arrivals || arrivals.length === 0 || !lastUpdated) return null
@@ -1463,8 +1463,7 @@ export default function StopPage() {
           ) : (
             <PullToRefresh
               onRefresh={async () => {
-                refreshArrivals()
-                await new Promise(r => setTimeout(r, 600))
+                await refreshArrivals()
               }}
             >
               {arrivalsContent}
@@ -1567,7 +1566,7 @@ export default function StopPage() {
           <TimestampInfoModal
             key="info-modal"
             onClose={() => setShowInfo(false)}
-            onForceRefresh={() => refreshArrivals()}
+            onForceRefresh={() => { void forceRefreshArrivals() }}
             lastUpdated={lastUpdated}
             iettUpdatedAt={iettUpdatedAt}
             maxGpsTime={maxGpsTime}
