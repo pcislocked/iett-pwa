@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
 
+function isAbortErr(err: unknown): boolean {
+  return (
+    (err instanceof DOMException || err instanceof Error) &&
+    err.name === 'AbortError'
+  )
+}
+
 export function useArrivals(dcode: string, via?: string) {
   const queryClient = useQueryClient()
   const forceAbortRef = useRef<AbortController | null>(null)
@@ -27,18 +34,35 @@ export function useArrivals(dcode: string, via?: string) {
     forceAbortRef.current?.abort()
     const controller = new AbortController()
     forceAbortRef.current = controller
+    const key = ['arrivals', dcode, via] as const
+
+    await queryClient.cancelQueries({ queryKey: key })
+    if (!mountedRef.current || controller.signal.aborted) return
+
     try {
-      const fresh = await api.stops.arrivals(dcode, via, { signal: controller.signal }, { force: true })
-      if (!mountedRef.current || controller.signal.aborted) return
-      queryClient.setQueryData(['arrivals', dcode, via], fresh)
+      await queryClient.fetchQuery({
+        queryKey: key,
+        queryFn: ({ signal }) => {
+          const onQueryAbort = () => controller.abort(signal.reason)
+          if (signal.aborted) {
+            controller.abort(signal.reason)
+          } else {
+            signal.addEventListener('abort', onQueryAbort, { once: true })
+          }
+          return api.stops
+            .arrivals(dcode, via, { signal: controller.signal }, { force: true })
+            .finally(() => {
+              signal.removeEventListener('abort', onQueryAbort)
+            })
+        },
+        staleTime: 0,
+        retry: false,
+      })
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return
-      // Fall back to normal refetch error state if force fetch fails
-      if (mountedRef.current) {
-        await query.refetch()
-      }
+      if (controller.signal.aborted || !mountedRef.current || isAbortErr(err)) return
+      // queryClient.fetchQuery already recorded error/stale state on the query
     }
-  }, [dcode, via, queryClient, query])
+  }, [dcode, via, queryClient])
 
   return {
     data: query.data?.data ?? null,
