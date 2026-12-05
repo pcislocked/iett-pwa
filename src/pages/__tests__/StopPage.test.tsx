@@ -236,4 +236,42 @@ describe('StopPage Announcements', () => {
       onlineManager.setOnline(true)
     }
   })
+
+  it('uses normal refresh for Yenile button and force=true only for Zorla Yenile', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers({ 'X-IETT-Updated-At': '2026-12-06T00:00:00Z' }),
+    })
+
+    renderPage('1234')
+
+    const refreshBtn = await screen.findByRole('button', { name: /Yenile/i })
+    const initialCalls = vi.mocked(api.stops.arrivals).mock.calls.length
+    fireEvent.click(refreshBtn)
+    await waitFor(() => {
+      expect(vi.mocked(api.stops.arrivals).mock.calls.length).toBeGreaterThan(initialCalls)
+    })
+    // Normal refresh must NOT send { force: true }
+    const callsAfterNormal = vi.mocked(api.stops.arrivals).mock.calls
+    const normalCall = callsAfterNormal[callsAfterNormal.length - 1]
+    expect(normalCall?.[3]).toBeUndefined()
+
+    // Open timestamp info modal and click "Zorla Yenile"
+    const infoBtn = screen.getByRole('button', { name: /Neden iki farklı saat var/i })
+    fireEvent.click(infoBtn)
+    const forceBtn = await screen.findByRole('button', { name: /Zorla Yenile/i })
+    fireEvent.click(forceBtn)
+
+    await waitFor(() => {
+      const callsAfterForce = vi.mocked(api.stops.arrivals).mock.calls
+      const forcedCall = callsAfterForce[callsAfterForce.length - 1]
+      expect(forcedCall?.[3]).toEqual({ force: true })
+    })
+  })
 })

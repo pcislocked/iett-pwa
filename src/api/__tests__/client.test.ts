@@ -112,6 +112,23 @@ describe('api.stops.arrivals', () => {
     await api.stops.arrivals('220602', '301341')
     const url = fetchMock.mock.calls[0][0] as string
     expect(url).toContain('via=301341')
+    expect(url).not.toContain('force=true')
+  })
+
+  it('appends force=true only when options.force is true (with and without via)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => Promise.resolve([]) })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await api.stops.arrivals('220602', undefined, undefined, { force: false })
+    expect(fetchMock.mock.calls[0][0] as string).not.toContain('force=')
+
+    await api.stops.arrivals('220602', undefined, undefined, { force: true })
+    expect(fetchMock.mock.calls[1][0] as string).toMatch(/\/v1\/stops\/220602\/arrivals\?force=true$/)
+
+    await api.stops.arrivals('220602', '301341', undefined, { force: true })
+    const urlWithVia = fetchMock.mock.calls[2][0] as string
+    expect(urlWithVia).toContain('via=301341')
+    expect(urlWithVia).toContain('force=true')
   })
 })
 
