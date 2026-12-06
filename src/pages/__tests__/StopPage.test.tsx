@@ -320,6 +320,7 @@ describe('StopPage Announcements', () => {
       headers: new Headers(),
     })
 
+    localStorage.setItem('iett-prefs', JSON.stringify({ showRouteRibbon: true, showTimebar: true }))
     const { container } = renderPage('1234')
 
     const allChip = await screen.findByRole('button', { name: 'Tümü' })

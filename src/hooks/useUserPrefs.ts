@@ -38,6 +38,7 @@ export interface UserPrefs {
   timestampMode: 'relative' | 'absolute' | 'both'
   timebarFormat: 'standard' | 'compact' | 'emoji'
   showTimebar: boolean
+  showRouteRibbon: boolean
   showCurrentTime: boolean
   keepScreenAwake: boolean
   showUpdateBanner: boolean
@@ -74,6 +75,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   timestampMode: 'both',
   timebarFormat: 'standard',
   showTimebar: false,
+  showRouteRibbon: false,
   showCurrentTime: false,
   keepScreenAwake: false,
   showUpdateBanner: true,
@@ -181,6 +183,7 @@ export function coercePrefs(raw: unknown): UserPrefs {
       : 'standard',
     // Global fresh-install default is false; existing configs upgrading without this key preserve true.
     showTimebar: typeof r.showTimebar === 'boolean' ? r.showTimebar : true,
+    showRouteRibbon: typeof r.showRouteRibbon === 'boolean' ? r.showRouteRibbon : true,
     showCurrentTime: typeof r.showCurrentTime === 'boolean' ? r.showCurrentTime : false,
     keepScreenAwake: typeof r.keepScreenAwake === 'boolean' ? r.keepScreenAwake : false,
     showUpdateBanner: typeof r.showUpdateBanner === 'boolean' ? r.showUpdateBanner : true,
@@ -385,6 +388,10 @@ export function useUserPrefs() {
 
   const setShowTimebar = useCallback((show: boolean) => {
     patch((p) => ({ ...p, showTimebar: show }))
+  }, [patch])
+
+  const setShowRouteRibbon = useCallback((show: boolean) => {
+    patch((p) => ({ ...p, showRouteRibbon: show }))
   }, [patch])
 
   const setStopMapSplitMode = useCallback((mode: StopMapSplitMode) => {
@@ -744,6 +751,7 @@ export function useUserPrefs() {
     setTimestampMode,
     setTimebarFormat,
     setShowTimebar,
+    setShowRouteRibbon,
     setShowCurrentTime,
     setKeepScreenAwake,
     setShowUpdateBanner,

@@ -119,6 +119,7 @@ export default function SettingsPage() {
     setTimestampMode,
     setTimebarFormat,
     setShowTimebar,
+    setShowRouteRibbon,
     setShowCurrentTime,
     setKeepScreenAwake,
     setShowUpdateBanner,
@@ -349,6 +350,41 @@ export default function SettingsPage() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
                   prefs.showTimebar ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="showRouteRibbon-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.showRouteRibbon', { defaultValue: 'Durak Hat Filtre Şeridi' })}
+              </p>
+              <p id="showRouteRibbon-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.showRouteRibbonDesc', {
+                  defaultValue:
+                    'Durak ekranının altındaki hat filtreleme butonlarını gösterir (kapatılırsa hat filtreleme gizlenir; eski sürümden geçişlerde açık kalır).',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-route-ribbon"
+              role="switch"
+              aria-checked={prefs.showRouteRibbon}
+              aria-labelledby="showRouteRibbon-label"
+              aria-describedby="showRouteRibbon-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setShowRouteRibbon(!prefs.showRouteRibbon)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.showRouteRibbon ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.showRouteRibbon ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>
