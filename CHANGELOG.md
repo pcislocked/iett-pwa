@@ -376,7 +376,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [0.4.1] - 2026-08-27
+## [0.4.1] - 2026-07-28
 
 ### Added & Improved
 - **Stop Page Announcements Bar:**

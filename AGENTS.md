@@ -163,7 +163,7 @@ Run the full verification suite for every modified repository:
   ```
 
 ### Step 2: Independent Subagent Peer Review
-- Spawn an isolated **Reviewer Subagent** and instruct it to audit the full git diff (`git diff master...HEAD`) strictly following the 9-section template in `aidocs/reviewer prompt.user.txt`.
+- Spawn an isolated **Reviewer Subagent** and instruct it to audit the full git diff (`git diff master...HEAD`) strictly following the 9-section template in `..\aidocs\reviewer prompt.user.txt` (from workspace root: `aidocs/reviewer prompt.user.txt`).
 - If the Reviewer Subagent returns `REQUEST_CHANGES` or identifies any `CRITICAL`, `HIGH`, or `MEDIUM` issues, fix them immediately, re-run Step 1 tests, and re-verify with the reviewer in a loop until the verdict is **`APPROVE`**.
 
 ### Step 3: Push Branch & Open/Update Pull Request

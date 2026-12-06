@@ -65,6 +65,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 | Rota | Açıklama |
 |---|---|
 | `/` | **Ana Sayfa** — Hızlı arama, sabitlenmiş duraklar, yakın duraklar, hızlı erişim ve son aramalar |
+| `/search` | **Arama** — Hat kodu, durak adı, 4+ haneli durak numarası ve paylaşılan bağlantı araması |
 | `/stops/:dcode` | **Durak Panosu** — Canlı tahmini gelişler, alt hat filtre ribbon'ı, Screen Wake Lock, max GPS zaman damgası ve duyuru barı |
 | `/routes/:hatKodu` | **Hat Sayfası** — Canlı otobüs konumu haritası, ring/varyant seçimi, sefer saatleri, aksama duyuruları ve sıralı duraklar |
 | `/nearby` | **Yakın Duraklar** — Koordinata en yakın durakları harita ve mesafe rozetleriyle listeleme, tek seferlik konum seçici |
@@ -184,6 +185,7 @@ Frontend component of a three-repository stack:
 | Route | Description |
 |---|---|
 | `/` | **Home** — Quick search, pinned stops, nearby stops, quick access, and recent searches |
+| `/search` | **Search** — Search by route code, stop name, 4+ digit stop ID, or pasted IETT URL |
 | `/stops/:dcode` | **Stop Board** — Live arrival ETAs, bottom route filter ribbon, Wake Lock, max GPS timestamp, and announcements |
 | `/routes/:hatKodu` | **Route Page** — Live bus map, ring/variant selector, departure schedule, disruption notices, and ordered stops |
 | `/nearby` | **Nearby Stops** — Closest stops with map, distance badges, and one-time location picker |
@@ -213,8 +215,14 @@ Requires a running `iett-middle` backend instance (default: `http://localhost:80
 
 ```bash
 npm run typecheck    # TypeScript type checks
-npm run lint         # ESLint checks
+npm run lint         # ESLint checks (--max-warnings 0)
 npm test             # Vitest unit test suite (393/393 green)
+```
+
+#### Static Build:
+```bash
+npm run build
+npm run preview
 ```
 
 ### 📦 Docker Deployment
