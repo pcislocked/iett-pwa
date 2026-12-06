@@ -31,6 +31,26 @@ const emitVersionManifest: Plugin = {
   },
 }
 
+const loadPublicLocalesWithoutAssetWarning: Plugin = {
+  name: 'load-public-locales-without-asset-warning',
+  enforce: 'pre',
+  resolveId(source) {
+    const match = /(?:^|\/)public\/locales\/(tr|en|ku)\.json$/.exec(source)
+    if (match) {
+      // Omit .json suffix so Vite/Rolldown parses the returned ESM code as JS, not JSON
+      return `\0virtual-locale:${match[1]}`
+    }
+  },
+  load(id) {
+    if (id.startsWith('\0virtual-locale:')) {
+      const lang = id.slice('\0virtual-locale:'.length)
+      const jsonPath = path.resolve(__dirname, 'public', 'locales', `${lang}.json`)
+      this.addWatchFile(jsonPath)
+      return `export default ${readFileSync(jsonPath, 'utf-8')}`
+    }
+  },
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -39,6 +59,7 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, 'src') },
   },
   plugins: [
+    loadPublicLocalesWithoutAssetWarning,
     react(),
     emitVersionManifest,
     VitePWA({
@@ -82,8 +103,13 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/runtime-config.js'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.endsWith('/runtime-config.js'),
+            handler: 'NetworkOnly',
+          },
           {
             urlPattern: ({ url }) => url.pathname.endsWith('/version.json'),
             handler: 'NetworkOnly',
