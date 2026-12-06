@@ -272,7 +272,9 @@
     "keepScreenAwakeNotSupported": "⠀",
     "hapticFeedback": "⠀",
     "hapticFeedbackDesc": "⠀",
-    "hapticFeedbackNotSupported": "⠀"
+    "hapticFeedbackNotSupported": "⠀",
+    "showRouteRibbon": "⠀",
+    "showRouteRibbonDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
