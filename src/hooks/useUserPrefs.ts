@@ -38,6 +38,7 @@ export interface UserPrefs {
   keepScreenAwake: boolean
   showUpdateBanner: boolean
   hapticFeedback: boolean
+  showRouteRibbon: boolean
   exportedAt?: string
 }
 
@@ -58,6 +59,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   keepScreenAwake: false,
   showUpdateBanner: true,
   hapticFeedback: true,
+  showRouteRibbon: false,
 }
 
 export interface BackupAnnouncementsData {
@@ -155,6 +157,8 @@ export function coercePrefs(raw: unknown): UserPrefs {
     keepScreenAwake: typeof r.keepScreenAwake === 'boolean' ? r.keepScreenAwake : false,
     showUpdateBanner: typeof r.showUpdateBanner === 'boolean' ? r.showUpdateBanner : true,
     hapticFeedback: typeof r.hapticFeedback === 'boolean' ? r.hapticFeedback : true,
+    // Fresh-install default is false; existing configs upgrading without this key preserve true.
+    showRouteRibbon: typeof r.showRouteRibbon === 'boolean' ? r.showRouteRibbon : true,
     exportedAt: typeof r.exportedAt === 'string' ? r.exportedAt : undefined,
   }
 }
@@ -329,6 +333,10 @@ export function useUserPrefs() {
 
   const setHapticFeedback = useCallback((enabled: boolean) => {
     patch((p) => ({ ...p, hapticFeedback: enabled }))
+  }, [patch])
+
+  const setShowRouteRibbon = useCallback((show: boolean) => {
+    patch((p) => ({ ...p, showRouteRibbon: show }))
   }, [patch])
 
   const resetConsent = useCallback(() => {
@@ -675,6 +683,7 @@ export function useUserPrefs() {
     setKeepScreenAwake,
     setShowUpdateBanner,
     setHapticFeedback,
+    setShowRouteRibbon,
     resetConsent,
   }
 }

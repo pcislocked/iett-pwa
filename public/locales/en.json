@@ -272,7 +272,9 @@
     "hapticFeedbackNotSupported": "Your device or browser does not support haptic feedback.",
     "changelog": "Changelog",
     "showUpdateBanner": "App Update Banner",
-    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed"
+    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed",
+    "showRouteRibbon": "Stop Route Filter Ribbon",
+    "showRouteRibbonDesc": "Shows the route filter chips at the bottom of the stop screen (hiding removes route filtering; preserved on upgrade)."
   },
   "embed": {
     "poweredBy": "iett-pwa",

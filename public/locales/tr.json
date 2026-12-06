@@ -272,7 +272,9 @@
     "hapticFeedbackNotSupported": "Cihazınız dokunsal geri bildirimi desteklemiyor.",
     "changelog": "Sürüm Geçmişi",
     "showUpdateBanner": "Güncelleme Bildirimi Çubuğu",
-    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster"
+    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster",
+    "showRouteRibbon": "Durak Hat Filtre Şeridi",
+    "showRouteRibbonDesc": "Durak ekranının altındaki hat filtreleme butonlarını gösterir (kapatılırsa hat filtreleme gizlenir; eski sürümden geçişlerde açık kalır)."
   },
   "embed": {
     "poweredBy": "iett-pwa",

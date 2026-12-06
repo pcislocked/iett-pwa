@@ -1499,7 +1499,7 @@ export default function StopPage() {
             )}
           </div>
 
-          {!isKiosk && (routes ?? []).length > 0 && (
+          {!isKiosk && prefs.showRouteRibbon && (routes ?? []).length > 0 && (
             <div ref={routeRibbonRef} className="px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar cursor-grab">
               <button
                 onClick={() => setActiveRoutes(new Set())}
