@@ -98,8 +98,8 @@
     overflow: hidden;
     overscroll-behavior: none;
   }
-  /* Visible focus ring for keyboard / hardware D-pad navigation (Qin F22 etc.) */
-  :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  /* Visible inset focus ring for keyboard / hardware D-pad navigation (Qin F22 etc.) */
+  :focus-visible { outline: 2.5px solid #f59e0b; outline-offset: -2.5px; }
   /* Hide browser-native search clear button so custom clear controls never duplicate */
   input[type="search"]::-webkit-search-decoration,
   input[type="search"]::-webkit-search-cancel-button,

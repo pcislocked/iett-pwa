@@ -113,6 +113,7 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(css).toContain('brightness(1.3) contrast(1.05) saturate(0.5)')
     expect(css).toContain('saturate(1.4)')
     expect(css).toContain('brightness(1.1) contrast(1.1) saturate(1.4)')
+    expect(css).toContain('outline-offset: -2.5px;')
 
     render(<OrientationGuard />)
     const dismissBtn = screen.getByRole('button', { name: /Yine de devam et/i })

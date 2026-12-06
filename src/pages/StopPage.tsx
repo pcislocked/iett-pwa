@@ -331,45 +331,53 @@ function BusDetailSheet({
         exit={{ y: 800 }}
         transition={{ type: "spring", bounce: 0, duration: 0.4 }}
         onAnimationComplete={() => setMapReady(true)}
-        className="relative w-full max-w-2xl mx-auto bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
+        className="relative w-full max-w-2xl mx-auto max-h-[92dvh] flex flex-col bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-3 pb-1" style={{ cursor: 'grab' }}>
-          <div className="w-10 h-1.5 rounded-full bg-slate-600/80 hover:bg-slate-500 transition-colors" />
+        <div className="shrink-0 border-b border-surface-border/60">
+          {/* Drag handle */}
+          <div className="flex justify-center pt-2.5 pb-1" style={{ cursor: 'grab' }}>
+            <div className="w-10 h-1.5 rounded-full bg-slate-600/80 hover:bg-slate-500 transition-colors" />
+          </div>
+
+          {/* Header */}
+          <div className="flex items-center gap-3 px-4 py-2">
+            <div
+              className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
+              style={{ backgroundColor: arrival.route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
+            >
+              {arrival.route_code}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p id="bus-detail-title" className="text-sm font-semibold text-text-primary truncate">{arrival.destination}</p>
+              {(arrival.plate || arrival.kapino) && (
+                <p className="text-xs text-text-secondary font-mono truncate">
+                  {[formatPlate(arrival.plate), arrival.kapino].filter(Boolean).join('  ·  ')}
+                </p>
+              )}
+            </div>
+            <button
+              onClick={onClose}
+              aria-label={t('common.close', { defaultValue: 'Kapat' })}
+              className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
         </div>
 
-        {/* Header */}
-        <div className="flex items-center gap-3 px-4 py-2">
-          <div
-            className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
-            style={{ backgroundColor: arrival.route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
-          >
-            {arrival.route_code}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p id="bus-detail-title" className="text-sm font-semibold text-text-primary truncate">{arrival.destination}</p>
-            {(arrival.plate || arrival.kapino) && (
-              <p className="text-xs text-text-secondary font-mono">
-                {[formatPlate(arrival.plate), arrival.kapino].filter(Boolean).join('  ·  ')}
-              </p>
-            )}
-          </div>
-          <button
-            onClick={onClose}
-            aria-label={t('common.close', { defaultValue: 'Kapat' })}
-            className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
-          >
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
+        <div
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+          onPointerDown={(e) => {
+            if (e.currentTarget.scrollTop > 0) e.stopPropagation()
+          }}
+        >
         {/* Map — bus ↔ stop */}
         {hasPosition ? (
           <div
-            style={{ height: 200 }}
+            style={{ height: 'clamp(112px, 24dvh, 180px)' }}
             className="relative bg-surface-muted/20"
             onPointerDown={(e) => e.stopPropagation()}
             onTouchStart={(e) => e.stopPropagation()}
@@ -403,10 +411,10 @@ function BusDetailSheet({
         )}
 
         {/* Info strip — 4 cols: ETA · Mesafe · Hız · Plaka */}
-        <div className="px-4 py-3 grid grid-cols-4 gap-2 border-t border-surface-muted">
-          <div className="flex flex-col items-center gap-0.5">
+        <div className="px-3 sm:px-4 py-2.5 grid grid-cols-4 gap-1.5 border-t border-surface-muted">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.eta')}</p>
-            <p className="text-base font-bold text-text-primary flex items-center justify-center gap-1">
+            <p className="text-sm sm:text-base font-bold text-text-primary flex items-center justify-center gap-1 whitespace-nowrap">
               {arrival.eta_minutes !== null ? `${arrival.eta_minutes} dk` : arrival.eta_raw}
               {isMismatch && (
                 <span
@@ -420,25 +428,25 @@ function BusDetailSheet({
               )}
             </p>
           </div>
-          <div className="flex flex-col items-center gap-0.5">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.distance')}</p>
-            <p className="text-base font-bold text-text-primary">{distLabel ?? '—'}</p>
+            <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">{distLabel ?? '—'}</p>
           </div>
-          <div className="flex flex-col items-center gap-0.5">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.speed')}</p>
-            <p className="text-base font-bold text-text-primary">
+            <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">
               {arrival.speed_kmh !== null ? `${arrival.speed_kmh} km/h` : '—'}
             </p>
           </div>
-          <div className="flex flex-col items-center gap-0.5">
+          <div className="flex flex-col items-center gap-0.5 min-w-0">
             <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.plate')}</p>
-            <p className="text-sm font-bold text-text-primary font-mono">{formatPlate(arrival.plate) ?? '—'}</p>
+            <p className="text-xs sm:text-sm font-bold text-text-primary font-mono whitespace-nowrap">{formatPlate(arrival.plate) ?? '—'}</p>
           </div>
         </div>
 
         {/* Double update time (GPS Last Seen) */}
         {arrival.last_seen_ts && (
-          <div className="flex justify-center items-center gap-1.5 pb-2 pt-1 border-b border-surface-border">
+          <div className="flex justify-center items-center gap-1.5 pb-2 pt-1 border-b border-surface-border px-3">
             {isGpsStale(arrival.last_seen_ts) && (
               <span
                 title={t('arac.staleDataWarning')}
@@ -448,7 +456,7 @@ function BusDetailSheet({
                 ⚠️
               </span>
             )}
-            <p className={`text-[10px] font-mono tracking-wide ${isGpsStale(arrival.last_seen_ts) ? 'text-amber-400 font-semibold' : 'text-text-muted'}`}>
+            <p className={`text-[11px] font-mono tracking-wide ${isGpsStale(arrival.last_seen_ts) ? 'text-amber-400 font-semibold' : 'text-text-secondary'}`}>
               {t('stops.gpsUpdate', 'GPS Güncellemesi')}: {formatGpsTimestamp(arrival.last_seen_ts, prefs.timestampMode, t)}
             </p>
           </div>
@@ -480,12 +488,12 @@ function BusDetailSheet({
         <AmenityIcons amenities={arrival.amenities} />
 
         {/* CTA */}
-        <div className="px-4 pb-6 pt-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="px-4 pb-5 pt-2 safe-area-pb">
+          <div className="grid grid-cols-2 gap-2">
             <Link
               to={`/routes/${arrival.route_code}`}
               onClick={onClose}
-              className="block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-3 rounded-xl text-sm transition-colors"
+              className="block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors"
             >
               {t('stops.openRoute')}
             </Link>
@@ -498,7 +506,7 @@ function BusDetailSheet({
               }}
               disabled={!arrival.kapino}
               className="w-full text-center border border-surface-border text-brand-primary font-semibold
-                         py-3 rounded-xl text-sm transition-colors disabled:text-text-muted
+                         py-2.5 rounded-xl text-xs sm:text-sm transition-colors disabled:text-text-muted
                          disabled:border-surface-muted disabled:cursor-not-allowed hover:border-brand-primary/60"
             >
               {t('stops.moreDetail')}
@@ -510,6 +518,7 @@ function BusDetailSheet({
               {t('stops.noKapinoWarning')}
             </p>
           )}
+        </div>
         </div>
       </motion.div>
     </div>

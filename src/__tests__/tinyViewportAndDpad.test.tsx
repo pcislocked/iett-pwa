@@ -437,5 +437,76 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       fireEvent.keyDown(res1, { key: 'Escape' })
       expect(onBack).not.toHaveBeenCalled()
     })
+
+    it('exits Leaflet map controls via ArrowUp/Down without trapping on bare .leaflet-container', () => {
+      document.body.innerHTML = `
+        <main>
+          <button id="hdr-back">Back</button>
+          <div id="map-box" class="leaflet-container" tabindex="0">
+            <button id="map-tile-btn">Sat</button>
+          </div>
+          <button id="show-list">Listeyi Göster</button>
+        </main>
+      `
+      const hdrBack = document.getElementById('hdr-back') as HTMLButtonElement
+      const mapBox = document.getElementById('map-box') as HTMLDivElement
+      const mapBtn = document.getElementById('map-tile-btn') as HTMLButtonElement
+      const showList = document.getElementById('show-list') as HTMLButtonElement
+      hdrBack.getBoundingClientRect = () => rect(0, 0, 40, 40)
+      mapBox.getBoundingClientRect = () => rect(0, 50, 320, 260)
+      mapBtn.getBoundingClientRect = () => rect(8, 260, 40, 40)
+      showList.getBoundingClientRect = () => rect(0, 320, 320, 40)
+
+      // ArrowUp from Listeyi Göster visits map toggle button, then exits straight up to header Back (never trapped in map-box)
+      showList.focus()
+      const up1 = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      showList.dispatchEvent(up1)
+      expect(handleDpadKey(up1)).toBe(true)
+      expect(document.activeElement).toBe(mapBtn)
+
+      const up2 = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      mapBtn.dispatchEvent(up2)
+      expect(handleDpadKey(up2)).toBe(true)
+      expect(document.activeElement).toBe(hdrBack)
+    })
+
+    it('scrolls long unreadable prose via ArrowDown/ArrowUp before jumping to off-screen links', () => {
+      document.body.innerHTML = `
+        <header><button id="top-back">Back</button></header>
+        <div id="scroller" style="overflow-y: auto; height: 300px;">
+          <div style="height: 1000px;">Long announcement prose...</div>
+          <a id="bottom-link" href="#end">More</a>
+        </div>
+      `
+      const topBack = document.getElementById('top-back') as HTMLButtonElement
+      const scroller = document.getElementById('scroller') as HTMLDivElement
+      const bottomLink = document.getElementById('bottom-link') as HTMLAnchorElement
+      topBack.getBoundingClientRect = () => rect(0, 0, 40, 40)
+      scroller.getBoundingClientRect = () => rect(0, 44, 320, 300)
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(scroller, 'scrollHeight', { value: 1200, configurable: true })
+      scroller.scrollTop = 0
+      const scrollSpy = vi.fn(({ top }: { top: number }) => {
+        scroller.scrollTop += top
+      })
+      scroller.scrollBy = scrollSpy as unknown as typeof scroller.scrollBy
+      bottomLink.getBoundingClientRect = () => rect(0, 1050, 200, 40)
+
+      topBack.focus()
+      const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      topBack.dispatchEvent(down)
+      expect(handleDpadKey(down)).toBe(true)
+      // Must scroll the container instead of skipping prose to bottom-link
+      expect(scrollSpy).toHaveBeenCalledTimes(1)
+      expect(scroller.scrollTop).toBeGreaterThan(0)
+      expect(document.activeElement).toBe(topBack)
+
+      // Pressing ArrowUp scrolls back toward the top while scrollTop > 2
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      topBack.dispatchEvent(up)
+      expect(handleDpadKey(up)).toBe(true)
+      expect(scrollSpy).toHaveBeenCalledTimes(2)
+      expect(scroller.scrollTop).toBe(0)
+    })
   })
 })

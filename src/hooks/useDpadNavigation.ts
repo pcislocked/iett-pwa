@@ -34,7 +34,7 @@ const EDITABLE_TARGET =
   'textarea, select, [contenteditable=""], [contenteditable="true"]'
 
 const IGNORE_ARROW_TARGET =
-  `${EDITABLE_TARGET}, [role="slider"], .leaflet-container, [data-dpad-ignore]`
+  `${EDITABLE_TARGET}, [role="slider"], [data-dpad-ignore]`
 
 const CUSTOM_ACTIVATABLE = '[role="button"], [role="tab"], [role="switch"]'
 const NATIVE_ACTIVATABLE = 'button, a[href], input, select, textarea'
@@ -65,6 +65,16 @@ function findOpenModal(doc: Document): HTMLElement | null {
   return null
 }
 
+function findOpenPopup(doc: Document): HTMLElement | null {
+  const popups = doc.querySelectorAll<HTMLElement>(
+    '[role="listbox"][data-dpad-escape-trap="true"], [role="menu"][data-dpad-escape-trap="true"]',
+  )
+  for (let i = popups.length - 1; i >= 0; i--) {
+    if (isVisible(popups[i])) return popups[i]
+  }
+  return null
+}
+
 function hasVisibleEscapeTrap(doc: Document): boolean {
   const traps = doc.querySelectorAll<HTMLElement>('[data-dpad-escape-trap="true"]')
   for (let i = traps.length - 1; i >= 0; i--) {
@@ -74,7 +84,64 @@ function hasVisibleEscapeTrap(doc: Document): boolean {
 }
 
 function getScope(doc: Document): ParentNode {
-  return findOpenModal(doc) ?? doc
+  return findOpenPopup(doc) ?? findOpenModal(doc) ?? doc
+}
+
+function canScrollInDir(el: HTMLElement, dir: 'up' | 'down'): boolean {
+  if (el.clientHeight <= 0 || el.scrollHeight <= el.clientHeight + 2) return false
+  return dir === 'down'
+    ? el.scrollTop + el.clientHeight < el.scrollHeight - 2
+    : el.scrollTop > 2
+}
+
+function isScrollableElement(el: HTMLElement): boolean {
+  if (el.scrollHeight <= el.clientHeight + 2) return false
+  const oy = window.getComputedStyle(el).overflowY
+  return oy === 'auto' || oy === 'scroll' || oy === 'overlay'
+}
+
+function findVerticalScroller(
+  active: HTMLElement | null,
+  scope: ParentNode,
+  dir: 'up' | 'down',
+): HTMLElement | null {
+  let node: HTMLElement | null = active?.parentElement ?? null
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (!node.closest(BAR_SELECTOR) && isScrollableElement(node) && canScrollInDir(node, dir)) {
+      return node
+    }
+    node = node.parentElement
+  }
+
+  // Fallback for fixed sticky headers whose focus is outside the scrollable body container
+  const rootEl = scope instanceof Element ? scope : document.body
+  if (!rootEl) return null
+  let best: HTMLElement | null = null
+  let bestHeight = 0
+  const candidates = rootEl.querySelectorAll<HTMLElement>('div, main, section')
+  for (const el of candidates) {
+    if (el.closest('[inert], [aria-hidden="true"], [data-dpad-exiting="true"], [data-dpad-bar], [role="menu"], [role="listbox"]')) {
+      continue
+    }
+    if (el.classList.contains('leaflet-container')) continue
+    if (!isScrollableElement(el) || !canScrollInDir(el, dir)) continue
+    const r = el.getBoundingClientRect()
+    if (r.height > bestHeight && r.width > 0) {
+      bestHeight = r.height
+      best = el
+    }
+  }
+  return best
+}
+
+function scrollVertically(scroller: HTMLElement, dir: 'up' | 'down'): void {
+  const step = Math.max(80, Math.round(scroller.clientHeight * 0.4))
+  const delta = dir === 'down' ? step : -step
+  if (typeof scroller.scrollBy === 'function') {
+    scroller.scrollBy({ top: delta, behavior: 'auto' })
+  } else {
+    scroller.scrollTop += delta
+  }
 }
 
 /** Edge-based direction filter, aligned candidates first, then weighted fallback. */
@@ -186,31 +253,60 @@ export function handleDpadKey(
     targetEl instanceof HTMLInputElement &&
     (targetEl.type === 'search' || targetEl.type === 'text')
 
-  if (!allowDownFromSingleLineInput && targetEl && targetEl.closest(IGNORE_ARROW_TARGET)) {
+  const isBareLeafletCanvas = Boolean(targetEl && targetEl.classList.contains('leaflet-container'))
+  if (!allowDownFromSingleLineInput && targetEl && (isBareLeafletCanvas || targetEl.closest(IGNORE_ARROW_TARGET))) {
     return false
   }
 
   const scope = getScope(doc)
-  const els = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible)
-  if (els.length === 0) return false
+  // Skip bare .leaflet-container pan wrapper so D-pad arrows move smoothly across
+  // real buttons/markers above, inside, and below embedded maps without trapping focus.
+  const els = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => !el.classList.contains('leaflet-container') && isVisible(el),
+  )
 
   const active = doc.activeElement as HTMLElement | null
+  const activeInBar = Boolean(active?.closest(BAR_SELECTOR))
   let next: HTMLElement | null = null
-  if (!active || active === doc.body || !els.includes(active)) {
-    next = els[0]
-  } else {
-    const cur = active.getBoundingClientRect()
-    const cands = els.filter((x) => x !== active).map((el) => ({ el, r: el.getBoundingClientRect() }))
-    const activeInBar = !!active.closest(BAR_SELECTOR)
-    if (!activeInBar) {
-      // Prefer page content; the bottom app bar is only reached when content runs out.
-      const content = cands.filter((c) => !c.el.closest(BAR_SELECTOR))
-      next = pickCandidate(cur, content, dir)
-      if (!next && dir === 'down') next = pickCandidate(cur, cands, dir)
+  let contentNext: HTMLElement | null = null
+
+  if (els.length > 0) {
+    if (!active || active === doc.body || !els.includes(active)) {
+      next = els[0]
+      contentNext = next
     } else {
-      next = pickCandidate(cur, cands, dir)
+      const cur = active.getBoundingClientRect()
+      const cands = els.filter((x) => x !== active).map((el) => ({ el, r: el.getBoundingClientRect() }))
+      if (!activeInBar) {
+        // Prefer page content; the bottom app bar is only reached when content runs out.
+        const content = cands.filter((c) => !c.el.closest(BAR_SELECTOR))
+        contentNext = pickCandidate(cur, content, dir)
+        next = contentNext
+        if (!next && dir === 'down') next = pickCandidate(cur, cands, dir)
+      } else {
+        next = pickCandidate(cur, cands, dir)
+      }
     }
   }
+
+  if ((dir === 'down' || dir === 'up') && !activeInBar) {
+    const scroller = findVerticalScroller(active, scope, dir)
+    if (scroller) {
+      const vr = scroller.getBoundingClientRect()
+      const nextIsOffscreen = (() => {
+        if (!contentNext) return true
+        if (vr.height <= 0) return false
+        const nr = contentNext.getBoundingClientRect()
+        return dir === 'down' ? nr.top > vr.bottom - 16 : nr.bottom < vr.top + 16
+      })()
+      if (nextIsOffscreen) {
+        e.preventDefault()
+        scrollVertically(scroller, dir)
+        return true
+      }
+    }
+  }
+
   if (!next) return false
 
   e.preventDefault()
