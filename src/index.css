@@ -29,7 +29,6 @@
   --color-danger:        #ef4444;
   --color-warning:       #f59e0b;
   --color-success:       #10b981;
-  --map-tile-filter:     brightness(0.95) contrast(1.06);
 }
 
 /* AMOLED — true black */
@@ -46,7 +45,6 @@
   --color-danger:        #ff4444;
   --color-warning:       #ffaa00;
   --color-success:       #00e676;
-  --map-tile-filter:     brightness(0.86) contrast(1.1);
 }
 
 /* Light */
@@ -63,7 +61,6 @@
   --color-danger:        #dc2626;
   --color-warning:       #d97706;
   --color-success:       #059669;
-  --map-tile-filter:     none;
 }
 
 /* Respect system preference ONLY when no explicit theme is set */
@@ -81,7 +78,6 @@
     --color-danger:        #dc2626;
     --color-warning:       #d97706;
     --color-success:       #059669;
-    --map-tile-filter:     none;
   }
 }
 
@@ -166,12 +162,12 @@
 
 .leaflet-layer.leaflet-tiles-base .leaflet-tile,
 .leaflet-tile.leaflet-tiles-base {
-  filter: var(--map-tile-filter, none);
+  filter: none;
 }
 
 .leaflet-layer.leaflet-tiles-satellite .leaflet-tile,
 .leaflet-tile.leaflet-tiles-satellite {
-  filter: contrast(1.05);
+  filter: contrast(1.05) saturate(1.15);
 }
 @media (pointer: coarse) {
   .leaflet-control-attribution a {
@@ -216,22 +212,25 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-html[data-ios="true"] .ios-top-safe {
-  padding-top: max(env(safe-area-inset-top, 0px), 20px);
+.ios-top-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }
 
-
-
-
-
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html[data-ios="true"] .ios-top-safe {
+    padding-top: max(env(safe-area-inset-top, 0px), 20px);
+  }
+}
 
 /* ── Orientation Guard (Portrait Lock for Mobile Phones) ────────── */
+/* Uses min-aspect-ratio: 3/2 so 4:3 tiny screens (e.g. 640x480, 320x240)
+   and 1:1 watches never get locked while true landscape phones (16:9+) do. */
 .orientation-guard-overlay {
   display: none;
 }
 
-@media screen and (orientation: landscape) and (max-height: 520px) and (pointer: coarse),
-       screen and (orientation: landscape) and (max-height: 520px) and (hover: none) {
+@media screen and (min-aspect-ratio: 3/2) and (max-height: 450px) and (pointer: coarse),
+       screen and (min-aspect-ratio: 3/2) and (max-height: 450px) and (hover: none) {
   .orientation-guard-overlay {
     display: flex;
   }

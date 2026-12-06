@@ -154,93 +154,85 @@ export default function TimestampInfoModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 10 }}
         transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-        className="relative w-full max-w-sm bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-6"
+        className="relative w-full max-w-sm bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-4 sm:p-5 max-h-[92vh] flex flex-col"
       >
-        <h2 id="info-title" className="text-lg font-bold text-text-primary mb-3">
+        <h2 id="info-title" className="text-base font-bold text-text-primary mb-2 shrink-0">
           {t('stops.timestamps')}
         </h2>
 
-        {/* Architecture flow diagram using emojis */}
-        <div className="p-3 mb-4 bg-surface-muted/30 border border-surface-border rounded-xl flex flex-col items-center">
-          {/* Top Node: iett-middle */}
-          <div className="flex flex-col items-center text-center">
-            <span className="text-2xl mb-0.5">☁️</span>
-            <span className="text-[11px] font-bold text-brand-400 font-mono">iett-middle</span>
-            <span className="text-[9px] text-text-muted">{t('stops.serverNodeSub')}</span>
-          </div>
-
-          {/* Connection Arrows: ↙ (middle -> pwa), ↖ (istanbul -> middle) */}
-          <div className="w-full flex items-center justify-around px-8 my-1 text-text-muted text-xs font-bold font-mono">
-            <span>↙</span>
-            <span>↖</span>
-          </div>
-
-          {/* Bottom Nodes: Left = iett-pwa (Client), Right = iett.istanbul (Bus/Field) */}
-          <div className="w-full flex items-center justify-between px-2">
-            <div className="flex flex-col items-center text-center max-w-[100px]">
-              <span className="text-2xl mb-0.5">📱</span>
-              <span className="text-[11px] font-bold text-text-primary font-mono">iett-pwa</span>
-              <span className="text-[9px] text-text-muted">{t('stops.clientNodeSub')}</span>
+        {/* Compact horizontal architecture flow strip (saves vertical space on tiny viewports) */}
+        <div className="px-2.5 py-2 mb-2.5 bg-surface-muted/30 border border-surface-border rounded-xl shrink-0">
+          <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
+            <div className="flex flex-col items-center min-w-0">
+              <span className="text-base leading-none">🚌</span>
+              <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett.istanbul</span>
+              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.fieldNodeSub')}</span>
             </div>
-
-            <div className="flex flex-col items-center text-center max-w-[100px]">
-              <span className="text-2xl mb-0.5">🚌</span>
-              <span className="text-[11px] font-bold text-text-primary font-mono">iett.istanbul</span>
-              <span className="text-[9px] text-text-muted">{t('stops.fieldNodeSub')}</span>
+            <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
+            <div className="flex flex-col items-center min-w-0">
+              <span className="text-base leading-none">☁️</span>
+              <span className="text-[10px] font-bold text-brand-400 font-mono truncate w-full mt-0.5">iett-middle</span>
+              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.serverNodeSub')}</span>
+            </div>
+            <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
+            <div className="flex flex-col items-center min-w-0">
+              <span className="text-base leading-none">📱</span>
+              <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett-pwa</span>
+              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.clientNodeSub')}</span>
             </div>
           </div>
         </div>
 
-        <div tabIndex={0} className="text-xs text-text-secondary space-y-3 mb-6 overflow-y-auto max-h-[40vh]">
+        <div tabIndex={0} className="text-[11px] text-text-secondary space-y-2 mb-3 overflow-y-auto min-h-0 flex-1 pr-0.5">
           {/* Live current device clock & Server clock */}
-          <div className="p-3 bg-brand-500/10 rounded-xl border border-brand-500/20 space-y-2">
-            <div className="flex items-center justify-between font-semibold text-text-primary">
-              <span className="flex items-center gap-1.5">
-                <span>🕒</span>
-                <span>{t('stops.cardNowTitle')}</span>
+          <div className="p-2.5 bg-brand-500/10 rounded-xl border border-brand-500/20 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+              <span className="flex items-center gap-1 min-w-0 truncate">
+                <span aria-hidden="true">🕒</span>
+                <span className="truncate">{t('stops.cardNowTitle')}</span>
               </span>
-              <span className="font-mono text-brand-400 font-bold text-sm tracking-wider">{currentTimeFormatted}</span>
+              <span className="font-mono text-brand-400 font-bold text-xs tracking-wider shrink-0">{currentTimeFormatted}</span>
             </div>
 
-            <div className="flex items-center justify-between font-semibold text-text-primary pt-1.5 border-t border-brand-500/20">
-              <span className="flex items-center gap-1.5">
-                <span>☁️</span>
-                <span>{t('stops.cardServerNowTitle', { defaultValue: 'Sunucu Saati' })}</span>
+            <div className="flex items-center justify-between gap-2 font-semibold text-text-primary pt-1 border-t border-brand-500/20">
+              <span className="flex items-center gap-1 min-w-0 truncate">
+                <span aria-hidden="true">☁️</span>
+                <span className="truncate">{t('stops.cardServerNowTitle', { defaultValue: 'Sunucu Saati' })}</span>
               </span>
-              <span className="font-mono text-brand-400 font-bold text-sm tracking-wider">{liveServerTimeFormatted}</span>
+              <span className="font-mono text-brand-400 font-bold text-xs tracking-wider shrink-0">{liveServerTimeFormatted}</span>
             </div>
 
-            <p className="text-[11px] text-text-muted leading-relaxed pt-0.5">
+            <p className="text-[10px] text-text-muted leading-snug">
               {t('stops.serverNtpDesc', { defaultValue: "Sunucularımızda zaman senkronizasyonu için TÜBİTAK Ulusal Metroloji Enstitüsü'nün zaman sunucusu kullanılmaktadır." })}
             </p>
           </div>
 
-          <div className="p-3 bg-surface-muted/50 rounded-xl border border-surface-border space-y-1">
-            <div className="flex items-center justify-between font-semibold text-text-primary">
-              <span>📱 {t('stops.cardClientTitle')}</span>
-              <span className="font-mono text-brand-400">{resolvedClientTime}</span>
+          <div className="p-2.5 bg-surface-muted/50 rounded-xl border border-surface-border space-y-0.5">
+            <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+              <span className="truncate">📱 {t('stops.cardClientTitle')}</span>
+              <span className="font-mono text-brand-400 shrink-0">{resolvedClientTime}</span>
             </div>
-            <p className="text-[11px] text-text-muted leading-relaxed">
+            <p className="text-[10px] text-text-muted leading-snug">
               {t('stops.timestampDescUpdate')}
             </p>
           </div>
 
-          <div className="p-3 bg-surface-muted/50 rounded-xl border border-surface-border space-y-1">
-            <div className="flex items-center justify-between font-semibold text-text-primary">
-              <span>☁️ {t('stops.cardServerTitle')}</span>
-              <span className="font-mono text-brand-400">{resolvedServerTime}</span>
+          <div className="p-2.5 bg-surface-muted/50 rounded-xl border border-surface-border space-y-0.5">
+            <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+              <span className="truncate">☁️ {t('stops.cardServerTitle')}</span>
+              <span className="font-mono text-brand-400 shrink-0">{resolvedServerTime}</span>
             </div>
-            <p className="text-[11px] text-text-muted leading-relaxed">
+            <p className="text-[10px] text-text-muted leading-snug">
               {t('stops.timestampDescIett')}
             </p>
           </div>
 
-          <div className="p-3 bg-surface-muted/50 rounded-xl border border-surface-border space-y-1">
-            <div className="flex items-center justify-between font-semibold text-text-primary">
-              <span>🛰️ {t('stops.cardGpsTitle')}</span>
-              <span className="font-mono text-brand-400">{resolvedGpsTime}</span>
+          <div className="p-2.5 bg-surface-muted/50 rounded-xl border border-surface-border space-y-0.5">
+            <div className="flex items-center justify-between gap-2 font-semibold text-text-primary">
+              <span className="truncate">🛰️ {t('stops.cardGpsTitle')}</span>
+              <span className="font-mono text-brand-400 shrink-0">{resolvedGpsTime}</span>
             </div>
-            <p className="text-[11px] text-text-muted leading-relaxed">
+            <p className="text-[10px] text-text-muted leading-snug">
               {t('stops.gpsTimeDesc')}
               {(resolvedGpsTime === '--:--:--' || resolvedGpsTime === '-' || !resolvedGpsTime) && (
                 <span className="block mt-1 text-amber-400/90 font-medium">
@@ -250,7 +242,7 @@ export default function TimestampInfoModal({
             </p>
           </div>
 
-          <p className="text-[11px] text-amber-400/90 leading-relaxed px-1">
+          <p className="text-[10px] text-amber-400/90 leading-snug px-0.5">
             {t('stops.timestampLagWarning')}
           </p>
         </div>

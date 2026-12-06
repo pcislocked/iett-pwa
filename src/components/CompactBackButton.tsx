@@ -34,7 +34,7 @@ export default function CompactBackButton({ testId, className = '' }: CompactBac
       data-testid={testId}
       onClick={handleBack}
       aria-label={t('nav.back', { defaultValue: 'Geri' })}
-      className={`shrink-0 w-11 h-11 max-[300px]:w-9 max-[300px]:h-9 flex items-center justify-center rounded-xl bg-surface-card border border-surface-border text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors ${className}`}
+      className={`shrink-0 w-9 h-9 max-[300px]:w-8 max-[300px]:h-8 -ml-1.5 flex items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors ${className}`}
     >
       <svg
         viewBox="0 0 24 24"

@@ -16,8 +16,8 @@ import { MAIN_PATHS } from '@/routes'
 import { syncServerTime } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
+import SearchPage from '@/pages/SearchPage'
 
-const SearchPage = lazyWithRetry(() => import('@/pages/SearchPage'))
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
 const RoutePage = lazyWithRetry(() => import('@/pages/RoutePage'))
 const MapPage = lazyWithRetry(() => import('@/pages/MapPage'))
@@ -119,10 +119,10 @@ function AnimatedMain() {
 
     const locTransition = (location.state as { transition?: string } | null)?.transition
     const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
-    // Fade ONLY when entering with explicit fade state, or returning from fade-entered /search back to a main tab
+    // Crossfade ONLY on direct Home <-> Search transitions (never when popping back from a route/stop to /search)
     const isFade =
-      locTransition === 'fade' ||
-      (oldLoc.pathname === '/search' && oldTransition === 'fade' && newIdx !== -1)
+      (oldIdx !== -1 && location.pathname === '/search' && navType !== 'POP' && locTransition === 'fade') ||
+      (oldLoc.pathname === '/search' && newIdx !== -1 && oldTransition === 'fade')
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -155,7 +155,7 @@ function AnimatedMain() {
         setActive(true)
       })
     })
-    const durationMs = isFade ? 200 : 240
+    const durationMs = isFade ? 240 : 240
     const t = window.setTimeout(() => { setExitLoc(null); setActive(false) }, durationMs)
     return () => {
       cancelAnimationFrame(raf1)
@@ -273,7 +273,7 @@ function AnimatedMain() {
           <div
             data-dpad-exiting="true"
             aria-hidden="true"
-            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity motion-reduce:transition-none duration-[180ms] ease-out ${
+            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity motion-reduce:transition-none duration-[220ms] ease-out ${
               active ? 'opacity-0' : 'opacity-100'
             }`}
             style={{ willChange: 'opacity' }}
@@ -298,7 +298,7 @@ function AnimatedMain() {
           aria-hidden="true"
           className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none motion-reduce:transition-none ${
             isFadeTransition
-              ? `transition-opacity duration-[180ms] ease-out ${active ? 'opacity-0' : 'opacity-100'}`
+              ? `transition-opacity duration-[220ms] ease-out ${active ? 'opacity-0' : 'opacity-100'}`
               : `transition-transform duration-[220ms] ease-out ${active ? exitFinal : 'translate-x-0'}`
           }`}
           style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
@@ -310,7 +310,7 @@ function AnimatedMain() {
         data-transition-mode={navMode}
         className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col motion-reduce:transition-none ${
           isFadeTransition
-            ? `transition-opacity duration-[180ms] ease-out ${(!exitLoc || active) ? 'opacity-100' : 'opacity-0'}`
+            ? `transition-opacity duration-[220ms] ease-out ${(!exitLoc || active) ? 'opacity-100' : 'opacity-0'}`
             : `transition-transform duration-[220ms] ease-out ${(!exitLoc || active) ? 'translate-x-0' : enterInit}`
         }`}
         style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
@@ -347,14 +347,18 @@ function AppShell() {
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
   const isIOS = isIOSDevice()
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as { standalone?: boolean } | undefined)?.standalone === true)
   return (
     <div className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden">
       <OrientationGuard />
-      {isIOS && (
+      {isIOS && isStandalone && (
         <div
           aria-hidden="true"
-          className="fixed top-0 inset-x-0 z-[9999] bg-surface-card pointer-events-none"
-          style={{ height: 'max(env(safe-area-inset-top, 0px), 20px)' }}
+          className="fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
+          style={{ height: 'env(safe-area-inset-top, 0px)' }}
         />
       )}
       <AnimatedMain />

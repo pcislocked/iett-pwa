@@ -108,7 +108,16 @@
     "mathMismatchWarningDesc": "Math Mismatch: Unless IETT has invented teleportation or Ekrem İmamoğlu is airlifting the bus via helicopter, it is physically impossible for this vehicle to arrive in this time.",
     "staleWarningDesc": "Stale Data: The bus GPS signal has not been received for a long time. Location and ETA may not be up-to-date.",
     "directions": "Get Directions",
-    "heightAdjust": "Adjust map height"
+    "heightAdjust": "Adjust map height",
+    "moreActions": "Actions",
+    "showMap": "Show Map",
+    "hideMap": "Hide Map",
+    "showList": "Show List",
+    "releaseToHideMap": "Release to hide map",
+    "releaseToExpandMap": "Release for full-screen map",
+    "addFavorite": "Add to Favorites",
+    "removeFavorite": "Remove from Favorites",
+    "forceRefresh": "Force Refresh"
   },
   "routes": {
     "title": "Route",
@@ -276,7 +285,18 @@
     "hideBottomBarDesc": "Hides the bottom bar and displays a quick search bar at the top of the home screen. Enabled automatically on very small screens.",
     "changelog": "Changelog",
     "showUpdateBanner": "App Update Banner",
-    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed"
+    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed",
+    "showTimebar": "Show Time & Refresh Bar",
+    "showTimebarDesc": "Shows the GPS/cache timestamp and refresh strip on stop and vehicle views.",
+    "stopMapSplitMode": "Stop Map Split View",
+    "stopMapSplitModeDesc": "In Auto mode, tiny screens open list-only without a squeezed map; tap once to view the map.",
+    "splitAuto": "Auto",
+    "splitAlways": "Always Split",
+    "splitListFirst": "List First",
+    "arrivalListDensity": "Arrival List View",
+    "arrivalListDensityDesc": "Compact view tightens margins to fit more buses on smaller screens.",
+    "densityComfortable": "Standard",
+    "densityCompact": "Compact"
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -464,7 +484,8 @@
   },
   "orientation": {
     "title": "Please Rotate to Portrait",
-    "desc": "iett-pwa is optimized for portrait mode only."
+    "desc": "iett-pwa is optimized for portrait mode only.",
+    "continueAnyway": "Continue anyway"
   },
   "updateBanner": {
     "message": "✨ App updated (v{{old}} > v{{new}})",

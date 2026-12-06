@@ -25,6 +25,7 @@ import { formatPlate } from '@/utils/plateUtils'
 import { useWakeLock } from '@/hooks/useWakeLock'
 import { triggerHaptic } from '@/utils/haptics'
 import { useKioskMode } from '@/hooks/useKioskMode'
+import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 
 
@@ -515,25 +516,42 @@ function BusDetailSheet({
   )
 }
 
-function EtaChip({ minutes, raw, isMismatch }: { minutes: number | null; raw: string; isMismatch?: boolean }) {
+function EtaChip({
+  minutes,
+  raw,
+  isMismatch,
+  compact = false,
+}: {
+  minutes: number | null
+  raw: string
+  isMismatch?: boolean
+  compact?: boolean
+}) {
   const { t } = useTranslation()
   const chipCls = etaChipClass(minutes)
   if (minutes === null)
     return (
-      <span className="inline-flex items-center justify-center bg-surface-muted text-text-secondary text-xs font-semibold
-                        px-2.5 py-1 rounded-full min-w-[52px]">
+      <span
+        className={`inline-flex items-center justify-center bg-surface-muted text-text-secondary font-semibold rounded-full ${
+          compact ? 'text-[11px] px-2 py-0.5 min-w-[44px]' : 'text-xs px-2.5 py-1 min-w-[52px]'
+        }`}
+      >
         {raw}
       </span>
     )
   return (
-    <span className={`inline-flex items-center justify-center text-xs font-bold px-2.5 py-1 rounded-full min-w-[52px] ${chipCls} ${isMismatch ? 'ring-2 ring-warning' : ''}`}>
+    <span
+      className={`inline-flex items-center justify-center font-bold rounded-full whitespace-nowrap ${
+        compact ? 'text-[11px] px-2 py-0.5 min-w-[44px]' : 'text-xs px-2.5 py-1 min-w-[52px]'
+      } ${chipCls} ${isMismatch ? 'ring-2 ring-warning' : ''}`}
+    >
       {minutes} dk
       {isMismatch && (
         <span
           role="img"
           aria-label={t('stops.mathMismatchWarning')}
           title={t('stops.mathMismatchWarning')}
-          className="ml-1 text-warning cursor-help"
+          className={`${compact ? 'ml-0.5 text-[10px]' : 'ml-1'} text-warning cursor-help`}
         >
           ⚠️
         </span>
@@ -542,11 +560,21 @@ function EtaChip({ minutes, raw, isMismatch }: { minutes: number | null; raw: st
   )
 }
 
+type SplitPaneMode = 'split' | 'list-only' | 'map-only'
+
+const SPLIT_MIN_MAP_PX = 140
+const SPLIT_MIN_LIST_PX = 180
+const SPLIT_HANDLE_PX = 28
+const SPLIT_COLLAPSE_MAP_PX = 96
+const SPLIT_COLLAPSE_LIST_PX = 120
+const SPLIT_DPAD_STEP_PX = 40
+
 const globalRouteIconCache = new Map<string, L.DivIcon>()
 
 export default function StopPage() {
   const { t } = useTranslation()
   const isKiosk = useKioskMode()
+  const isCompactViewport = useCompactViewport()
   const routeRibbonRef = useHorizontalScroll<HTMLDivElement>()
   const { prefs, isPinned, pinStop, unpinStop } = useUserPrefs()
   useWakeLock({ enabled: prefs.keepScreenAwake || isKiosk })
@@ -561,70 +589,225 @@ export default function StopPage() {
   const [activeTab, setActiveTab] = useState<'gelis' | 'hatlar' | 'bilgi'>('gelis')
   const [showInfo, setShowInfo] = useState(false)
   const [stopInfoModalOpen, setStopInfoModalOpen] = useState(false)
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null)
+  const [windowWidth, setWindowWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1024,
+  )
+
+  useEffect(() => {
+    const onWinResize = () => setWindowWidth(window.innerWidth)
+    window.addEventListener('resize', onWinResize)
+    return () => window.removeEventListener('resize', onWinResize)
+  }, [])
+
+  const useHamburgerHeader = !isKiosk && (isCompactViewport || windowWidth < 420)
+  const isCompactList = !isKiosk && prefs.arrivalListDensity === 'compact'
+
+  useEffect(() => {
+    if (!actionsMenuOpen) return
+    const onDocDown = (e: MouseEvent | TouchEvent) => {
+      if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false)
+      }
+    }
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setActionsMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onDocDown)
+    document.addEventListener('touchstart', onDocDown, { passive: true })
+    document.addEventListener('keydown', onEsc)
+    return () => {
+      document.removeEventListener('mousedown', onDocDown)
+      document.removeEventListener('touchstart', onDocDown)
+      document.removeEventListener('keydown', onEsc)
+    }
+  }, [actionsMenuOpen])
 
   const handleCloseBusSheet = useCallback(() => setSelectedArrival(null), [])
 
-  // Sliding panel state — map height as percentage of split container
-  const mapHeightPctRef = useRef(40)
+  // Android-style pixel split-screen state (minimum usable pane sizes + collapse thresholds)
+  const [splitContainerHeight, setSplitContainerHeight] = useState(0)
+  const [userPaneOverride, setUserPaneOverride] = useState<SplitPaneMode | null>(null)
+  const [dragSnapHint, setDragSnapHint] = useState<'collapse-map' | 'collapse-list' | null>(null)
+  const mapHeightPxRef = useRef<number | null>(null)
   const mapContainerRef = useRef<HTMLDivElement | null>(null)
   const splitContainerRef = useRef<HTMLDivElement | null>(null)
   const dragHandleRef = useRef<HTMLDivElement | null>(null)
-  const dragState = useRef<{ startY: number; startPct: number } | null>(null)
+  const paneToggleBtnRef = useRef<HTMLButtonElement | null>(null)
+  const dragState = useRef<{ startY: number; startPx: number; containerH: number } | null>(null)
   const dragRafId = useRef<number | null>(null)
+  const pendingSnapRef = useRef<'collapse-map' | 'collapse-list' | null>(null)
 
-  const onHandlePointerDown = useCallback((e: React.PointerEvent) => {
-    e.currentTarget.setPointerCapture(e.pointerId)
-    dragState.current = { startY: e.clientY, startPct: mapHeightPctRef.current }
+  useEffect(() => {
+    setUserPaneOverride(null)
+    mapHeightPxRef.current = null
+  }, [dcode, prefs.stopMapSplitMode])
+
+  useEffect(() => {
+    const el = splitContainerRef.current
+    if (!el || activeTab !== 'gelis') return
+    const updateH = () => {
+      if (el.offsetHeight > 0) setSplitContainerHeight(el.offsetHeight)
+    }
+    updateH()
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateH)
+      ro.observe(el)
+      return () => ro.disconnect()
+    }
+    window.addEventListener('resize', updateH)
+    return () => window.removeEventListener('resize', updateH)
+  }, [activeTab])
+
+  const canFitBoth =
+    splitContainerHeight === 0 ||
+    splitContainerHeight >= SPLIT_MIN_MAP_PX + SPLIT_MIN_LIST_PX + SPLIT_HANDLE_PX
+
+  const effectivePaneMode: SplitPaneMode = useMemo(() => {
+    if (isKiosk) return 'split'
+    if (userPaneOverride) return userPaneOverride
+    if (prefs.stopMapSplitMode === 'list-first') return 'list-only'
+    if (prefs.stopMapSplitMode === 'always-split') return 'split'
+    return canFitBoth ? 'split' : 'list-only'
+  }, [isKiosk, userPaneOverride, prefs.stopMapSplitMode, canFitBoth])
+
+  const getDefaultMapPx = useCallback((containerH: number): number => {
+    const maxMap = Math.max(SPLIT_MIN_MAP_PX, containerH - SPLIT_MIN_LIST_PX - SPLIT_HANDLE_PX)
+    return Math.min(maxMap, Math.max(SPLIT_MIN_MAP_PX, Math.round(containerH * 0.4)))
   }, [])
 
-  const onHandlePointerMove = useCallback((e: React.PointerEvent) => {
-    if (!dragState.current || !splitContainerRef.current || !mapContainerRef.current) return
+  const applyPaneModePreservingFocus = useCallback((nextMode: SplitPaneMode, restoreFocusToHandle = false) => {
+    setUserPaneOverride(nextMode)
+    if (nextMode === 'split' && splitContainerRef.current && splitContainerRef.current.offsetHeight > 0) {
+      mapHeightPxRef.current = getDefaultMapPx(splitContainerRef.current.offsetHeight)
+    }
+    if (restoreFocusToHandle) {
+      requestAnimationFrame(() => {
+        if (nextMode === 'split') dragHandleRef.current?.focus()
+        else paneToggleBtnRef.current?.focus()
+      })
+    }
+    window.dispatchEvent(new Event('resize'))
+  }, [getDefaultMapPx])
+
+  const toggleMapFromBarOrMenu = useCallback((restoreFocus = false) => {
+    if (effectivePaneMode === 'list-only') {
+      applyPaneModePreservingFocus(canFitBoth ? 'split' : 'map-only', restoreFocus)
+    } else if (effectivePaneMode === 'map-only') {
+      applyPaneModePreservingFocus(canFitBoth ? 'split' : 'list-only', restoreFocus)
+    } else {
+      applyPaneModePreservingFocus('list-only', restoreFocus)
+    }
+  }, [effectivePaneMode, canFitBoth, applyPaneModePreservingFocus])
+
+  const onHandlePointerDown = useCallback((e: React.PointerEvent) => {
+    if (!splitContainerRef.current || !mapContainerRef.current) return
+    e.currentTarget.setPointerCapture(e.pointerId)
     const containerH = splitContainerRef.current.offsetHeight
-    const dy = e.clientY - dragState.current.startY
-    const deltaPct = (dy / containerH) * 100
-    const newPct = Math.min(65, Math.max(15, dragState.current.startPct + deltaPct))
+    const currentPx = mapContainerRef.current.offsetHeight || getDefaultMapPx(containerH)
+    dragState.current = { startY: e.clientY, startPx: currentPx, containerH }
+    pendingSnapRef.current = null
+    setDragSnapHint(null)
+  }, [getDefaultMapPx])
+
+  const onHandlePointerMove = useCallback((e: React.PointerEvent) => {
+    if (!dragState.current || !mapContainerRef.current) return
+    const { startY, startPx, containerH } = dragState.current
+    const rawPx = startPx + (e.clientY - startY)
+    const maxMapPx = containerH - SPLIT_HANDLE_PX
+    const clampedPreview = Math.max(40, Math.min(maxMapPx - 40, rawPx))
+    const remainingList = maxMapPx - rawPx
+
+    let nextSnap: 'collapse-map' | 'collapse-list' | null = null
+    if (rawPx < SPLIT_COLLAPSE_MAP_PX) nextSnap = 'collapse-map'
+    else if (remainingList < SPLIT_COLLAPSE_LIST_PX) nextSnap = 'collapse-list'
+
+    if (pendingSnapRef.current !== nextSnap) {
+      pendingSnapRef.current = nextSnap
+      setDragSnapHint(nextSnap)
+    }
 
     if (dragRafId.current) cancelAnimationFrame(dragRafId.current)
-
     dragRafId.current = requestAnimationFrame(() => {
       if (!mapContainerRef.current) return
-      mapHeightPctRef.current = newPct
-      mapContainerRef.current.style.height = `${newPct}%`
-      if (dragHandleRef.current) {
-        dragHandleRef.current.setAttribute('aria-valuenow', Math.round(newPct).toString())
-      }
+      mapHeightPxRef.current = clampedPreview
+      mapContainerRef.current.style.height = `${Math.round(clampedPreview)}px`
       window.dispatchEvent(new Event('resize'))
     })
   }, [])
 
   const onHandlePointerUp = useCallback(() => {
+    const snap = pendingSnapRef.current
+    const dragInfo = dragState.current
     dragState.current = null
+    pendingSnapRef.current = null
+    setDragSnapHint(null)
     if (dragRafId.current) {
       cancelAnimationFrame(dragRafId.current)
       dragRafId.current = null
     }
-  }, [])
-
-  const onHandleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (!mapContainerRef.current) return
-    const step = 5
-    let newPct = mapHeightPctRef.current
-    if (e.key === 'ArrowUp') {
-      newPct = Math.max(15, newPct - step)
-      e.preventDefault()
-    } else if (e.key === 'ArrowDown') {
-      newPct = Math.min(65, newPct + step)
-      e.preventDefault()
-    } else {
+    if (snap === 'collapse-map') {
+      applyPaneModePreservingFocus('list-only', false)
       return
     }
-    mapHeightPctRef.current = newPct
-    mapContainerRef.current.style.height = `${newPct}%`
-    if (dragHandleRef.current) {
-      dragHandleRef.current.setAttribute('aria-valuenow', Math.round(newPct).toString())
+    if (snap === 'collapse-list') {
+      applyPaneModePreservingFocus('map-only', false)
+      return
     }
-    window.dispatchEvent(new Event('resize'))
-  }, [])
+    if (dragInfo && mapContainerRef.current) {
+      const maxValid = Math.max(
+        SPLIT_MIN_MAP_PX,
+        dragInfo.containerH - SPLIT_MIN_LIST_PX - SPLIT_HANDLE_PX,
+      )
+      const current = mapHeightPxRef.current ?? dragInfo.startPx
+      const settled = Math.max(SPLIT_MIN_MAP_PX, Math.min(maxValid, Math.round(current)))
+      mapHeightPxRef.current = settled
+      mapContainerRef.current.style.height = `${settled}px`
+      window.dispatchEvent(new Event('resize'))
+    }
+  }, [applyPaneModePreservingFocus])
+
+  // Note: NEVER intercept ArrowUp/ArrowDown here so D-pad navigation moves freely above/below the separator.
+  // Use ArrowLeft / ArrowRight to resize (collapsing at minimum threshold) or Enter/Space to toggle view.
+  const onHandleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      toggleMapFromBarOrMenu(true)
+      return
+    }
+    if (!splitContainerRef.current || !mapContainerRef.current) return
+    const containerH = splitContainerRef.current.offsetHeight || splitContainerHeight
+    if (containerH <= 0) return
+    const currentPx = mapHeightPxRef.current ?? (mapContainerRef.current.offsetHeight || getDefaultMapPx(containerH))
+
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      const nextPx = currentPx - SPLIT_DPAD_STEP_PX
+      if (nextPx < SPLIT_MIN_MAP_PX) {
+        applyPaneModePreservingFocus('list-only', true)
+        return
+      }
+      mapHeightPxRef.current = nextPx
+      mapContainerRef.current.style.height = `${nextPx}px`
+      window.dispatchEvent(new Event('resize'))
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      const nextPx = currentPx + SPLIT_DPAD_STEP_PX
+      const maxMapPx = containerH - SPLIT_MIN_LIST_PX - SPLIT_HANDLE_PX
+      if (nextPx > maxMapPx) {
+        applyPaneModePreservingFocus('map-only', true)
+        return
+      }
+      mapHeightPxRef.current = nextPx
+      mapContainerRef.current.style.height = `${nextPx}px`
+      window.dispatchEvent(new Event('resize'))
+    }
+  }, [toggleMapFromBarOrMenu, splitContainerHeight, getDefaultMapPx, applyPaneModePreservingFocus])
 
   // Reset to default tab whenever the stop changes (React Router may reuse this component)
   useEffect(() => { setActiveTab('gelis') }, [dcode])
@@ -918,8 +1101,8 @@ export default function StopPage() {
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="bg-surface-card border-b border-surface-muted shrink-0 sticky top-0 z-40 ios-top-safe">
+      {/* Header — z-[1100] stays above Leaflet map panes (z-400) & controls (z-1000) */}
+      <div className="bg-surface-card border-b border-surface-muted shrink-0 sticky top-0 z-[1100] ios-top-safe">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           {!isKiosk && (
             <button
@@ -946,73 +1129,252 @@ export default function StopPage() {
           </div>
 
           {!isKiosk && (
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                onClick={() => {
-                  if (stopDetail?.latitude && stopDetail?.longitude) {
-                    window.open(`https://www.google.com/maps/dir/?api=1&destination=${stopDetail.latitude},${stopDetail.longitude}&travelmode=transit`, '_blank', 'noopener,noreferrer')
-                  }
-                }}
-                disabled={!stopDetail?.latitude || !stopDetail?.longitude}
-                className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-brand-500 disabled:opacity-40"
-                aria-label={t('stops.directions', { defaultValue: 'Yol Tarifi Al' })}
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                </svg>
-              </button>
-              <button
-                onClick={() => setStopInfoModalOpen(true)}
-                className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-secondary"
-                aria-label={t('stops.info', { defaultValue: 'Durak Bilgisi' })}
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </button>
-              <button
-                onClick={() => {
-                  triggerHaptic('medium', prefs.hapticFeedback)
-                  toggle(favItem)
-                }}
-                className={`p-1.5 rounded-xl transition-colors ${
-                  favorited ? 'text-rose-400' : 'text-text-muted hover:text-text-secondary'
-                }`}
-              >
-              <svg className="w-5 h-5" fill={favorited ? 'currentColor' : 'none'} viewBox="0 0 24 24"
-                   stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round"
-                      d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
-              </svg>
-            </button>
+            useHamburgerHeader ? (
+              <div ref={actionsMenuRef} className="relative shrink-0">
+                <button
+                  type="button"
+                  data-testid="stop-actions-menu-btn"
+                  aria-haspopup="menu"
+                  aria-expanded={actionsMenuOpen}
+                  aria-label={t('stops.moreActions', { defaultValue: 'Seçenekler' })}
+                  onClick={() => {
+                    triggerHaptic('selection', prefs.hapticFeedback)
+                    setActionsMenuOpen((open) => !open)
+                  }}
+                  className="p-2 rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
+                  </svg>
+                </button>
 
-            <button
-              onClick={() => {
-                if (!dcode) return
-                if (pinAtLimit) return
-                triggerHaptic('medium', prefs.hapticFeedback)
-                if (pinned) unpinStop(dcode)
-                else pinStop(dcode, stopName)
-              }}
-              disabled={!dcode || pinAtLimit}
-              aria-label={
-                pinAtLimit
-                  ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
-                  : pinned ? t('stops.unpinStop') : t('stops.pinStop')
-              }
-              aria-pressed={pinned}
-              title={
-                pinAtLimit
-                  ? t('stops.pinLimit', { max: PINNED_STOPS_MAX })
-                  : pinned ? t('stops.unpinStop') : t('stops.pinStop')
-              }
-              className={`p-1.5 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
-                pinned ? 'text-amber-400' : 'text-text-muted hover:text-text-secondary'
-              }`}
-            >
-              <span className="text-base leading-none">{pinned ? '📌' : '📍'}</span>
-            </button>
-            </div>
+                {actionsMenuOpen && (
+                  <div
+                    role="menu"
+                    data-dpad-escape-trap="true"
+                    className="absolute right-0 mt-1.5 w-56 rounded-xl bg-surface-card border border-surface-border shadow-xl py-1.5 z-[1200]"
+                  >
+                    {activeTab === 'gelis' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActionsMenuOpen(false)
+                          toggleMapFromBarOrMenu(false)
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                      >
+                        <span aria-hidden="true">🗺️</span>
+                        <span className="flex-1 truncate">
+                          {effectivePaneMode === 'list-only'
+                            ? t('stops.showMap', { defaultValue: 'Haritayı Göster' })
+                            : t('stops.hideMap', { defaultValue: 'Haritayı Gizle' })}
+                        </span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!stopDetail?.latitude || !stopDetail?.longitude}
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        if (stopDetail?.latitude && stopDetail?.longitude) {
+                          window.open(
+                            `https://www.google.com/maps/dir/?api=1&destination=${stopDetail.latitude},${stopDetail.longitude}&travelmode=transit`,
+                            '_blank',
+                            'noopener,noreferrer',
+                          )
+                        }
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted disabled:opacity-40 text-left transition-colors"
+                    >
+                      <span aria-hidden="true">🧭</span>
+                      <span className="flex-1 truncate">{t('stops.directions', { defaultValue: 'Yol Tarifi Al' })}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        setStopInfoModalOpen(true)
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                    >
+                      <span aria-hidden="true">ℹ️</span>
+                      <span className="flex-1 truncate">{t('stops.info', { defaultValue: 'Durak Bilgisi' })}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        triggerHaptic('medium', prefs.hapticFeedback)
+                        toggle(favItem)
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                    >
+                      <span aria-hidden="true">{favorited ? '❤️' : '🤍'}</span>
+                      <span className="flex-1 truncate">
+                        {favorited
+                          ? t('stops.removeFavorite', { defaultValue: 'Favorilerden Çıkar' })
+                          : t('stops.addFavorite', { defaultValue: 'Favorilere Ekle' })}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!dcode || pinAtLimit}
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        if (!dcode || pinAtLimit) return
+                        triggerHaptic('medium', prefs.hapticFeedback)
+                        if (pinned) unpinStop(dcode)
+                        else pinStop(dcode, stopName)
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted disabled:opacity-40 text-left transition-colors"
+                    >
+                      <span aria-hidden="true">{pinned ? '📌' : '📍'}</span>
+                      <span className="flex-1 truncate">
+                        {pinAtLimit
+                          ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
+                          : pinned
+                          ? t('stops.unpinStop')
+                          : t('stops.pinStop')}
+                      </span>
+                    </button>
+
+                    <div className="my-1 border-t border-surface-border" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        void refreshArrivals()
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                    >
+                      <span aria-hidden="true">🔄</span>
+                      <span className="flex-1 truncate">{t('common.refresh', { defaultValue: 'Yenile' })}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false)
+                        setShowInfo(true)
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                    >
+                      <span aria-hidden="true">🕒</span>
+                      <span className="flex-1 truncate">{t('stops.timestamps', { defaultValue: 'Zaman Damgaları' })}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 shrink-0">
+                {!prefs.showTimebar && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light', prefs.hapticFeedback)
+                        void refreshArrivals()
+                      }}
+                      className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-primary active:scale-95"
+                      aria-label={t('common.refresh', { defaultValue: 'Yenile' })}
+                      title={t('common.refresh', { defaultValue: 'Yenile' })}
+                    >
+                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowInfo(true)}
+                      className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-primary"
+                      aria-label={t('stops.lagExplanationAria', 'Neden iki farklı saat var?')}
+                      title={t('stops.timestamps', { defaultValue: 'Zaman Damgaları' })}
+                    >
+                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                    </button>
+                  </>
+                )}
+                <button
+                  onClick={() => {
+                    if (stopDetail?.latitude && stopDetail?.longitude) {
+                      window.open(`https://www.google.com/maps/dir/?api=1&destination=${stopDetail.latitude},${stopDetail.longitude}&travelmode=transit`, '_blank', 'noopener,noreferrer')
+                    }
+                  }}
+                  disabled={!stopDetail?.latitude || !stopDetail?.longitude}
+                  className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-brand-500 disabled:opacity-40"
+                  aria-label={t('stops.directions', { defaultValue: 'Yol Tarifi Al' })}
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => setStopInfoModalOpen(true)}
+                  className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-secondary"
+                  aria-label={t('stops.info', { defaultValue: 'Durak Bilgisi' })}
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </button>
+                <button
+                  onClick={() => {
+                    triggerHaptic('medium', prefs.hapticFeedback)
+                    toggle(favItem)
+                  }}
+                  className={`p-1.5 rounded-xl transition-colors ${
+                    favorited ? 'text-rose-400' : 'text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  <svg className="w-5 h-5" fill={favorited ? 'currentColor' : 'none'} viewBox="0 0 24 24"
+                       stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round"
+                          d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+                  </svg>
+                </button>
+
+                <button
+                  onClick={() => {
+                    if (!dcode) return
+                    if (pinAtLimit) return
+                    triggerHaptic('medium', prefs.hapticFeedback)
+                    if (pinned) unpinStop(dcode)
+                    else pinStop(dcode, stopName)
+                  }}
+                  disabled={!dcode || pinAtLimit}
+                  aria-label={
+                    pinAtLimit
+                      ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
+                      : pinned ? t('stops.unpinStop') : t('stops.pinStop')
+                  }
+                  aria-pressed={pinned}
+                  title={
+                    pinAtLimit
+                      ? t('stops.pinLimit', { max: PINNED_STOPS_MAX })
+                      : pinned ? t('stops.unpinStop') : t('stops.pinStop')
+                  }
+                  className={`p-1.5 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
+                    pinned ? 'text-amber-400' : 'text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  <span className="text-base leading-none">{pinned ? '📌' : '📍'}</span>
+                </button>
+              </div>
+            )
           )}
         </div>
       </div>
@@ -1088,8 +1450,24 @@ export default function StopPage() {
       {activeTab === 'gelis' && (
       <div ref={splitContainerRef} className="flex-1 flex flex-col overflow-hidden max-w-2xl w-full mx-auto min-h-0">
 
-        {/* Map — dynamically sized via drag */}
-        <div className={`shrink-0 border-b border-surface-muted relative ${isKiosk ? 'pointer-events-none select-none' : ''}`} style={{ height: '50%' }} ref={(el) => { mapContainerRef.current = el; if (el) el.style.height = `${mapHeightPctRef.current}%` }}>
+        {/* Map — visible in split and map-only; unmounted in list-only to save memory & space */}
+        {effectivePaneMode !== 'list-only' && (
+        <div
+          className={`${effectivePaneMode === 'map-only' ? 'flex-1 min-h-0' : 'shrink-0'} border-b border-surface-muted relative ${isKiosk ? 'pointer-events-none select-none' : ''}`}
+          style={effectivePaneMode === 'split' ? { height: '40%' } : undefined}
+          ref={(el) => {
+            mapContainerRef.current = el
+            if (!el) return
+            if (effectivePaneMode === 'map-only') {
+              el.style.height = ''
+              return
+            }
+            const containerH = splitContainerRef.current?.offsetHeight ?? splitContainerHeight
+            const px = mapHeightPxRef.current ?? (containerH > 0 ? getDefaultMapPx(containerH) : 220)
+            mapHeightPxRef.current = px
+            el.style.height = `${px}px`
+          }}
+        >
           {stopDetail && stopDetail.latitude != null && stopDetail.longitude != null ? (
             <MapContainer
               center={[stopDetail.latitude, stopDetail.longitude]}
@@ -1181,32 +1559,68 @@ export default function StopPage() {
             </div>
           )}
         </div>
-
-        {/* ── Drag handle ──────────────────────────────────────────────── */}
-        {!isKiosk && (
-          <div
-            ref={dragHandleRef}
-            role="separator"
-            aria-valuenow={40}
-            aria-valuemin={15}
-            aria-valuemax={65}
-            aria-label={t('stops.heightAdjust', 'Harita yüksekliğini ayarla')}
-            tabIndex={0}
-            className="shrink-0 flex items-center justify-center h-5 cursor-row-resize select-none touch-none bg-surface-card border-b border-surface-muted active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            onPointerDown={onHandlePointerDown}
-            onPointerMove={onHandlePointerMove}
-            onPointerUp={onHandlePointerUp}
-            onPointerCancel={onHandlePointerUp}
-            onKeyDown={onHandleKeyDown}
-          >
-            <div className="w-10 h-1 rounded-full bg-slate-600" />
-          </div>
         )}
 
-        {/* Arrivals — scrollable or frozen in kiosk */}
-        {(() => {
+        {/* ── Drag handle OR collapsed Show Map / Show List bar ─────────── */}
+        {!isKiosk && (
+          effectivePaneMode === 'split' ? (
+            <div
+              ref={dragHandleRef}
+              role="separator"
+              aria-label={t('stops.heightAdjust', 'Harita yüksekliğini ayarla')}
+              tabIndex={0}
+              className={`group shrink-0 flex items-center justify-center gap-2 h-7 cursor-row-resize select-none touch-none border-b border-surface-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                dragSnapHint ? 'bg-brand-600/20 text-brand-400' : 'bg-surface-card active:bg-surface-muted text-text-muted'
+              }`}
+              onPointerDown={onHandlePointerDown}
+              onPointerMove={onHandlePointerMove}
+              onPointerUp={onHandlePointerUp}
+              onPointerCancel={onHandlePointerUp}
+              onKeyDown={onHandleKeyDown}
+            >
+              {dragSnapHint === 'collapse-map' ? (
+                <span className="text-[11px] font-semibold">▲ {t('stops.releaseToHideMap', { defaultValue: 'Haritayı gizlemek için bırak' })}</span>
+              ) : dragSnapHint === 'collapse-list' ? (
+                <span className="text-[11px] font-semibold">▼ {t('stops.releaseToExpandMap', { defaultValue: 'Tam ekran harita için bırak' })}</span>
+              ) : (
+                <>
+                  <span className="hidden group-focus-visible:inline text-[10px] font-mono opacity-80">←/→</span>
+                  <div className="w-10 h-1 rounded-full bg-slate-600" />
+                  <span className="hidden group-focus-visible:inline text-[10px] font-mono opacity-80">Enter</span>
+                </>
+              )}
+            </div>
+          ) : (
+            <button
+              ref={paneToggleBtnRef}
+              type="button"
+              data-testid={effectivePaneMode === 'list-only' ? 'show-map-bar-btn' : 'show-list-bar-btn'}
+              onClick={() => toggleMapFromBarOrMenu(true)}
+              className={`shrink-0 w-full h-8 px-4 flex items-center justify-center gap-1.5 text-xs font-semibold bg-surface-card text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors ${
+                effectivePaneMode === 'list-only' ? 'border-b border-surface-muted' : 'border-t border-surface-muted'
+              }`}
+            >
+              {effectivePaneMode === 'list-only' ? (
+                <>
+                  <span aria-hidden="true">🗺️</span>
+                  <span>{t('stops.showMap', { defaultValue: 'Haritayı Göster' })}</span>
+                  <span aria-hidden="true" className="text-[10px] opacity-70">▾</span>
+                </>
+              ) : (
+                <>
+                  <span aria-hidden="true">☰</span>
+                  <span>{t('stops.showList', { defaultValue: 'Listeyi Göster' })}</span>
+                  <span aria-hidden="true" className="text-[10px] opacity-70">▴</span>
+                </>
+              )}
+            </button>
+          )
+        )}
+
+        {/* Arrivals — visible in split and list-only modes */}
+        {effectivePaneMode !== 'map-only' && (() => {
           const arrivalsContent = (
-            <div className="px-4 pt-2 pb-4">
+            <div className={isCompactList ? 'px-2 pt-1.5 pb-3' : 'px-4 pt-2 pb-4'}>
           {/* Announcements Section */}
           <div className="mb-2">
             {isAnnsLoading && polledAnnouncements === undefined ? (
@@ -1358,7 +1772,7 @@ export default function StopPage() {
                   exit={{ opacity: 0, scale: 0.95 }}
                   transition={{ duration: 0.2 }}
                   key={`${a.route_code}-${a.destination}-${a.kapino || a.eta_raw || i}`}
-                  className="mb-2 shrink-0 card flex items-stretch gap-0 py-0 overflow-hidden hover:border-slate-500 transition-colors"
+                  className={`${isCompactList ? 'mb-1' : 'mb-2'} shrink-0 card flex items-stretch gap-0 py-0 overflow-hidden hover:border-slate-500 transition-colors`}
                 >
                   {/* LEFT half — navigate to route page */}
                   {isKiosk ? (
@@ -1383,8 +1797,8 @@ export default function StopPage() {
                           )}
                         </div>
                         {hasVehicle && (
-                          <p className="text-xs text-text-secondary mt-0.5 font-mono tracking-wide">
-                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join('  ·  ')}
+                          <p className="text-xs text-text-secondary mt-0.5 font-mono tracking-wide truncate">
+                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join(' · ')}
                           </p>
                         )}
                       </div>
@@ -1392,30 +1806,44 @@ export default function StopPage() {
                   ) : (
                     <Link
                       to={`/routes/${a.route_code}`}
-                      className="flex items-center gap-3 flex-1 min-w-0 py-2 px-3"
+                      className={`flex items-center flex-1 min-w-0 ${
+                        isCompactList ? 'gap-2 py-1.5 px-2' : 'gap-3 py-2 px-3'
+                      }`}
                     >
                       <div
                         style={{ backgroundColor: routeColor }}
-                        className="text-white font-mono font-bold text-xs rounded-xl px-2.5 py-1.5 min-w-[50px] text-center shrink-0 leading-tight"
+                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${
+                          isCompactList
+                            ? 'text-[11px] rounded-lg px-1.5 py-1 min-w-[42px]'
+                            : 'text-xs rounded-xl px-2.5 py-1.5 min-w-[50px]'
+                        }`}
                       >
                         {a.route_code}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs text-text-primary truncate leading-snug">{a.destination}</p>
+                        <div className="flex items-center gap-1">
+                          <p className={`text-text-primary truncate ${isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'}`}>
+                            {a.destination}
+                          </p>
                           {isGpsStale(a.last_seen_ts) && (
                             <span
                               title={t('arac.staleDataWarning')}
                               aria-label={t('arac.staleDataWarning')}
-                              className="text-xs shrink-0 cursor-help"
+                              className={`${isCompactList ? 'text-[10px]' : 'text-xs'} shrink-0 cursor-help`}
                             >
                               ⚠️
                             </span>
                           )}
                         </div>
                         {hasVehicle && (
-                          <p className="text-xs text-text-secondary mt-0.5 font-mono tracking-wide">
-                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join('  ·  ')}
+                          <p
+                            className={`text-text-secondary font-mono truncate ${
+                              isCompactList
+                                ? 'text-[10.5px] leading-tight mt-0.5'
+                                : 'text-xs tracking-wide mt-0.5'
+                            }`}
+                          >
+                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join(isCompactList ? ' · ' : '  ·  ')}
                           </p>
                         )}
                       </div>
@@ -1423,7 +1851,7 @@ export default function StopPage() {
                   )}
 
                   {/* Divider */}
-                  <div className="w-px bg-surface-muted shrink-0 my-2" />
+                  <div className={`w-px bg-surface-muted shrink-0 ${isCompactList ? 'my-1.5' : 'my-2'}`} />
 
                   {/* RIGHT half — open single-bus sheet */}
                   {isKiosk ? (
@@ -1440,9 +1868,12 @@ export default function StopPage() {
                         triggerHaptic('light', prefs.hapticFeedback)
                         setSelectedArrival(a)
                       }}
-                      className="shrink-0 flex items-center justify-center px-3 py-2 hover:bg-surface-muted/50 transition-colors"
+                      className={`shrink-0 flex items-center justify-center hover:bg-surface-muted/50 transition-colors ${
+                        isCompactList ? 'px-2 py-1' : 'px-3 py-2'
+                      }`}
                     >
                       <EtaChip
+                        compact={isCompactList}
                         minutes={a.eta_minutes}
                         raw={a.eta_raw}
                         isMismatch={stopDetail?.latitude != null && stopDetail?.longitude != null ? checkMathMismatch(a, busByKapino.get(a.kapino || '') || null, stopDetail.latitude, stopDetail.longitude) : false}
@@ -1474,9 +1905,11 @@ export default function StopPage() {
         })()}
 
         {/* ── Bottom strip: last updated + refresh + route filter chips ────── */}
-        <div className="shrink-0 border-t border-surface-muted bg-surface-card pb-2">
-          {/* Last updated row */}
-          <div className="px-4 pt-2 pb-1 flex items-center justify-between gap-2">
+        {(isKiosk || prefs.showTimebar || (routes ?? []).length > 0) && (
+        <div className={`shrink-0 border-t border-surface-muted bg-surface-card ${isCompactList ? 'pb-1.5' : 'pb-2'}`}>
+          {/* Last updated row (shown in kiosk or when prefs.showTimebar is enabled) */}
+          {(isKiosk || prefs.showTimebar) && (
+          <div className={`${isCompactList ? 'px-2.5' : 'px-4'} pt-2 pb-1 flex items-center justify-between gap-2`}>
             <StopTimebar
               lastUpdated={lastUpdated}
               iettUpdatedAt={iettUpdatedAt}
@@ -1499,6 +1932,7 @@ export default function StopPage() {
               </button>
             )}
           </div>
+          )}
 
           {!isKiosk && (routes ?? []).length > 0 && (
             <div ref={routeRibbonRef} className="px-4 py-2 flex gap-2 overflow-x-auto no-scrollbar cursor-grab">
@@ -1544,6 +1978,7 @@ export default function StopPage() {
             </div>
           )}
         </div>
+        )}
       </div>
       )}
 

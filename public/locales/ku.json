@@ -108,7 +108,16 @@
     "mathMismatchWarningDesc": "⠀",
     "staleWarningDesc": "⠀",
     "directions": "⠀",
-    "heightAdjust": "⠀"
+    "heightAdjust": "⠀",
+    "moreActions": "⠀",
+    "showMap": "⠀",
+    "hideMap": "⠀",
+    "showList": "⠀",
+    "releaseToHideMap": "⠀",
+    "releaseToExpandMap": "⠀",
+    "addFavorite": "⠀",
+    "removeFavorite": "⠀",
+    "forceRefresh": "⠀"
   },
   "routes": {
     "title": "⠀",
@@ -276,7 +285,18 @@
     "hapticFeedbackDesc": "⠀",
     "hapticFeedbackNotSupported": "⠀",
     "hideBottomBar": "⠀",
-    "hideBottomBarDesc": "⠀"
+    "hideBottomBarDesc": "⠀",
+    "showTimebar": "⠀",
+    "showTimebarDesc": "⠀",
+    "stopMapSplitMode": "⠀",
+    "stopMapSplitModeDesc": "⠀",
+    "splitAuto": "⠀",
+    "splitAlways": "⠀",
+    "splitListFirst": "⠀",
+    "arrivalListDensity": "⠀",
+    "arrivalListDensityDesc": "⠀",
+    "densityComfortable": "⠀",
+    "densityCompact": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
@@ -435,7 +455,8 @@
   },
   "orientation": {
     "title": "⠀",
-    "desc": "⠀"
+    "desc": "⠀",
+    "continueAnyway": "⠀"
   },
   "updateBanner": {
     "message": "⠀",

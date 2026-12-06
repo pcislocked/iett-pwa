@@ -1,10 +1,37 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useKioskMode } from '@/hooks/useKioskMode'
+
+const DISMISS_STORAGE_KEY = 'iett_orientation_guard_dismissed'
+
+function readHardwarePortrait(): boolean {
+  if (typeof window === 'undefined' || !('screen' in window)) return false
+  const orientType = window.screen?.orientation?.type
+  return typeof orientType === 'string' && orientType.startsWith('portrait')
+}
 
 export default function OrientationGuard() {
   const { t } = useTranslation()
   const isKiosk = useKioskMode()
+  const [dismissed, setDismissed] = useState<boolean>(() => {
+    try {
+      return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(DISMISS_STORAGE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const [isHardwarePortrait, setIsHardwarePortrait] = useState<boolean>(readHardwarePortrait)
+
+  useEffect(() => {
+    const orient = typeof window !== 'undefined' && 'screen' in window ? window.screen?.orientation : undefined
+    if (!orient) return
+    const syncOrient = () => setIsHardwarePortrait(readHardwarePortrait())
+    syncOrient()
+    orient.addEventListener?.('change', syncOrient)
+    return () => {
+      orient.removeEventListener?.('change', syncOrient)
+    }
+  }, [])
 
   useEffect(() => {
     // Kiosk / display ekranları kendi yönlendirmesine sahip olabilir; kilitlemiyoruz
@@ -26,8 +53,17 @@ export default function OrientationGuard() {
     }
   }, [isKiosk])
 
-  // Kiosk / display ekranları kendi yönlendirmesine sahip olabilir; engellemiyoruz
-  if (isKiosk) return null
+  // Kiosk ekranlarında, oturum bazlı kapatıldıysa veya cihaz donanımsal olarak dikey bildiriyorsa engelleme
+  if (isKiosk || dismissed || isHardwarePortrait) return null
+
+  const handleDismiss = () => {
+    setDismissed(true)
+    try {
+      sessionStorage.setItem(DISMISS_STORAGE_KEY, '1')
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   return (
     <div
@@ -61,6 +97,13 @@ export default function OrientationGuard() {
       <p id="orientation-guard-desc" className="text-xs text-[var(--color-text-2)] max-w-xs leading-relaxed">
         {t('orientation.desc', 'Bu uygulama yalnızca dikey kullanım için optimize edilmiştir.')}
       </p>
+      <button
+        type="button"
+        onClick={handleDismiss}
+        className="mt-5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary border border-surface-border bg-surface-card/60 transition-colors"
+      >
+        {t('orientation.continueAnyway', 'Yine de devam et')}
+      </button>
     </div>
   )
 }

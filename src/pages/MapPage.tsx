@@ -552,7 +552,10 @@ export default function MapPage() {
   return (
     <div className="relative flex flex-col overflow-hidden h-full bg-[#1e1e1e]">
       <div className="absolute top-3 left-3 z-[1000] safe-area-pt">
-        <CompactBackButton testId="map-back-btn" className="shadow-lg" />
+        <CompactBackButton
+          testId="map-back-btn"
+          className="!ml-0 bg-surface-card/90 backdrop-blur border border-surface-border shadow-lg"
+        />
       </div>
 
       {/* ── IBB Error Modal ── */}

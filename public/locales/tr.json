@@ -108,7 +108,16 @@
     "mathMismatchWarningDesc": "Fiziksel uyuşmazlık: İETT ışınlanmayı icat etmediyse veya Ekrem İmamoğlu otobüsü helikopterle getirmiyorsa bu aracın bu sürede gelmesi imkansız.",
     "staleWarningDesc": "Gecikmeli veri: Otobüsün GPS sinyali uzun süredir alınamıyor. Konum ve ETA güncel olmayabilir.",
     "directions": "Yol Tarifi Al",
-    "heightAdjust": "Harita yüksekliğini ayarla"
+    "heightAdjust": "Harita yüksekliğini ayarla",
+    "moreActions": "Seçenekler",
+    "showMap": "Haritayı Göster",
+    "hideMap": "Haritayı Gizle",
+    "showList": "Listeyi Göster",
+    "releaseToHideMap": "Haritayı gizlemek için bırak",
+    "releaseToExpandMap": "Tam ekran harita için bırak",
+    "addFavorite": "Favorilere Ekle",
+    "removeFavorite": "Favorilerden Çıkar",
+    "forceRefresh": "Zorla Yenile"
   },
   "routes": {
     "title": "Hat",
@@ -276,7 +285,18 @@
     "hideBottomBarDesc": "Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.",
     "changelog": "Sürüm Geçmişi",
     "showUpdateBanner": "Güncelleme Bildirimi Çubuğu",
-    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster"
+    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster",
+    "showTimebar": "Zaman & Yenileme Çubuğunu Göster",
+    "showTimebarDesc": "Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.",
+    "stopMapSplitMode": "Durak Haritası Bölünmüş Görünümü",
+    "stopMapSplitModeDesc": "Otomatik modda küçük ekranlarda harita gizlenip tam liste açılır; tek tıkla haritaya geçilebilir.",
+    "splitAuto": "Otomatik",
+    "splitAlways": "Her Zaman",
+    "splitListFirst": "Önce Liste",
+    "arrivalListDensity": "Varış Listesi Görünümü",
+    "arrivalListDensityDesc": "Kompakt görünüm kenar boşluklarını daraltıp küçük ekranlarda daha fazla otobüs sığdırır.",
+    "densityComfortable": "Standart",
+    "densityCompact": "Kompakt"
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -464,7 +484,8 @@
   },
   "orientation": {
     "title": "Lütfen Cihazınızı Dikey Konuma Getirin",
-    "desc": "Bu uygulama yalnızca dikey kullanım için optimize edilmiştir."
+    "desc": "Bu uygulama yalnızca dikey kullanım için optimize edilmiştir.",
+    "continueAnyway": "Yine de devam et"
   },
   "updateBanner": {
     "message": "✨ Uygulama güncellendi (v{{old}} > v{{new}})",
