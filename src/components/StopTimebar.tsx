@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { formatGpsTimestamp } from '@/utils/dateUtils'
+import { formatGpsTimestamp, isGpsStale } from '@/utils/dateUtils'
 import { useNowTicker } from '@/hooks/useNowTicker'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 
@@ -49,10 +49,13 @@ export const StopTimebar = memo(function StopTimebar({
     return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
   }, [iettUpdatedAt])
 
+  const hasGps = Boolean(maxGpsTime && maxGpsTime.trim())
+  const hasServerCache = Boolean(iettUpdatedAt && iettUpdatedAt.trim())
+
   const serverTimeDisplay = useMemo(() => {
-    if (!iettUpdatedAt) return '--:--:--'
+    if (!hasServerCache) return null
     return formatGpsTimestamp(iettUpdatedAt, timestampMode, t, nowMs, timebarFormat)
-  }, [iettUpdatedAt, timestampMode, timebarFormat, t, nowMs])
+  }, [hasServerCache, iettUpdatedAt, timestampMode, timebarFormat, t, nowMs])
 
   const clientTimeDisplay = useMemo(() => {
     return lastUpdated
@@ -60,21 +63,16 @@ export const StopTimebar = memo(function StopTimebar({
       : '--:--:--'
   }, [lastUpdated, timestampMode, timebarFormat, t, nowMs])
 
-  const iettTimeDisplay = useMemo(() => {
-    if (maxGpsTime) return formatGpsTimestamp(maxGpsTime, timestampMode, t, nowMs, timebarFormat)
-    return serverTimeDisplay
-  }, [maxGpsTime, serverTimeDisplay, timestampMode, timebarFormat, t, nowMs])
+  const gpsTimeDisplay = useMemo(() => {
+    if (!hasGps) return null
+    return formatGpsTimestamp(maxGpsTime, timestampMode, t, nowMs, timebarFormat)
+  }, [hasGps, maxGpsTime, timestampMode, timebarFormat, t, nowMs])
 
-  const isIettStale = useMemo(() => {
-    if (iettUpdatedAt) {
-      const parsed = new Date(iettUpdatedAt).getTime()
-      if (!isNaN(parsed)) return nowMs - parsed > 300_000
-    }
-    if (lastUpdated) {
-      return nowMs - lastUpdated.getTime() > 300_000
-    }
+  const isSourceStale = useMemo(() => {
+    if (hasGps) return isGpsStale(maxGpsTime, nowMs)
+    if (hasServerCache) return isGpsStale(iettUpdatedAt, nowMs)
     return false
-  }, [iettUpdatedAt, lastUpdated, nowMs])
+  }, [hasGps, maxGpsTime, hasServerCache, iettUpdatedAt, nowMs])
 
   if (isKiosk) {
     return (
@@ -109,22 +107,41 @@ export const StopTimebar = memo(function StopTimebar({
               t('stops.lastUpdated', { time: clientTimeDisplay, defaultValue: 'güncelleme: {{time}}' })
             )}
           </span>
-          <span
-            className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded font-mono font-semibold text-[10px] transition-colors ${
-              isIettStale
-                ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40'
-                : 'bg-surface-muted text-text-secondary'
-            }`}
-            title={t('stops.lagTitle', { defaultValue: 'İETT veri gecikmesi' })}
-          >
-            {timebarFormat === 'emoji' ? (
-              `📡 ${iettTimeDisplay}`
-            ) : timebarFormat === 'compact' ? (
-              iettTimeDisplay
-            ) : (
-              `iett: ${iettTimeDisplay}`
-            )}
-          </span>
+          {hasGps && gpsTimeDisplay ? (
+            <span
+              className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded font-mono font-semibold text-[10px] transition-colors ${
+                isSourceStale
+                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40'
+                  : 'bg-surface-muted text-text-secondary'
+              }`}
+              title={t('stops.cardGpsTitle', { defaultValue: 'Canlı GPS' })}
+            >
+              {timebarFormat === 'emoji' ? (
+                `📡 ${gpsTimeDisplay}`
+              ) : timebarFormat === 'compact' ? (
+                gpsTimeDisplay
+              ) : (
+                t('stops.gpsUpdated', { time: gpsTimeDisplay, defaultValue: 'gps: {{time}}' })
+              )}
+            </span>
+          ) : hasServerCache && serverTimeDisplay ? (
+            <span
+              className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded font-mono font-semibold text-[10px] transition-colors ${
+                isSourceStale
+                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/40'
+                  : 'bg-surface-muted text-text-secondary'
+              }`}
+              title={t('stops.cardServerTitle', { defaultValue: 'Sunucu Önbelleği' })}
+            >
+              {timebarFormat === 'emoji' ? (
+                `☁️ ${serverTimeDisplay}`
+              ) : timebarFormat === 'compact' ? (
+                serverTimeDisplay
+              ) : (
+                t('stops.cacheUpdated', { time: serverTimeDisplay, defaultValue: 'önbellek: {{time}}' })
+              )}
+            </span>
+          ) : null}
         </>
       ) : (
         t('common.loading')
