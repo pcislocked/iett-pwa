@@ -92,6 +92,8 @@
     "systemAnnouncements": "⠀",
     "stopListFailed": "⠀",
     "lastUpdated": "⠀",
+    "gpsUpdated": "⠀",
+    "cacheUpdated": "⠀",
     "lagTitle": "⠀",
     "lagExplanationAria": "⠀",
     "systemAnnouncementType": "⠀",

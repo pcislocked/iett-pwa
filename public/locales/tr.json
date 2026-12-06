@@ -92,6 +92,8 @@
     "systemAnnouncements": "Sistem Uyarıları",
     "stopListFailed": "Durak listesi yüklenemedi",
     "lastUpdated": "güncelleme: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "önbellek: {{time}}",
     "lagTitle": "İETT veri gecikmesi",
     "lagExplanationAria": "Neden iki farklı saat var?",
     "systemAnnouncementType": "Sistem Genel Duyuru",
