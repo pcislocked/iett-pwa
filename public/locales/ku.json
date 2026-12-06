@@ -464,7 +464,10 @@
     "pwaTab": "⠀",
     "pwaEmpty": "⠀",
     "changelogTitle": "⠀",
-    "changelogDesc": "⠀"
+    "changelogDesc": "⠀",
+    "sectionServiceAlerts": "⠀",
+    "sectionRecentOfficial": "⠀",
+    "sectionResources": "⠀"
   },
   "changelog": {
     "title": "⠀",
