@@ -8,6 +8,7 @@ import InstallBanner from '@/components/InstallBanner'
 import { useInstallBanner } from '@/hooks/useInstallBanner'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
+import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
 import { MAIN_PATHS } from '@/routes'
@@ -289,6 +290,7 @@ function InstallBannerWrapper() {
 
 function AppShell() {
   useDpadNavigation()
+  useViewportLock()
   const isKiosk = useKioskMode()
   const isIOS = isIOSDevice()
   return (

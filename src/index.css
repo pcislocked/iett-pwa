@@ -86,19 +86,42 @@
 }
 
 @layer base {
-  html { font-family: "Segoe UI", "Segoe WP", Arial, sans-serif; }
-  body { background: var(--color-bg); color: var(--color-text-1); overscroll-behavior-y: none; }
-  html, body, #root { height: 100%; }
+  html { font-family: "Segoe UI", "Segoe WP", Arial, sans-serif; background: var(--color-bg); }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text-1);
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+  html, body, #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
   /* Visible focus ring for keyboard / hardware D-pad navigation (Qin F22 etc.) */
   :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
 }
 
-/* App shell height: 100svh needs Chrome 108+. Older Android WebViews (e.g. Qin F22)
-   ignore it, collapsing the shell to height:auto -> blank content. Cascade fallbacks. */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body, #root {
+    height: 100vh;
+  }
+}
+
+/* App shell viewport lock:
+   Pure CSS 2.1 fixed inset pinning (top/right/bottom/left: 0 without over-constraining
+   width/height or 100dvh/100svh) so iOS/iPadOS Safari, standalone PWAs with viewport-fit=cover,
+   and older Android WebViews (e.g. Qin F22) all stay flush with the physical bottom edge. */
 .app-shell {
-  height: 100%;
-  height: 100vh;
-  height: 100svh;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 }
 
 @layer components {
