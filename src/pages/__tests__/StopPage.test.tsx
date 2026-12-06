@@ -328,4 +328,33 @@ describe('StopPage Announcements', () => {
     expect(splitContainer).toBeTruthy()
     expect(splitContainer?.contains(allChip)).toBe(false)
   })
+
+  it('keeps BusDetailSheet bounded above AppBar with preserved bottom CTA padding', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers(),
+    })
+
+    renderPage('1234')
+
+    const etaChip = await screen.findByText('5 dk')
+    const triggerBtn = etaChip.closest('button')
+    expect(triggerBtn).toBeTruthy()
+    fireEvent.click(triggerBtn!)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.className).toContain('max-h-[94%]')
+    expect(dialog.className).not.toContain('max-h-[92dvh]')
+
+    const openRouteLink = screen.getByRole('link', { name: /Hattı Aç/i })
+    const ctaWrapper = openRouteLink.parentElement?.parentElement
+    expect(ctaWrapper?.className).toContain('pb-6-safe')
+    expect(ctaWrapper?.className).not.toContain('safe-area-pb')
+  })
 })

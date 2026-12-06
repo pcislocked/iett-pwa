@@ -331,7 +331,7 @@ function BusDetailSheet({
         exit={{ y: 800 }}
         transition={{ type: "spring", bounce: 0, duration: 0.4 }}
         onAnimationComplete={() => setMapReady(true)}
-        className="relative w-full max-w-2xl mx-auto max-h-[92dvh] flex flex-col bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
+        className="relative w-full max-w-2xl mx-auto max-h-[94%] flex flex-col bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="shrink-0 border-b border-surface-border/60">
@@ -488,7 +488,7 @@ function BusDetailSheet({
         <AmenityIcons amenities={arrival.amenities} />
 
         {/* CTA */}
-        <div className="px-4 pb-5 pt-2 safe-area-pb">
+        <div className="px-4 pt-2 pb-6-safe">
           <div className="grid grid-cols-2 gap-2">
             <Link
               to={`/routes/${arrival.route_code}`}

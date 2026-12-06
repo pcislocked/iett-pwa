@@ -156,7 +156,10 @@ export function AnimatedMain() {
   }
 
   return (
-    <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
+    <div
+      className="flex-1 min-h-0 relative overflow-hidden flex flex-col"
+      style={{ transform: 'translate3d(0, 0, 0)' }}
+    >
       {exitLoc && (
         <div
           key={`exit-${exitLoc.key}`}
