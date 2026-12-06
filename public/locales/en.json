@@ -92,6 +92,8 @@
     "systemAnnouncements": "System Warnings",
     "stopListFailed": "Failed to load stop list",
     "lastUpdated": "updated: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "cache: {{time}}",
     "lagTitle": "IETT data lag",
     "lagExplanationAria": "Why are there two different times?",
     "systemAnnouncementType": "System Announcement",

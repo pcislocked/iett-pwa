@@ -25,7 +25,7 @@ describe('StopTimebar Component', () => {
     expect(screen.getByText(/Yükleniyor/i)).toBeInTheDocument()
   })
 
-  it('renders standard timebar with client and iett timestamps', () => {
+  it('renders standard timebar with client and server cache timestamps when GPS is absent', () => {
     const fixedNow = new Date('2026-03-01T12:00:00Z')
     vi.setSystemTime(fixedNow)
 
@@ -44,10 +44,11 @@ describe('StopTimebar Component', () => {
     )
 
     expect(screen.getByText(/güncelleme:/i)).toBeInTheDocument()
-    expect(screen.getByText(/iett:/i)).toBeInTheDocument()
+    expect(screen.getByText(/önbellek:/i)).toBeInTheDocument()
+    expect(screen.queryByText(/gps:/i)).not.toBeInTheDocument()
   })
 
-  it('renders compact and emoji formats correctly', () => {
+  it('renders server cache with cloud icon (never radar GPS icon) when maxGpsTime is null', () => {
     const fixedNow = new Date('2026-03-01T12:00:00Z')
     vi.setSystemTime(fixedNow)
 
@@ -80,7 +81,66 @@ describe('StopTimebar Component', () => {
     )
 
     expect(screen.getByText(/🔄 -5s/)).toBeInTheDocument()
-    expect(screen.getByText(/📡 -12s/)).toBeInTheDocument()
+    expect(screen.getByText(/☁️ -12s/)).toBeInTheDocument()
+    expect(screen.queryByText(/📡/)).not.toBeInTheDocument()
+  })
+
+  it('renders radar GPS icon only when maxGpsTime is present', () => {
+    const fixedNow = new Date('2026-03-01T12:00:00Z')
+    vi.setSystemTime(fixedNow)
+
+    const lastUpdated = new Date(fixedNow.getTime() - 4_000)
+    const iettUpdated = new Date(fixedNow.getTime() - 10_000).toISOString()
+    const gpsTime = new Date(fixedNow.getTime() - 32_000).toISOString()
+
+    const { rerender } = render(
+      <StopTimebar
+        lastUpdated={lastUpdated}
+        iettUpdatedAt={iettUpdated}
+        maxGpsTime={gpsTime}
+        timestampMode="relative"
+        timebarFormat="emoji"
+        showCurrentTime={false}
+      />
+    )
+
+    expect(screen.getByText(/🔄 -4s/)).toBeInTheDocument()
+    expect(screen.getByText(/📡 -32s/)).toBeInTheDocument()
+    expect(screen.queryByText(/☁️/)).not.toBeInTheDocument()
+
+    rerender(
+      <StopTimebar
+        lastUpdated={lastUpdated}
+        iettUpdatedAt={iettUpdated}
+        maxGpsTime={gpsTime}
+        timestampMode="relative"
+        timebarFormat="standard"
+        showCurrentTime={false}
+      />
+    )
+
+    expect(screen.getByText(/gps:/i)).toBeInTheDocument()
+    expect(screen.queryByText(/önbellek:/i)).not.toBeInTheDocument()
+  })
+
+  it('renders neither GPS nor server cache badge when both maxGpsTime and iettUpdatedAt are null', () => {
+    const fixedNow = new Date('2026-03-01T12:00:00Z')
+    vi.setSystemTime(fixedNow)
+
+    render(
+      <StopTimebar
+        lastUpdated={new Date(fixedNow.getTime() - 3_000)}
+        iettUpdatedAt={null}
+        maxGpsTime={null}
+        timestampMode="relative"
+        timebarFormat="emoji"
+        showCurrentTime={false}
+      />
+    )
+
+    expect(screen.getByText(/🔄 -3s/)).toBeInTheDocument()
+    expect(screen.queryByText(/📡/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/☁️/)).not.toBeInTheDocument()
   })
 
   it('renders live clock when showCurrentTime is true', () => {
