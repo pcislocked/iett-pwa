@@ -4,7 +4,7 @@ import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-
 import * as L from 'leaflet'
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion'
 import { useArrivals } from '@/hooks/useArrivals'
-import { useQuery } from '@tanstack/react-query'
+import { onlineManager, useQuery } from '@tanstack/react-query'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import { api, type RouteAnnouncement, type StopDetail, type BusPosition, type Arrival, type Amenities } from '@/api/client'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -196,7 +196,7 @@ function BusDetailSheet({
   const { prefs } = useUserPrefs()
   const [mapReady, setMapReady] = useState(false)
   
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
 
   const dialogRef = useRef<HTMLDivElement>(null)
   const previouslyFocused = useRef<Element | null>(null)
@@ -381,7 +381,7 @@ function BusDetailSheet({
             )}
             {mapReady && (
               <MapContainer center={mapCenter} zoom={15} minZoom={MAP_MIN_ZOOM} maxZoom={MAP_MAX_ZOOM} maxBounds={ISTANBUL_BOUNDS} style={{ height: '100%', width: '100%' }} zoomControl={false} className={mapClassName}>
-                <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
+                <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} {...(currentSubdomains ? { subdomains: currentSubdomains } : {})} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
                 {bounds && <FitBoundsEffect bounds={bounds} />}
                 <Polyline
                   positions={[[effectiveLat!, effectiveLon!], [stopLat, stopLon]]}
@@ -551,7 +551,7 @@ export default function StopPage() {
   const { prefs, isPinned, pinStop, unpinStop } = useUserPrefs()
   useWakeLock({ enabled: prefs.keepScreenAwake || isKiosk })
   
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   const { dcode } = useParams<{ dcode: string }>()
   const navigate = useNavigate()
   const [activeRoutes, setActiveRoutes] = useState<Set<string>>(new Set())
@@ -680,7 +680,7 @@ export default function StopPage() {
 
   useBottomBar(bottomBarTabs)
 
-  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
+  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, forceRefresh: forceRefreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
 
   const maxGpsTime = useMemo(() => {
     if (!arrivals || arrivals.length === 0 || !lastUpdated) return null
@@ -1115,6 +1115,7 @@ export default function StopPage() {
                 className={tileClassName}
                 attribution={isKiosk ? currentAttribution.replace(/<a\b[^>]*>(.*?)<\/a>/gi, '$1') : currentAttribution}
                 url={currentUrl}
+                {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
                 keepBuffer={1}
                 updateWhenIdle={true}
                 updateWhenZooming={false}
@@ -1463,8 +1464,8 @@ export default function StopPage() {
           ) : (
             <PullToRefresh
               onRefresh={async () => {
-                refreshArrivals()
-                await new Promise(r => setTimeout(r, 600))
+                if (!onlineManager.isOnline()) return
+                await refreshArrivals()
               }}
             >
               {arrivalsContent}
@@ -1488,7 +1489,7 @@ export default function StopPage() {
             />
             {!isKiosk && (
               <button
-                onClick={() => refreshArrivals()}
+                onClick={() => { void refreshArrivals() }}
                 className="shrink-0 flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-primary transition-colors active:scale-95"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1567,7 +1568,7 @@ export default function StopPage() {
           <TimestampInfoModal
             key="info-modal"
             onClose={() => setShowInfo(false)}
-            onForceRefresh={() => refreshArrivals()}
+            onForceRefresh={() => { void forceRefreshArrivals() }}
             lastUpdated={lastUpdated}
             iettUpdatedAt={iettUpdatedAt}
             maxGpsTime={maxGpsTime}

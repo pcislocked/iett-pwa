@@ -92,6 +92,8 @@
     "systemAnnouncements": "Sistem Uyarıları",
     "stopListFailed": "Durak listesi yüklenemedi",
     "lastUpdated": "güncelleme: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "önbellek: {{time}}",
     "lagTitle": "İETT veri gecikmesi",
     "lagExplanationAria": "Neden iki farklı saat var?",
     "systemAnnouncementType": "Sistem Genel Duyuru",
@@ -345,6 +347,7 @@
     "forceRefresh": "Zorla Yenile",
     "completed": "Tamamlandı",
     "pending": "Bekliyor",
+    "active": "Aktif",
     "reconnect": "Yeniden Bağlan",
     "verifyingCaptcha": "Captcha doğrulanıyor...",
     "loadingData": "aracapi veri paketi yükleniyor...",
@@ -447,7 +450,10 @@
     "pwaTab": "Geliştiriciden",
     "pwaEmpty": "Aktif bir bildirim bulunmuyor.",
     "changelogTitle": "Sürüm Geçmişi & Yenilikler",
-    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları"
+    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları",
+    "sectionServiceAlerts": "Sefer Uyarıları",
+    "sectionRecentOfficial": "Son İETT Duyuruları",
+    "sectionResources": "Kaynaklar"
   },
   "pinned": {
     "remove": "Kaldır",

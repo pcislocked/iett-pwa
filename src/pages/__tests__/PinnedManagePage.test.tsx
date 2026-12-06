@@ -43,6 +43,7 @@ describe('PinnedManagePage Component', () => {
       loading: false,
       error: null,
       refresh: vi.fn(),
+      forceRefresh: vi.fn(),
       stale: false,
       lastUpdated: null,
       iettUpdatedAt: null,
