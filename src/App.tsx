@@ -16,6 +16,7 @@ import { MAIN_PATHS } from '@/routes'
 import { syncServerTime } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
+import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import SearchPage from '@/pages/SearchPage'
 
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
@@ -88,6 +89,7 @@ function AnimatedMain() {
   const location  = useLocation()
   const navigate  = useNavigate()
   const navType   = useNavigationType()
+  const { prefs } = useUserPrefs()
   const prevLocRef = useRef(location)
   const stripRef   = useRef<HTMLDivElement>(null)
 
@@ -119,19 +121,19 @@ function AnimatedMain() {
 
     const locTransition = (location.state as { transition?: string } | null)?.transition
     const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
-    // Crossfade ONLY on direct Home <-> Search transitions (never when popping back from a route/stop to /search)
+    const isSearchTarget = (p: string) => p.startsWith('/stops/') || p.startsWith('/routes/')
+    // Crossfade on direct Home <-> Search AND Search <-> Stop/Route transitions
     const isFade =
       (oldIdx !== -1 && location.pathname === '/search' && navType !== 'POP' && locTransition === 'fade') ||
-      (oldLoc.pathname === '/search' && newIdx !== -1 && oldTransition === 'fade')
+      (oldLoc.pathname === '/search' && newIdx !== -1 && oldTransition === 'fade') ||
+      (oldLoc.pathname === '/search' && isSearchTarget(location.pathname) && locTransition === 'fade') ||
+      (isSearchTarget(oldLoc.pathname) && location.pathname === '/search' && oldTransition === 'fade')
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const animationsDisabled = !prefs.pageTransitions || prefersReducedMotionFromBrowser()
 
     // On navigation onto any main tab path, the strip branch renders; skip exit/enter overlay
     // unless fading back out of a fade-entered /search overlay.
-    if ((newIdx !== -1 && !isFade) || prefersReducedMotion) {
+    if ((newIdx !== -1 && !isFade) || animationsDisabled) {
       setExitLoc(null)
       setNavMode('slide')
       setActive(false)
@@ -155,14 +157,14 @@ function AnimatedMain() {
         setActive(true)
       })
     })
-    const durationMs = isFade ? 240 : 240
+    const durationMs = 240
     const t = window.setTimeout(() => { setExitLoc(null); setActive(false) }, durationMs)
     return () => {
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
       window.clearTimeout(t)
     }
-  }, [location, navType])
+  }, [location, navType, prefs.pageTransitions])
 
   /* Live-swipe touch handler (main-path strip only) */
   useEffect(() => {
@@ -225,13 +227,18 @@ function AnimatedMain() {
         const dir: 'left' | 'right' = dx < 0 ? 'left' : 'right'
         const targetIdx = dir === 'left' ? currentIdx + 1 : currentIdx - 1
         const commitDx  = dir === 'left' ? -window.innerWidth : window.innerWidth
-        stripX(commitDx, true)
+        const animateSwipe = prefs.pageTransitions && !prefersReducedMotionFromBrowser()
+        stripX(commitDx, animateSwipe)
         _swipeNav      = true
         if (swipeTimer !== null) window.clearTimeout(swipeTimer)
-        swipeTimer = window.setTimeout(() => navigate(MAIN_PATHS[targetIdx]), 280)
+        if (animateSwipe) {
+          swipeTimer = window.setTimeout(() => navigate(MAIN_PATHS[targetIdx]), 280)
+        } else {
+          navigate(MAIN_PATHS[targetIdx])
+        }
       } else {
         // Snap back
-        stripX(0, true)
+        stripX(0, prefs.pageTransitions && !prefersReducedMotionFromBrowser())
       }
     }
 
@@ -244,7 +251,7 @@ function AnimatedMain() {
       document.removeEventListener('touchend',    onTouchEnd)
       if (swipeTimer !== null) window.clearTimeout(swipeTimer)
     }
-  }, [onMainPath, currentIdx, N, navigate])
+  }, [onMainPath, currentIdx, N, navigate, prefs.pageTransitions])
 
   /* Render: strip on main paths, overlay slide/fade elsewhere */
   if (onMainPath) {

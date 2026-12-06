@@ -4,14 +4,17 @@ import { renderHook, act } from '@testing-library/react'
 import { syncServerTime } from '@/utils/timeSync'
 import fs from 'node:fs'
 import path from 'node:path'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BottomBarContext } from '@/hooks/useBottomBar'
-import { DEFAULT_PREFS, coercePrefs, useUserPrefs } from '@/hooks/useUserPrefs'
+import { DEFAULT_PREFS, coercePrefs, prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
+import { getRecent } from '@/hooks/useRecentSearches'
 import OrientationGuard from '@/components/OrientationGuard'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
 import CompactBackButton from '@/components/CompactBackButton'
+import SearchPage from '@/pages/SearchPage'
+import SettingsPage from '@/pages/SettingsPage'
 import StopPage from '@/pages/StopPage'
 import { api } from '@/api/client'
 
@@ -413,5 +416,117 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     })
     expect(errSpy).not.toHaveBeenCalled()
     errSpy.mockRestore()
+  })
+
+  it('defaults pageTransitions from prefers-reduced-motion media query and toggles in SettingsPage', () => {
+    expect(prefersReducedMotionFromBrowser()).toBe(false)
+    expect(DEFAULT_PREFS.pageTransitions).toBe(true)
+
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((q: string) => ({
+        matches: q === '(prefers-reduced-motion: reduce)',
+        media: q,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+    expect(prefersReducedMotionFromBrowser()).toBe(true)
+    expect(coercePrefs({ nearbyRadius: 1000 }).pageTransitions).toBe(false)
+    expect(coercePrefs({ pageTransitions: true }).pageTransitions).toBe(true)
+
+    const { result: reducedHook } = renderHook(() => useUserPrefs())
+    expect(reducedHook.current.prefs.pageTransitions).toBe(false)
+
+    vi.unstubAllGlobals()
+    localStorage.clear()
+    vi.stubGlobal('__APP_VERSION__', '0.4.13.1')
+
+    render(
+      <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </BottomBarContext.Provider>,
+    )
+
+    const toggle = screen.getByTestId('toggle-page-transitions')
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(JSON.parse(localStorage.getItem('iett-prefs') || '{}').pageTransitions).toBe(false)
+  })
+
+  it('delays recent-search reordering past the exit fade from SearchPage and passes fade transition state to stop/route views', () => {
+    const seeded = [
+      { kind: 'stop' as const, code: '111111', name: 'İLK DURAK' },
+      { kind: 'route' as const, code: '500T', name: 'TUZLA - CEVİZLİBAĞ' },
+    ]
+    localStorage.setItem('iett_recent', JSON.stringify(seeded))
+
+    function DestSpy() {
+      const loc = useLocation()
+      return (
+        <div data-testid="dest-location">
+          {loc.pathname}|{String((loc.state as { transition?: string } | null)?.transition)}
+        </div>
+      )
+    }
+
+    vi.useFakeTimers()
+    try {
+      render(
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/search']}>
+            <Routes>
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/stops/:dcode" element={<DestSpy />} />
+              <Route path="/routes/:hatKodu" element={<DestSpy />} />
+            </Routes>
+          </MemoryRouter>
+        </BottomBarContext.Provider>,
+      )
+
+      const secondItemBtn = screen.getByText('500T').closest('button')!
+      fireEvent.click(secondItemBtn)
+
+      // Navigated with fade state AND localStorage recent order stayed un-jumped at t=0
+      expect(screen.getByTestId('dest-location').textContent).toBe('/routes/500T|fade')
+      expect(getRecent().map((r) => r.code)).toEqual(['111111', '500T'])
+
+      // After transition duration (~260ms), recent order commits cleanly
+      act(() => {
+        vi.advanceTimersByTime(260)
+      })
+      expect(getRecent().map((r) => r.code)).toEqual(['500T', '111111'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('saves recent search immediately without delay when pageTransitions setting is disabled', () => {
+    localStorage.setItem('iett-prefs', JSON.stringify({ pageTransitions: false }))
+    localStorage.setItem(
+      'iett_recent',
+      JSON.stringify([
+        { kind: 'stop', code: '111111', name: 'İLK DURAK' },
+        { kind: 'stop', code: '222222', name: 'İKİNCİ DURAK' },
+      ]),
+    )
+
+    render(
+      <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+        <MemoryRouter initialEntries={['/search']}>
+          <Routes>
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/stops/:dcode" element={<div data-testid="stop-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </BottomBarContext.Provider>,
+    )
+
+    fireEvent.click(screen.getByText('İKİNCİ DURAK').closest('button')!)
+    expect(screen.getByTestId('stop-dest')).toBeTruthy()
+    expect(getRecent().map((r) => r.code)).toEqual(['222222', '111111'])
   })
 })

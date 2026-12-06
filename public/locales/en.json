@@ -296,7 +296,9 @@
     "arrivalListDensity": "Arrival List View",
     "arrivalListDensityDesc": "Compact view tightens margins to fit more buses on smaller screens.",
     "densityComfortable": "Standard",
-    "densityCompact": "Compact"
+    "densityCompact": "Compact",
+    "pageTransitions": "Page Transition Animations",
+    "pageTransitionsDesc": "Enables transition animations between search, stop, and route screens. Follows your browser's reduced-motion setting by default."
   },
   "embed": {
     "poweredBy": "iett-pwa",

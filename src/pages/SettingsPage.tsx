@@ -126,6 +126,7 @@ export default function SettingsPage() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setPageTransitions,
   } = useUserPrefs()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
@@ -576,6 +577,41 @@ export default function SettingsPage() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
                   prefs.hideBottomBar ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="pageTransitions-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.pageTransitions', { defaultValue: 'Sayfa Geçiş Animasyonları' })}
+              </p>
+              <p id="pageTransitions-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.pageTransitionsDesc', {
+                  defaultValue:
+                    'Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-page-transitions"
+              role="switch"
+              aria-checked={prefs.pageTransitions}
+              aria-labelledby="pageTransitions-label"
+              aria-describedby="pageTransitions-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setPageTransitions(!prefs.pageTransitions)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.pageTransitions ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.pageTransitions ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

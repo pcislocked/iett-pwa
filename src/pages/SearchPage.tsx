@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type StopSearchResult, type RouteSearchResult } from '@/api/client'
 import { addRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { useFavorites } from '@/hooks/useFavorites'
+import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
 import { parseIettShare } from '@/utils/urlResolver'
 import CompactBackButton from '@/components/CompactBackButton'
@@ -24,9 +25,28 @@ export default function SearchPage() {
   const [loading, setLoading] = useState(false)
   // Initialize synchronously so enter/exit crossfade never flashes an empty recents list
   const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+  const { prefs } = useUserPrefs()
   const { favorites } = useFavorites()
   const favStops = favorites.filter((f) => f.kind === 'stop')
   const favRoutes = favorites.filter((f) => f.kind === 'route')
+  const pendingRecentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Delay persisting clicked items past the exit transition (~260ms) so neither the live view
+  // nor App's exiting snapshot reorders a clicked recent search to position 0 on the final frame.
+  const scheduleAddRecent = (item: RecentSearch) => {
+    if (pendingRecentTimerRef.current !== null) {
+      clearTimeout(pendingRecentTimerRef.current)
+    }
+    const shouldDelay = prefs.pageTransitions && !prefersReducedMotionFromBrowser()
+    if (!shouldDelay) {
+      addRecent(item)
+      return
+    }
+    pendingRecentTimerRef.current = setTimeout(() => {
+      pendingRecentTimerRef.current = null
+      addRecent(item)
+    }, 260)
+  }
 
   useEffect(() => {
     // Delay focus slightly so it doesn't fight crossfade; preventScroll avoids jump; never focus exiting overlay
@@ -135,17 +155,16 @@ export default function SearchPage() {
   }, [query])
 
   function handleSelect(r: SearchResult) {
-    setQuery('')
-    setResults([])
+    const fadeState = { transition: 'fade' }
     if (r.kind === 'stop-direct') {
-      addRecent({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
-      navigate(`/stops/${r.dcode}`)
+      scheduleAddRecent({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
+      navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else if (r.kind === 'stop') {
-      addRecent({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
-      navigate(`/stops/${r.dcode}`)
+      scheduleAddRecent({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
+      navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else {
-      addRecent({ kind: 'route', code: r.hat_kodu, name: r.name })
-      navigate(`/routes/${r.hat_kodu}`)
+      scheduleAddRecent({ kind: 'route', code: r.hat_kodu, name: r.name })
+      navigate(`/routes/${r.hat_kodu}`, { state: fadeState })
     }
   }
 
@@ -208,12 +227,12 @@ export default function SearchPage() {
                   const resolved = parseIettShare(pasted)
                   if (resolved?.kind === 'route') {
                     e.preventDefault()
-                    addRecent({ kind: 'route', code: resolved.code, name: resolved.code })
-                    navigate(`/routes/${encodeURIComponent(resolved.code)}`)
+                    scheduleAddRecent({ kind: 'route', code: resolved.code, name: resolved.code })
+                    navigate(`/routes/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
                   } else if (resolved?.kind === 'stop') {
                     e.preventDefault()
-                    addRecent({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
-                    navigate(`/stops/${encodeURIComponent(resolved.code)}`)
+                    scheduleAddRecent({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
+                    navigate(`/stops/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
                   }
                 }
               }}
@@ -327,9 +346,10 @@ export default function SearchPage() {
                     <button
                       key={`${r.kind}-${r.code}`}
                       onClick={() => {
-                        addRecent(r)
-                        setRecents(getRecent())
-                        navigate(r.kind === 'stop' ? `/stops/${r.code}` : `/routes/${r.code}`)
+                        scheduleAddRecent(r)
+                        navigate(r.kind === 'stop' ? `/stops/${r.code}` : `/routes/${r.code}`, {
+                          state: { transition: 'fade' },
+                        })
                       }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
@@ -360,7 +380,7 @@ export default function SearchPage() {
                   {favStops.map((stop) => (
                     <button
                       key={stop.dcode}
-                      onClick={() => navigate(`/stops/${stop.dcode}`)}
+                      onClick={() => navigate(`/stops/${stop.dcode}`, { state: { transition: 'fade' } })}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
                     >
@@ -386,7 +406,7 @@ export default function SearchPage() {
                   {favRoutes.map((fav) => (
                     <button
                       key={fav.hat_kodu}
-                      onClick={() => navigate(`/routes/${fav.hat_kodu}`)}
+                      onClick={() => navigate(`/routes/${fav.hat_kodu}`, { state: { transition: 'fade' } })}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
                     >

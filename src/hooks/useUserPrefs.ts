@@ -45,7 +45,13 @@ export interface UserPrefs {
   hideBottomBar: boolean
   stopMapSplitMode: StopMapSplitMode
   arrivalListDensity: ArrivalListDensity
+  pageTransitions: boolean
   exportedAt?: string
+}
+
+export function prefersReducedMotionFromBrowser(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export const PINNED_STOPS_MAX = 7
@@ -69,6 +75,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   hideBottomBar: false,
   stopMapSplitMode: 'auto',
   arrivalListDensity: 'comfortable',
+  pageTransitions: true,
 }
 
 export interface BackupAnnouncementsData {
@@ -110,7 +117,10 @@ export interface ImportResult {
 }
 
 function createDefaultPrefs(): UserPrefs {
-  return { ...DEFAULT_PREFS }
+  return {
+    ...DEFAULT_PREFS,
+    pageTransitions: !prefersReducedMotionFromBrowser(),
+  }
 }
 
 const KEY = 'iett-prefs'
@@ -177,6 +187,10 @@ export function coercePrefs(raw: unknown): UserPrefs {
       r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
         ? r.arrivalListDensity
         : 'comfortable',
+    pageTransitions:
+      typeof r.pageTransitions === 'boolean'
+        ? r.pageTransitions
+        : !prefersReducedMotionFromBrowser(),
     exportedAt: typeof r.exportedAt === 'string' ? r.exportedAt : undefined,
   }
 }
@@ -367,6 +381,10 @@ export function useUserPrefs() {
 
   const setArrivalListDensity = useCallback((density: ArrivalListDensity) => {
     patch((p) => ({ ...p, arrivalListDensity: density }))
+  }, [patch])
+
+  const setPageTransitions = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, pageTransitions: enabled }))
   }, [patch])
 
   const resetConsent = useCallback(() => {
@@ -717,6 +735,7 @@ export function useUserPrefs() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setPageTransitions,
     resetConsent,
   }
 }

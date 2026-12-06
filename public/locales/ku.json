@@ -296,7 +296,9 @@
     "arrivalListDensity": "⠀",
     "arrivalListDensityDesc": "⠀",
     "densityComfortable": "⠀",
-    "densityCompact": "⠀"
+    "densityCompact": "⠀",
+    "pageTransitions": "⠀",
+    "pageTransitionsDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",

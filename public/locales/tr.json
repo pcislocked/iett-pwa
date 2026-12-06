@@ -296,7 +296,9 @@
     "arrivalListDensity": "Varış Listesi Görünümü",
     "arrivalListDensityDesc": "Kompakt görünüm kenar boşluklarını daraltıp küçük ekranlarda daha fazla otobüs sığdırır.",
     "densityComfortable": "Standart",
-    "densityCompact": "Kompakt"
+    "densityCompact": "Kompakt",
+    "pageTransitions": "Sayfa Geçiş Animasyonları",
+    "pageTransitionsDesc": "Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar."
   },
   "embed": {
     "poweredBy": "iett-pwa",
