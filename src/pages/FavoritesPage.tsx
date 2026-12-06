@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useFavorites, type Favorite } from '@/hooks/useFavorites'
 import { useTranslation } from 'react-i18next'
+import CompactBackButton from '@/components/CompactBackButton'
 
 import {
   DndContext,
@@ -110,11 +111,14 @@ export default function FavoritesPage() {
     <div className="flex flex-col h-full relative">
       {/* Header */}
       <div className="sticky top-0 z-10 bg-surface-card border-b border-surface-muted">
-        <div className="max-w-2xl mx-auto px-4 py-4">
-          <h1 className="text-lg font-bold text-text-primary">{t('favorites.title', { defaultValue: 'Favorilerim' })}</h1>
-          <p className="text-xs text-text-muted mt-0.5">
-            {t('favorites.savedItems', { defaultValue: '{{count}} kayıtlı öge', count: favorites.length })}
-          </p>
+        <div className="max-w-2xl mx-auto px-4 py-4 flex items-center gap-3">
+          <CompactBackButton testId="favorites-back-btn" />
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-text-primary">{t('favorites.title', { defaultValue: 'Favorilerim' })}</h1>
+            <p className="text-xs text-text-muted mt-0.5">
+              {t('favorites.savedItems', { defaultValue: '{{count}} kayıtlı öge', count: favorites.length })}
+            </p>
+          </div>
         </div>
       </div>
 

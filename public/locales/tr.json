@@ -272,6 +272,8 @@
     "hapticFeedback": "Dokunsal Geri Bildirim (Haptik)",
     "hapticFeedbackDesc": "Önemli butonlara ve seçimlere dokunulduğunda hafif titreşim verir.",
     "hapticFeedbackNotSupported": "Cihazınız dokunsal geri bildirimi desteklemiyor.",
+    "hideBottomBar": "Alt Gezinme Çubuğunu Gizle",
+    "hideBottomBarDesc": "Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.",
     "changelog": "Sürüm Geçmişi",
     "showUpdateBanner": "Güncelleme Bildirimi Çubuğu",
     "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster"

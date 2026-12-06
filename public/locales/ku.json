@@ -274,7 +274,9 @@
     "keepScreenAwakeNotSupported": "⠀",
     "hapticFeedback": "⠀",
     "hapticFeedbackDesc": "⠀",
-    "hapticFeedbackNotSupported": "⠀"
+    "hapticFeedbackNotSupported": "⠀",
+    "hideBottomBar": "⠀",
+    "hideBottomBarDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
