@@ -87,18 +87,30 @@
 
 @layer base {
   html { font-family: "Segoe UI", "Segoe WP", Arial, sans-serif; }
-  body { background: var(--color-bg); color: var(--color-text-1); overscroll-behavior-y: none; }
-  html, body, #root { height: 100%; }
+  body { background: var(--color-bg); color: var(--color-text-1); overscroll-behavior: none; }
+  html, body, #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
   /* Visible focus ring for keyboard / hardware D-pad navigation (Qin F22 etc.) */
   :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
 }
 
-/* App shell height: 100svh needs Chrome 108+. Older Android WebViews (e.g. Qin F22)
-   ignore it, collapsing the shell to height:auto -> blank content. Cascade fallbacks. */
+/* App shell height & viewport lock:
+   Pin to the visible viewport with position:fixed + top/right/bottom/left:0 so iOS/iPadOS
+   WebKit cannot scroll or rubber-band the bottom AppBar off the bottom edge, while keeping
+   100% / 100dvh cascade fallbacks compatible with older Android WebViews (e.g. Qin F22). */
 .app-shell {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
   height: 100%;
-  height: 100vh;
-  height: 100svh;
+  height: 100dvh;
 }
 
 @layer components {
