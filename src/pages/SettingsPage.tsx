@@ -57,7 +57,7 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
 
 function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: number, initialLon: number, onPick: (lat: number, lon: number) => void }) {
   
-  const { currentUrl, currentAttribution, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } = useMapTiles()
   const customIcon = L.divIcon({
     className: '',
     html: `<div style="background:#f97316;border-radius:50%;width:18px;height:18px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(249,115,22,0.35)"></div>`,
@@ -91,6 +91,7 @@ function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: nu
           className={tileClassName}
           attribution={currentAttribution}
           url={currentUrl}
+          {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}
@@ -202,7 +203,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-8 pb-6 flex flex-col gap-6">
+    <div className="page-container px-4 py-8 pb-6 flex flex-col gap-6">
       <div className="flex items-center gap-3">
         <CompactBackButton testId="settings-back-btn" />
         <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>

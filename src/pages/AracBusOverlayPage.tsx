@@ -90,13 +90,22 @@ function makeBusIcon(): L.DivIcon {
   })
 }
 
-function MissionCard({ mission, t }: { mission: AracMissionItem; index?: number; t: TFunction }) {
+/** Active mission = first mission not yet completed (mirrors arac.iett.gov.tr highlight). */
+function findActiveMissionIndex(missions: AracMissionItem[]): number {
+  return missions.findIndex(m => m.state !== 'T')
+}
+
+function MissionCard({ mission, t, active = false }: { mission: AracMissionItem; index?: number; t: TFunction; active?: boolean }) {
   const isCompleted = mission.state === 'T'
   const isPending = mission.state === 'B'
 
   return (
-    <div className={`border-b border-surface-border bg-surface-card px-4 py-3 flex items-center gap-3 ${isPending ? 'border-l-4 border-l-emerald-500' : ''}`}>
-      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPending ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-surface-border'}`} />
+    <div
+      data-testid={active ? 'arac-mission-active' : undefined}
+      aria-current={active ? 'true' : undefined}
+      className={`border-b border-surface-border px-4 py-3 flex items-center gap-3 ${active ? 'bg-amber-400/20 border-l-4 border-l-amber-500' : isPending ? 'bg-surface-card border-l-4 border-l-emerald-500' : 'bg-surface-card'}`}
+    >
+      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-amber-500 animate-pulse' : isPending ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-surface-border'}`} />
       <div className="flex-1 min-w-0">
         <p className={`text-sm font-semibold ${isPending ? 'text-text-primary' : 'text-text-secondary'}`}>
           {mission.line_code ?? '—'}
@@ -106,7 +115,7 @@ function MissionCard({ mission, t }: { mission: AracMissionItem; index?: number;
       <div className="text-right shrink-0">
         <p className="text-sm font-mono text-text-primary">{mission.departure_time ?? '—'}</p>
         <p className={`text-[10px] font-semibold ${isPending ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-secondary opacity-60'}`}>
-          {isCompleted ? t('arac.completed', { defaultValue: 'Tamamlandı' }) : isPending ? t('arac.pending', { defaultValue: 'Bekliyor' }) : '—'}
+          {active ? t('arac.active', { defaultValue: 'Aktif' }) : isCompleted ? t('arac.completed', { defaultValue: 'Tamamlandı' }) : isPending ? t('arac.pending', { defaultValue: 'Bekliyor' }) : '—'}
         </p>
       </div>
     </div>
@@ -117,7 +126,7 @@ export default function AracBusOverlayPage() {
   const { kapino } = useParams<{ kapino: string }>()
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   const { prefs } = useUserPrefs()
 
   const [viewState, setViewState] = useState<ViewState>('booting')
@@ -372,42 +381,45 @@ export default function AracBusOverlayPage() {
 
   return (
     <div className="fixed inset-0 z-[2200] bg-surface-card flex flex-col">
-      <div className="safe-area-pt border-b border-surface-border bg-surface-card px-4 py-3 shrink-0 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[10px] tracking-[0.14em] text-text-secondary uppercase">{t('arac.fleetDetail', { defaultValue: 'ARAÇ DETAY' })}</p>
-          <h1 className="text-base font-semibold text-text-primary truncate">{kapino ? t('arac.busTitle', { defaultValue: 'Araç {{kapino}}', kapino }) : t('arac.busTitleEmpty', { defaultValue: 'Araç Detay' })}</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void startFlow()}
-            disabled={viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting'}
-            className="metro-tilt text-sm px-2.5 py-1.5 border border-surface-border text-text-secondary disabled:opacity-50 flex items-center gap-1.5 hover:bg-surface-muted transition-colors"
-            title={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
-            aria-label={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
-          >
-            <svg
-              className={`w-4 h-4 ${(viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting') ? 'animate-spin' : ''}`}
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
+      <div className="safe-area-pt border-b border-surface-border bg-surface-card shrink-0">
+        <div className="page-container px-4 py-3 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] tracking-[0.14em] text-text-secondary uppercase">{t('arac.fleetDetail', { defaultValue: 'ARAÇ DETAY' })}</p>
+            <h1 className="text-base font-semibold text-text-primary truncate">{kapino ? t('arac.busTitle', { defaultValue: 'Araç {{kapino}}', kapino }) : t('arac.busTitleEmpty', { defaultValue: 'Araç Detay' })}</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void startFlow()}
+              disabled={viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting'}
+              className="metro-tilt text-sm px-2.5 py-1.5 border border-surface-border text-text-secondary disabled:opacity-50 flex items-center gap-1.5 hover:bg-surface-muted transition-colors"
+              title={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
+              aria-label={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-            </svg>
-            <span className="hidden sm:inline">{t('arac.forceRefresh', { defaultValue: 'Yenile' })}</span>
-          </button>
-          <button
-            onClick={() => navigate(-1)}
-            className="metro-tilt text-sm px-3 py-1.5 border border-surface-border text-text-secondary"
-          >
-            {t('common.close', { defaultValue: 'Kapat' })}
-          </button>
+              <svg
+                className={`w-4 h-4 ${(viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting') ? 'animate-spin' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+              </svg>
+              <span className="hidden sm:inline">{t('arac.forceRefresh', { defaultValue: 'Yenile' })}</span>
+            </button>
+            <button
+              onClick={() => navigate(-1)}
+              className="metro-tilt text-sm px-3 py-1.5 border border-surface-border text-text-secondary"
+            >
+              {t('common.close', { defaultValue: 'Kapat' })}
+            </button>
+          </div>
         </div>
       </div>
 
       <PullToRefresh onRefresh={handlePullRefresh}>
         <div className="flex-1 overflow-y-auto bg-[var(--color-bg)] flex flex-col min-h-full">
+        <div className="page-container flex-1 flex flex-col">
         {(viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting') && (
           <div className="p-4 flex items-start gap-3">
             <div className="w-4 h-4 mt-1 border-2 border-primary border-t-transparent rounded-full animate-spin" />
@@ -500,6 +512,7 @@ export default function AracBusOverlayPage() {
                   className={tileClassName}
                   attribution={currentAttribution}
                   url={currentUrl}
+                  {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
                   keepBuffer={2}
                   updateWhenIdle={true}
                   updateWhenZooming={false}
@@ -593,9 +606,12 @@ export default function AracBusOverlayPage() {
                 {sortedMissions.length === 0 ? (
                   <div className="p-4 text-center text-xs text-text-secondary">{t('arac.noMissions', { defaultValue: 'Görev bulunamadı.' })}</div>
                 ) : (
-                  sortedMissions.map((mission, index) => (
-                    <MissionCard key={index} mission={mission} index={index} t={t} />
-                  ))
+                  (() => {
+                    const activeIdx = findActiveMissionIndex(sortedMissions)
+                    return sortedMissions.map((mission, index) => (
+                      <MissionCard key={index} mission={mission} index={index} t={t} active={index === activeIdx} />
+                    ))
+                  })()
                 )}
               </div>
 
@@ -603,6 +619,7 @@ export default function AracBusOverlayPage() {
             </div>
           </>
         )}
+        </div>
       </div>
     </PullToRefresh>
 

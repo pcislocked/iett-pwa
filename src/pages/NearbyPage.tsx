@@ -54,7 +54,7 @@ function NearbyMapView({
 }) {
   const { t } = useTranslation()
   
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   const userIcon = L.divIcon({
     className: '',
     html: `<div style="
@@ -85,6 +85,7 @@ function NearbyMapView({
           className={tileClassName}
           attribution={currentAttribution}
           url={currentUrl}
+          {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}
@@ -170,7 +171,7 @@ function NearbyLocationModal({
     iconSize: [20, 20],
     iconAnchor: [10, 10],
   }), [])
-  const { currentUrl, currentAttribution, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } = useMapTiles()
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -229,6 +230,7 @@ function NearbyLocationModal({
               className={tileClassName}
               attribution={currentAttribution}
               url={currentUrl}
+              {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
               keepBuffer={1}
               updateWhenIdle={true}
               updateWhenZooming={false}

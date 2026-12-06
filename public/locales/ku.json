@@ -92,6 +92,8 @@
     "systemAnnouncements": "⠀",
     "stopListFailed": "⠀",
     "lastUpdated": "⠀",
+    "gpsUpdated": "⠀",
+    "cacheUpdated": "⠀",
     "lagTitle": "⠀",
     "lagExplanationAria": "⠀",
     "systemAnnouncementType": "⠀",
@@ -347,6 +349,7 @@
     "forceRefresh": "⠀",
     "completed": "⠀",
     "pending": "⠀",
+    "active": "⠀",
     "reconnect": "⠀",
     "verifyingCaptcha": "⠀",
     "loadingData": "⠀",
@@ -463,7 +466,10 @@
     "pwaTab": "⠀",
     "pwaEmpty": "⠀",
     "changelogTitle": "⠀",
-    "changelogDesc": "⠀"
+    "changelogDesc": "⠀",
+    "sectionServiceAlerts": "⠀",
+    "sectionRecentOfficial": "⠀",
+    "sectionResources": "⠀"
   },
   "changelog": {
     "title": "⠀",

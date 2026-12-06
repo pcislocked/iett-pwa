@@ -92,6 +92,8 @@
     "systemAnnouncements": "System Warnings",
     "stopListFailed": "Failed to load stop list",
     "lastUpdated": "updated: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "cache: {{time}}",
     "lagTitle": "IETT data lag",
     "lagExplanationAria": "Why are there two different times?",
     "systemAnnouncementType": "System Announcement",
@@ -347,6 +349,7 @@
     "forceRefresh": "Force Refresh",
     "completed": "Completed",
     "pending": "Pending",
+    "active": "Active",
     "reconnect": "Reconnect",
     "verifyingCaptcha": "Verifying Captcha...",
     "loadingData": "Loading vehicle data...",
@@ -449,7 +452,10 @@
     "pwaTab": "From Developer",
     "pwaEmpty": "No active announcements.",
     "changelogTitle": "Version History & Changelog",
-    "changelogDesc": "App updates and release notes"
+    "changelogDesc": "App updates and release notes",
+    "sectionServiceAlerts": "Service Alerts",
+    "sectionRecentOfficial": "Recent IETT Announcements",
+    "sectionResources": "Resources"
   },
   "pinned": {
     "remove": "Remove",

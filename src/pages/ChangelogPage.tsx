@@ -200,7 +200,8 @@ export function ChangelogPage() {
   }, [])
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-4 max-w-xl mx-auto w-full pb-20">
+    <div className="flex-1 overflow-y-auto">
+      <div className="page-container px-4 py-4 pb-20">
       <header className="mb-6 pt-2 border-b border-surface-border pb-4 flex items-center gap-3">
         <CompactBackButton testId="changelog-back-btn" />
         <div className="min-w-0">
@@ -304,6 +305,7 @@ export function ChangelogPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   )
 }
