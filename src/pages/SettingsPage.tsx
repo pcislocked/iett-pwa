@@ -288,30 +288,6 @@ export default function SettingsPage() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
-          <div>
-            <p id="autoLocate-label" className="text-sm text-text-secondary font-medium">{t('settings.autoLocate', { defaultValue: 'Otomatik Konum' })}</p>
-            <p className="text-xs text-text-muted mt-0.5">
-              {t('settings.autoLocateDesc', { defaultValue: 'Yakın Duraklar açılınca GPS\'le otomatik konumla (yalnızca izin verilmişse)' })}
-            </p>
-          </div>
-          <button
-            role="switch"
-            aria-checked={settings.autoLocate}
-            aria-labelledby="autoLocate-label"
-            onClick={() => setSettings((s) => ({ ...s, autoLocate: !s.autoLocate }))}
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-              settings.autoLocate ? 'bg-brand-600' : 'bg-surface-muted'
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                settings.autoLocate ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
         {/* Nearby Settings */}
         <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
           <div>

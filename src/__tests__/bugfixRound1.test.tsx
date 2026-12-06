@@ -651,5 +651,6 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(satToggle.getAttribute('aria-checked')).toBe('true')
     expect(localStorage.getItem('map-satellite')).toBe('1')
     expect(localStorage.getItem('iett_satellite')).toBe('true')
+    expect(screen.queryByText(/Otomatik Konum/i)).toBeNull()
   })
 })
