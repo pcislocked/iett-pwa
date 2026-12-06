@@ -1,13 +1,13 @@
 # iett-pwa
 
-[![Tests](https://img.shields.io/badge/tests-291%20passed-brightgreen)](#geliştirme-development)
+[![Tests](https://img.shields.io/badge/tests-393%20passed-brightgreen)](#-geliştirme-development)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa)](https://web.dev/progressive-web-apps/)
-[![Version](https://img.shields.io/badge/version-0.4.12-orange)](https://github.com/pcislocked/iett-pwa/releases)
+[![Version](https://img.shields.io/badge/version-0.4.13.1-orange)](https://github.com/pcislocked/iett-pwa/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY%204.0-blue)](https://data.ibb.gov.tr/license)
 
-[🇹🇷 Türkçe (Turkish)](#türkçe) | [🇬🇧 English](#english)
+[🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english)
 
 ---
 
@@ -42,7 +42,8 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 - **🎯 Tek Seferlik Mock Konum Seçici:** Yakın Duraklar ekranında (`/nearby`) GPS izni beklenmeden haritaya dokunarak tek seferlik özel konum seçebilme ve tek tıkla GPS'e sıfırlayabilme.
 - **🖥️ Akıllı Durak Kiosk Modu (`?kiosk=1`):** `?kiosk=1` veya `?embed=1` parametresiyle durak ekranını alt barlar, butonlar ve tıklanabilir linklerden arındırılmış, ekran uykusunu engelleyen tam ekran bir kamu bilgilendirme panosuna dönüştürme.
 - **🖱️ Masaüstü Fareyle Tut-Sürükle & Tekerlek Kaydırması:** PC tarayıcılarında hat filtreleme şeritlerini ve zaman çubuklarını fareyle tut-sürükle ile kaydırabilme ve dikey tekerlek hareketini yatay kaydırmaya çevirme.
-- **⚙️ Özelleştirilebilir Ayarlar & Tam Yedekleme (Schema v2):** Tema (AMOLED/Koyu/Açık), dil (TR/EN), ekranı açık tutma (Screen Wake Lock - 30 dk güvenlik zaman aşımı), dokunsal geri bildirim (Haptik) ve tüm uygulama verilerini (`BackupDataV2`) tek dosyada dışa/içe aktarma.
+- **⚙️ Özelleştirilebilir Ayarlar & Tam Yedekleme (Schema v2):** Tema (AMOLED/Koyu/Açık), dil (TR/EN + `ku` Braille easter egg), ekranı açık tutma (Screen Wake Lock - 30 dk güvenlik zaman aşımı), dokunsal geri bildirim (Haptik) ve tüm uygulama verilerini (`BackupDataV2`) tek dosyada dışa/içe aktarma.
+- **📱 Tuşlu Telefon (Qin F22) & D-Pad Gezinme Desteği:** Donanım ok tuşlarıyla (`useDpadNavigation`) tam odak gezinmesi, 240px QVGA ekranlar için daralan alt çubuk ve eski Android WebView'lar için `.app-shell` yükseklik koruması.
 - **⏱️ Durak & ARAÇ Canlı Zaman Çubuğu (`StopTimebar`):** 20s otomatik yenilemeli canlı geliş panosu, hem durak hem de ARAÇ detay sayfasında (`DD-MM-YYYY` destekli) canlı saniye sayacı ve 3 kademeli zaman damgası bilgi penceresi (`TimestampInfoModal`).
 - **🔒 Araç Detay & Oturum Altyapısı (`arac.iett.gov.tr`):** Kapı kodu ile araca özel oturum oluşturma, otomatik OCR captcha çözümü / manuel captcha modalı, araç teknik profili (marka, model yılı, kapasite, garaj kodu, yazılım sürümü), geçmiş ve gelecek görev/sefer zaman çizelgesi.
 
@@ -52,7 +53,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 
 - **Core:** React 18 + Vite + TypeScript
 - **Styling:** Vanilla CSS + Tailwind CSS (özel tema token'ları)
-- **Maps:** Leaflet + react-leaflet + CartoDB / Esri Basemaps
+- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite) Basemaps
 - **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
 - **Animations:** Framer Motion (Modal & Backdrop transition)
 - **API Client:** `iett-middle` REST API (Fetch + AbortController stabilization)
@@ -64,6 +65,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 | Rota | Açıklama |
 |---|---|
 | `/` | **Ana Sayfa** — Hızlı arama, sabitlenmiş duraklar, yakın duraklar, hızlı erişim ve son aramalar |
+| `/search` | **Arama** — Hat kodu, durak adı, 4+ haneli durak numarası ve paylaşılan bağlantı araması |
 | `/stops/:dcode` | **Durak Panosu** — Canlı tahmini gelişler, alt hat filtre ribbon'ı, Screen Wake Lock, max GPS zaman damgası ve duyuru barı |
 | `/routes/:hatKodu` | **Hat Sayfası** — Canlı otobüs konumu haritası, ring/varyant seçimi, sefer saatleri, aksama duyuruları ve sıralı duraklar |
 | `/nearby` | **Yakın Duraklar** — Koordinata en yakın durakları harita ve mesafe rozetleriyle listeleme, tek seferlik konum seçici |
@@ -74,7 +76,8 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 | `/announcements` | **Duyurular & Uyarılar** — Resmi `iett.istanbul` duyuruları, genel sefer uyarıları ve güncel ücret tarifesi |
 | `/share-target` | **Web Share Target** — Paylaşılan İETT bağlantılarını otomatik olarak ilgili hat veya durak sayfasına yönlendirir |
 | `/map` | **Filo Haritası** — Hat/plaka filtreli tam ekran canlı otobüs takibi ve bölgesel durak arama kapsülü |
-| `/tile-demo` | **Harita Karoları Laboratuvarı** — Farklı karo sağlayıcılarını ve canlı veri (KB) tüketimini test etme ekranı |
+| `/tile-demo` | **Harita Karoları Laboratuvarı** *(Geliştirme/Test)* — Farklı karo sağlayıcılarını ve canlı veri (KB) tüketimini test etme ekranı |
+| `/changelog` | **Sürüm Geçmişi** — İki dilli sürüm notları ve güncelleme geçmişi |
 | `/settings` | **Ayarlar** — Tema, dil, zaman barı formatı, ekranı açık tutma, haptik geri bildirim, GPS/sahte konum ve v2 tam yedekleme |
 | `?kiosk=1` | **Akıllı Durak Kiosk Modu** — Herhangi bir durak sayfasını tam ekran, dokunulmaz bilgilendirme ekranına dönüştürür |
 
@@ -94,7 +97,7 @@ Vite geliştirme sunucusu, `/v1/*` isteklerini otomatik olarak iett-middle URL's
 ```bash
 npm run typecheck    # TypeScript tip kontrolü
 npm run lint         # ESLint kontrolü (--max-warnings 0)
-npm test             # Vitest birim testleri (290/290 green)
+npm test             # Vitest birim testleri (393/393 green)
 ```
 
 ---
@@ -158,16 +161,52 @@ Frontend component of a three-repository stack:
 - **🎯 One-Time Location Picker:** Select custom coordinates on the map in Nearby Stops (`/nearby`) without waiting for GPS permissions.
 - **🖥️ Smart Display Kiosk Mode (`?kiosk=1`):** Convert any stop into a non-interactive, wake-locked municipal transit display board.
 - **🖱️ Desktop Mouse Drag & Wheel Horizontal Scroll:** Fluid click-and-drag and vertical wheel translation for ribbons and timebars on desktop browsers.
-- **⚙️ Fully Customizable Settings & Schema v2 Backup:** Easily adjust themes (AMOLED/Dark/Light), languages (TR/EN), refresh intervals, wake lock, haptics, and export/import all local settings via `BackupDataV2`.
+- **⚙️ Fully Customizable Settings & Schema v2 Backup:** Easily adjust themes (AMOLED/Dark/Light), languages (TR/EN + `ku` Braille easter egg), refresh intervals, wake lock, haptics, and export/import all local settings via `BackupDataV2`.
+- **📱 Keypad Phone (Qin F22) & D-Pad Navigation:** Full arrow-key focus movement (`useDpadNavigation`), narrow <360px AppBar compaction, and `.app-shell` viewport fallbacks for legacy Android WebViews.
 - **⏱️ Arrivals Board & Max GPS Timestamp:** Live arrivals with max valid GPS timestamp detection (`maxGpsTime`), stale data warnings (>5 min), and 4 dynamic announcement banner states.
 - **🔒 Vehicle Profile & Captcha Engine (`arac.iett.gov.tr`):** Per-vehicle session creation, automated OCR captcha solving / manual captcha fallback, vehicle specs, and past/upcoming mission timelines.
 - **📍 Location Privacy & Mock Location:** Optional GPS integration with built-in fallback to mock location or manual map pin placement if location access is denied.
 
 ---
 
+### 🛠️ Tech Stack
+
+- **Core:** React 18 + Vite + TypeScript
+- **Styling:** Vanilla CSS + Tailwind CSS (custom theme tokens)
+- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite)
+- **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
+- **Animations:** Framer Motion
+- **API Client:** `iett-middle` REST API (Fetch + `AbortController` stabilization)
+
+---
+
+### 📱 Screens & Pages
+
+| Route | Description |
+|---|---|
+| `/` | **Home** — Quick search, pinned stops, nearby stops, quick access, and recent searches |
+| `/search` | **Search** — Search by route code, stop name, 4+ digit stop ID, or pasted IETT URL |
+| `/stops/:dcode` | **Stop Board** — Live arrival ETAs, bottom route filter ribbon, Wake Lock, max GPS timestamp, and announcements |
+| `/routes/:hatKodu` | **Route Page** — Live bus map, ring/variant selector, departure schedule, disruption notices, and ordered stops |
+| `/nearby` | **Nearby Stops** — Closest stops with map, distance badges, and one-time location picker |
+| `/favorites` | **Favorites** — Saved favorite stops and routes for quick access |
+| `/pinned` | **Pinned Stops** — Manage stops pinned as live cards on the Home page |
+| `/arac-sorgu` | **Vehicle Lookup** — Search fleet by door code or TR plate |
+| `/arac/bus/:kapino` | **Vehicle Detail Panel** — Specs, live location, and past/upcoming mission timeline |
+| `/announcements` | **Announcements & Fares** — Official `iett.istanbul` notices, service alerts, and fare table |
+| `/share-target` | **Web Share Target** — Automatically routes shared IETT links to the corresponding stop or route |
+| `/map` | **Fleet Map** — Fullscreen fleet tracker filtered by route/plate with regional stop search |
+| `/tile-demo` | **Tile Lab** *(Dev/Testing)* — Experimental tile provider and bandwidth inspection page |
+| `/changelog` | **Changelog** — Bilingual release notes and version history |
+| `/settings` | **Settings** — Theme, language, timebar format, wake lock, haptics, mock GPS, and v2 full backup |
+| `?kiosk=1` | **Smart Display Kiosk Mode** — Turns any stop page into a non-interactive public display board |
+
+---
+
 ### 🚀 Development & Build
 
 ```bash
+cp .env.example .env
 npm install
 npm run dev
 ```
@@ -176,8 +215,14 @@ Requires a running `iett-middle` backend instance (default: `http://localhost:80
 
 ```bash
 npm run typecheck    # TypeScript type checks
-npm run lint         # ESLint checks
-npm test             # Vitest unit test suite (290/290 green)
+npm run lint         # ESLint checks (--max-warnings 0)
+npm test             # Vitest unit test suite (393/393 green)
+```
+
+#### Static Build:
+```bash
+npm run build
+npm run preview
 ```
 
 ### 📦 Docker Deployment
