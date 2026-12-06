@@ -5,6 +5,7 @@ import { addRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/us
 import { useFavorites } from '@/hooks/useFavorites'
 import { useTranslation } from 'react-i18next'
 import { parseIettShare } from '@/utils/urlResolver'
+import CompactBackButton from '@/components/CompactBackButton'
 
 type SearchResult =
   | ({ kind: 'stop' } & StopSearchResult)
@@ -27,8 +28,12 @@ export default function SearchPage() {
 
   useEffect(() => {
     setRecents(getRecent())
-    // slight delay to avoid fighting page-transition animation
-    const id = setTimeout(() => inputRef.current?.focus(), 120)
+    // slight delay to avoid fighting page-transition animation; never focus inside an exiting overlay
+    const id = setTimeout(() => {
+      if (!inputRef.current?.closest('[data-dpad-exiting="true"]')) {
+        inputRef.current?.focus()
+      }
+    }, 120)
     return () => clearTimeout(id)
   }, [])
 
@@ -148,13 +153,14 @@ export default function SearchPage() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* ── Search input ─────────────────────────────────────────────────── */}
-      <div className="px-4 safe-area-pt pt-4 pb-3">
+      <div className="px-4 max-[300px]:px-2 safe-area-pt pt-4 pb-3 flex items-center gap-2">
+        <CompactBackButton testId="search-back-btn" />
         <form
           onSubmit={(e) => {
             e.preventDefault()
             runInstantSearch()
           }}
-          className="relative"
+          className="relative flex-1 min-w-0"
         >
           <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none"
                fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -171,6 +177,10 @@ export default function SearchPage() {
               if (e.key === 'Enter') {
                 e.preventDefault()
                 runInstantSearch()
+              } else if (e.key === 'Escape' && query.length > 0) {
+                e.preventDefault()
+                setQuery('')
+                setResults([])
               }
             }}
             onPaste={(e) => {

@@ -270,6 +270,8 @@
     "hapticFeedback": "Haptic Feedback",
     "hapticFeedbackDesc": "Provides subtle vibration feedback on key buttons and tab switches.",
     "hapticFeedbackNotSupported": "Your device or browser does not support haptic feedback.",
+    "hideBottomBar": "Hide Bottom Navigation Bar",
+    "hideBottomBarDesc": "Hides the bottom bar and displays a quick search bar at the top of the home screen. Enabled automatically on very small screens.",
     "changelog": "Changelog",
     "showUpdateBanner": "App Update Banner",
     "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed"

@@ -23,7 +23,8 @@ export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardPr
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+        e.preventDefault()
         onClose()
       }
     }
@@ -36,6 +37,7 @@ export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardPr
   return (
     <div
       role="region"
+      data-dpad-escape-trap="true"
       aria-label={t('map.stopPreview', 'Durak Önizleme')}
       className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2"
     >
