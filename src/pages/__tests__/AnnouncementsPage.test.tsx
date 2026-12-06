@@ -2,10 +2,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import fs from 'node:fs'
-import path from 'node:path'
 import AnnouncementsPage from '@/pages/AnnouncementsPage'
 import { api } from '@/api/client'
+import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 
 vi.mock('@/api/client', () => ({
   api: {
@@ -16,11 +15,22 @@ vi.mock('@/api/client', () => ({
   },
 }))
 
+vi.mock('@/hooks/usePwaAnnouncements', () => ({
+  usePwaAnnouncements: vi.fn(),
+}))
+
 describe('AnnouncementsPage Component', () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(usePwaAnnouncements).mockReturnValue({
+      announcements: [],
+      dismissAnnouncement: vi.fn(),
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
     queryClient = new QueryClient({
       defaultOptions: {
         queries: { retry: false, gcTime: 0 },
@@ -38,7 +48,7 @@ describe('AnnouncementsPage Component', () => {
     )
   }
 
-  it('omits misleading page-0 counts from Tümü and Genel tabs while keeping finite Sefer count (BUG-11)', async () => {
+  it('omits misleading page-0 counts from Tümü and Genel tabs while keeping finite Sefer count and valid official card tokens (BUG-11)', async () => {
     const eightOfficial = Array.from({ length: 8 }, (_, idx) => ({
       id: String(idx + 1),
       title: `Duyuru #${idx + 1}`,
@@ -76,9 +86,16 @@ describe('AnnouncementsPage Component', () => {
     // Tümü and Genel must NOT render misleading counts like (8) or (9)
     expect(tabs[0].textContent?.trim()).toBe('Tümü')
     expect(tabs[1].textContent?.trim()).toBe('Genel')
-    // Sefer shows real finite active alert count
+    // Sefer shows real finite active alert count; Geliştiriciden omits (0)
     expect(tabs[2].textContent?.trim()).toBe('Sefer (1)')
-    expect(tabs[3].textContent).toContain('Geliştiriciden')
+    expect(tabs[3].textContent?.trim()).toBe('Geliştiriciden')
+
+    // Rendered DOM verification for official AnnouncementCard theme tokens
+    const officialCard = screen.getByTestId('official-announcement-1')
+    expect(officialCard.className).toContain('bg-surface-card')
+    expect(officialCard.className).toContain('border-surface-border')
+    expect(officialCard.className).toContain('hover:border-brand-500/40')
+    expect(officialCard.className).not.toContain('bg-surface-elevated')
 
     // Section headings & unified resource cards in Tümü tab
     expect(screen.getByText('Sefer Uyarıları')).toBeInTheDocument()
@@ -89,7 +106,7 @@ describe('AnnouncementsPage Component', () => {
     const allOfficialLink = screen.getByText('Tüm Duyurular (İETT)').closest('a')
     expect(allOfficialLink).toHaveAttribute('href', 'https://iett.istanbul/announcement/Index')
 
-    // Resource cards use unified rounded-xl bg-surface-card styling (no mismatched gradients)
+    // Resource cards use unified rounded-xl bg-surface-card styling (no mismatched gradients) and h3 headings
     const fareCard = screen.getByText(/ücret tarifesi/i).closest('a')
     const changelogCard = screen.getByText(/sürüm geçmişi/i).closest('a')
     expect(fareCard).toHaveAttribute('href', 'https://iett.istanbul/icerik/IETT-Toplu-Ulasim-ucret-Tarifesi')
@@ -98,14 +115,57 @@ describe('AnnouncementsPage Component', () => {
     expect(changelogCard?.className).toContain('rounded-xl')
     expect(fareCard?.className).not.toContain('bg-gradient-to-r')
     expect(changelogCard?.className).not.toContain('bg-gradient-to-r')
+    expect(screen.getByRole('heading', { level: 3, name: /ücret tarifesi/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: /sürüm geçmişi/i })).toBeInTheDocument()
   })
 
-  it('does not use undefined bg-surface-elevated Tailwind token in AnnouncementCard (BUG-11)', () => {
-    const cardSrc = fs.readFileSync(
-      path.resolve(__dirname, '../../components/AnnouncementCard.tsx'),
-      'utf-8'
-    )
-    expect(cardSrc).not.toContain('bg-surface-elevated')
+  it('renders finite Geliştiriciden (N) count and section in Tümü, and omits zero counts when empty', async () => {
+    vi.mocked(api.notices.official).mockResolvedValue({ page: 0, total_items: 0, items: [] })
+    vi.mocked(api.notices.global).mockResolvedValue([])
+    vi.mocked(usePwaAnnouncements).mockReturnValue({
+      announcements: [
+        { id: 1, title: 'Sürüm Notu 1', content: 'Detay 1', date: '06.12.2026', startDate: '2026-12-01', endDate: '2026-12-31', isSingleShow: false, isIgnorable: true },
+        { id: 2, title: 'Sürüm Notu 2', content: 'Detay 2', date: '06.12.2026', startDate: '2026-12-01', endDate: '2026-12-31', isSingleShow: false, isIgnorable: true },
+      ],
+      dismissAnnouncement: vi.fn(),
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByText('Sürüm Notu 1')).toBeInTheDocument()
+    })
+
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs[2].textContent?.trim()).toBe('Sefer')
+    expect(tabs[3].textContent?.trim()).toBe('Geliştiriciden (2)')
+    expect(screen.getByRole('heading', { level: 2, name: 'Geliştiriciden' })).toBeInTheDocument()
+  })
+
+  it('shows official error retry card without contradictory empty state in Tümü when official fetch fails', async () => {
+    vi.mocked(api.notices.official).mockRejectedValue(new Error('Network error'))
+    vi.mocked(api.notices.global).mockResolvedValue([])
+
+    renderPage()
+
+    await waitFor(() => {
+      expect(screen.getByText('Resmi duyurular yüklenemedi.')).toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: 'Tekrar Dene' })).toBeInTheDocument()
+    expect(screen.queryByText('Aktif bir duyuru bulunmuyor.')).not.toBeInTheDocument()
+  })
+
+  it('renders only per-section skeletons (no duplicate orphan skeletons) while loading Tümü', () => {
+    vi.mocked(api.notices.official).mockReturnValue(new Promise(() => {}))
+    vi.mocked(api.notices.global).mockReturnValue(new Promise(() => {}))
+
+    const { container } = renderPage()
+    const skeletons = container.querySelectorAll('.animate-pulse')
+    // 2 for Sefer Uyarıları + 3 for Son İETT Duyuruları = 5 (never 9)
+    expect(skeletons).toHaveLength(5)
   })
 
   it('switches to official (Genel) tab', async () => {
