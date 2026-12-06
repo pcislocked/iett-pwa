@@ -127,7 +127,9 @@ export default function SettingsPage() {
     setStopMapSplitMode,
     setArrivalListDensity,
     setPageTransitions,
+    setMapColorFilter,
   } = useUserPrefs()
+  const { satellite, setSatelliteMode } = useMapTiles()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
   const [importNotice, setImportNotice] = useState<string | null>(null)
@@ -612,6 +614,76 @@ export default function SettingsPage() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
                   prefs.pageTransitions ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="mapColorFilter-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.mapColorFilter', { defaultValue: 'Harita Renk Filtresi' })}
+              </p>
+              <p id="mapColorFilter-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.mapColorFilterDesc', {
+                  defaultValue:
+                    'Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-map-color-filter"
+              role="switch"
+              aria-checked={prefs.mapColorFilter}
+              aria-labelledby="mapColorFilter-label"
+              aria-describedby="mapColorFilter-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setMapColorFilter(!prefs.mapColorFilter)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.mapColorFilter ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.mapColorFilter ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="useSatellite-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.useSatellite', { defaultValue: 'Uydu Haritası Kullan' })}
+              </p>
+              <p id="useSatellite-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.useSatelliteDesc', {
+                  defaultValue:
+                    'Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-satellite-map"
+              role="switch"
+              aria-checked={satellite}
+              aria-labelledby="useSatellite-label"
+              aria-describedby="useSatellite-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setSatelliteMode(!satellite)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                satellite ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  satellite ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

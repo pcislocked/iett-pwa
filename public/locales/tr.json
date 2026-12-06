@@ -298,7 +298,11 @@
     "densityComfortable": "Standart",
     "densityCompact": "Kompakt",
     "pageTransitions": "Sayfa Geçiş Animasyonları",
-    "pageTransitionsDesc": "Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar."
+    "pageTransitionsDesc": "Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.",
+    "mapColorFilter": "Harita Renk Filtresi",
+    "mapColorFilterDesc": "Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.",
+    "useSatellite": "Uydu Haritası Kullan",
+    "useSatelliteDesc": "Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur."
   },
   "embed": {
     "poweredBy": "iett-pwa",

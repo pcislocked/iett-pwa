@@ -30,7 +30,6 @@ const PinnedManagePage = lazyWithRetry(() => import('@/pages/PinnedManagePage'))
 const ShareTargetPage = lazyWithRetry(() => import('@/pages/ShareTargetPage'))
 const AnnouncementsPage = lazyWithRetry(() => import('@/pages/AnnouncementsPage'))
 const ChangelogPage = lazyWithRetry(() => import('@/pages/ChangelogPage'))
-const TileDemoPage = lazyWithRetry(() => import('@/pages/TileDemoPage'))
 
 function RouteFallback() {
   return (
@@ -67,7 +66,6 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/share-target"    element={<LazyRoute><ShareTargetPage /></LazyRoute>} />
       <Route path="/announcements"   element={<LazyRoute><AnnouncementsPage /></LazyRoute>} />
       <Route path="/changelog"       element={<LazyRoute><ChangelogPage /></LazyRoute>} />
-      <Route path="/tile-demo"       element={<LazyRoute><TileDemoPage /></LazyRoute>} />
     </Routes>
   )
 }

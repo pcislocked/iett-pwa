@@ -298,7 +298,11 @@
     "densityComfortable": "⠀",
     "densityCompact": "⠀",
     "pageTransitions": "⠀",
-    "pageTransitionsDesc": "⠀"
+    "pageTransitionsDesc": "⠀",
+    "mapColorFilter": "⠀",
+    "mapColorFilterDesc": "⠀",
+    "useSatellite": "⠀",
+    "useSatelliteDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",

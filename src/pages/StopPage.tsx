@@ -784,7 +784,10 @@ export default function StopPage() {
     const { startY, startPx, containerH } = dragState.current
     const rawPx = startPx + (e.clientY - startY)
     const maxMapPx = containerH - SPLIT_HANDLE_PX
-    const clampedPreview = Math.max(40, Math.min(maxMapPx - 40, rawPx))
+    // Never crush the arrivals list below the collapse boundary while dragging
+    const minPreviewMap = Math.max(40, SPLIT_COLLAPSE_MAP_PX - 12)
+    const maxPreviewMap = Math.max(minPreviewMap, maxMapPx - SPLIT_COLLAPSE_LIST_PX)
+    const clampedPreview = Math.max(minPreviewMap, Math.min(maxPreviewMap, rawPx))
     const remainingList = maxMapPx - rawPx
 
     let nextSnap: 'collapse-map' | 'collapse-list' | null = null
@@ -1195,7 +1198,62 @@ export default function StopPage() {
           </div>
 
           {!isKiosk && (
-            useHamburgerHeader ? (
+            <div className="flex items-center gap-1 shrink-0">
+              {!useHamburgerHeader && (
+                <>
+                  <button
+                    type="button"
+                    aria-label={
+                      favorited
+                        ? t('stops.removeFavorite', { defaultValue: 'Favorilerden Çıkar' })
+                        : t('stops.addFavorite', { defaultValue: 'Favorilere Ekle' })
+                    }
+                    aria-pressed={favorited}
+                    onClick={() => {
+                      triggerHaptic('medium', prefs.hapticFeedback)
+                      toggle(favItem)
+                    }}
+                    className={`p-1.5 rounded-xl transition-colors ${
+                      favorited ? 'text-rose-400' : 'text-text-muted hover:text-text-secondary'
+                    }`}
+                  >
+                    <svg className="w-5 h-5" fill={favorited ? 'currentColor' : 'none'} viewBox="0 0 24 24"
+                         stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round"
+                            d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!dcode) return
+                      if (pinAtLimit) return
+                      triggerHaptic('medium', prefs.hapticFeedback)
+                      if (pinned) unpinStop(dcode)
+                      else pinStop(dcode, stopName)
+                    }}
+                    disabled={!dcode || pinAtLimit}
+                    aria-label={
+                      pinAtLimit
+                        ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
+                        : pinned ? t('stops.unpinStop') : t('stops.pinStop')
+                    }
+                    aria-pressed={pinned}
+                    title={
+                      pinAtLimit
+                        ? t('stops.pinLimit', { max: PINNED_STOPS_MAX })
+                        : pinned ? t('stops.unpinStop') : t('stops.pinStop')
+                    }
+                    className={`p-1.5 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
+                      pinned ? 'text-amber-400' : 'text-text-muted hover:text-text-secondary'
+                    }`}
+                  >
+                    <span className="text-base leading-none">{pinned ? '📌' : '📍'}</span>
+                  </button>
+                </>
+              )}
+
               <div ref={actionsMenuRef} className="relative shrink-0">
                 <button
                   ref={actionsMenuBtnRef}
@@ -1276,46 +1334,50 @@ export default function StopPage() {
                       <span className="flex-1 truncate">{t('stops.info', { defaultValue: 'Durak Bilgisi' })}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setActionsMenuOpen(false)
-                        triggerHaptic('medium', prefs.hapticFeedback)
-                        toggle(favItem)
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
-                    >
-                      <span aria-hidden="true">{favorited ? '❤️' : '🤍'}</span>
-                      <span className="flex-1 truncate">
-                        {favorited
-                          ? t('stops.removeFavorite', { defaultValue: 'Favorilerden Çıkar' })
-                          : t('stops.addFavorite', { defaultValue: 'Favorilere Ekle' })}
-                      </span>
-                    </button>
+                    {useHamburgerHeader && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActionsMenuOpen(false)
+                            triggerHaptic('medium', prefs.hapticFeedback)
+                            toggle(favItem)
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
+                        >
+                          <span aria-hidden="true">{favorited ? '❤️' : '🤍'}</span>
+                          <span className="flex-1 truncate">
+                            {favorited
+                              ? t('stops.removeFavorite', { defaultValue: 'Favorilerden Çıkar' })
+                              : t('stops.addFavorite', { defaultValue: 'Favorilere Ekle' })}
+                          </span>
+                        </button>
 
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={!dcode || pinAtLimit}
-                      onClick={() => {
-                        setActionsMenuOpen(false)
-                        if (!dcode || pinAtLimit) return
-                        triggerHaptic('medium', prefs.hapticFeedback)
-                        if (pinned) unpinStop(dcode)
-                        else pinStop(dcode, stopName)
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted disabled:opacity-40 text-left transition-colors"
-                    >
-                      <span aria-hidden="true">{pinned ? '📌' : '📍'}</span>
-                      <span className="flex-1 truncate">
-                        {pinAtLimit
-                          ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
-                          : pinned
-                          ? t('stops.unpinStop')
-                          : t('stops.pinStop')}
-                      </span>
-                    </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={!dcode || pinAtLimit}
+                          onClick={() => {
+                            setActionsMenuOpen(false)
+                            if (!dcode || pinAtLimit) return
+                            triggerHaptic('medium', prefs.hapticFeedback)
+                            if (pinned) unpinStop(dcode)
+                            else pinStop(dcode, stopName)
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted disabled:opacity-40 text-left transition-colors"
+                        >
+                          <span aria-hidden="true">{pinned ? '📌' : '📍'}</span>
+                          <span className="flex-1 truncate">
+                            {pinAtLimit
+                              ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
+                              : pinned
+                              ? t('stops.unpinStop')
+                              : t('stops.pinStop')}
+                          </span>
+                        </button>
+                      </>
+                    )}
 
                     <div className="my-1 border-t border-surface-border" />
 
@@ -1348,104 +1410,7 @@ export default function StopPage() {
                   </div>
                 )}
               </div>
-            ) : (
-              <div className="flex items-center gap-1 shrink-0">
-                {!prefs.showTimebar && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic('light', prefs.hapticFeedback)
-                        void refreshArrivals()
-                      }}
-                      className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-primary active:scale-95"
-                      aria-label={t('common.refresh', { defaultValue: 'Yenile' })}
-                      title={t('common.refresh', { defaultValue: 'Yenile' })}
-                    >
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowInfo(true)}
-                      className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-primary"
-                      aria-label={t('stops.lagExplanationAria', 'Neden iki farklı saat var?')}
-                      title={t('stops.timestamps', { defaultValue: 'Zaman Damgaları' })}
-                    >
-                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                    </button>
-                  </>
-                )}
-                <button
-                  onClick={() => {
-                    if (stopDetail?.latitude && stopDetail?.longitude) {
-                      window.open(`https://www.google.com/maps/dir/?api=1&destination=${stopDetail.latitude},${stopDetail.longitude}&travelmode=transit`, '_blank', 'noopener,noreferrer')
-                    }
-                  }}
-                  disabled={!stopDetail?.latitude || !stopDetail?.longitude}
-                  className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-brand-500 disabled:opacity-40"
-                  aria-label={t('stops.directions', { defaultValue: 'Yol Tarifi Al' })}
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                  </svg>
-                </button>
-                <button
-                  onClick={() => setStopInfoModalOpen(true)}
-                  className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-secondary"
-                  aria-label={t('stops.info', { defaultValue: 'Durak Bilgisi' })}
-                >
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                </button>
-                <button
-                  onClick={() => {
-                    triggerHaptic('medium', prefs.hapticFeedback)
-                    toggle(favItem)
-                  }}
-                  className={`p-1.5 rounded-xl transition-colors ${
-                    favorited ? 'text-rose-400' : 'text-text-muted hover:text-text-secondary'
-                  }`}
-                >
-                  <svg className="w-5 h-5" fill={favorited ? 'currentColor' : 'none'} viewBox="0 0 24 24"
-                       stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round"
-                          d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
-                  </svg>
-                </button>
-
-                <button
-                  onClick={() => {
-                    if (!dcode) return
-                    if (pinAtLimit) return
-                    triggerHaptic('medium', prefs.hapticFeedback)
-                    if (pinned) unpinStop(dcode)
-                    else pinStop(dcode, stopName)
-                  }}
-                  disabled={!dcode || pinAtLimit}
-                  aria-label={
-                    pinAtLimit
-                      ? t('stops.pinAtLimit', { max: PINNED_STOPS_MAX })
-                      : pinned ? t('stops.unpinStop') : t('stops.pinStop')
-                  }
-                  aria-pressed={pinned}
-                  title={
-                    pinAtLimit
-                      ? t('stops.pinLimit', { max: PINNED_STOPS_MAX })
-                      : pinned ? t('stops.unpinStop') : t('stops.pinStop')
-                  }
-                  className={`p-1.5 rounded-xl transition-colors shrink-0 disabled:opacity-40 ${
-                    pinned ? 'text-amber-400' : 'text-text-muted hover:text-text-secondary'
-                  }`}
-                >
-                  <span className="text-base leading-none">{pinned ? '📌' : '📍'}</span>
-                </button>
-              </div>
-            )
+            </div>
           )}
         </div>
       </div>
@@ -1519,7 +1484,8 @@ export default function StopPage() {
 
       {/* Split-screen body — shown on Geliş tab */}
       {activeTab === 'gelis' && (
-      <div ref={splitContainerRef} className="flex-1 flex flex-col overflow-hidden max-w-2xl w-full mx-auto min-h-0">
+      <div className="flex-1 flex flex-col overflow-hidden max-w-2xl w-full mx-auto min-h-0">
+      <div ref={splitContainerRef} className="flex-1 flex flex-col overflow-hidden w-full min-h-0">
 
         {/* Map — visible in split and map-only; unmounted in list-only to save memory & space */}
         {effectivePaneMode !== 'list-only' && (
@@ -1965,8 +1931,9 @@ export default function StopPage() {
             </PullToRefresh>
           )
         })()}
+      </div>
 
-        {/* ── Bottom strip: last updated + refresh + route filter chips ────── */}
+        {/* ── Bottom strip: last updated + refresh + route filter chips (outside splitContainerRef so drag never crushes it) ────── */}
         {(isKiosk || prefs.showTimebar || (routes ?? []).length > 0) && (
         <div className={`shrink-0 border-t border-surface-muted bg-surface-card ${isCompactList ? 'pb-1.5' : 'pb-2'}`}>
           {/* Last updated row (shown in kiosk or when prefs.showTimebar is enabled) */}

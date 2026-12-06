@@ -110,7 +110,9 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).toContain('(min-aspect-ratio: 3/2) and (max-height: 450px)')
     expect(css).not.toContain('--map-tile-filter')
-    expect(css).toContain('saturate(1.15)')
+    expect(css).toContain('brightness(1.3) contrast(1.05) saturate(0.5)')
+    expect(css).toContain('saturate(1.4)')
+    expect(css).toContain('brightness(1.1) contrast(1.1) saturate(1.4)')
 
     render(<OrientationGuard />)
     const dismissBtn = screen.getByRole('button', { name: /Yine de devam et/i })
@@ -618,5 +620,36 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     fireEvent.click(screen.getByText('İKİNCİ DURAK').closest('button')!)
     expect(screen.getByTestId('stop-dest')).toBeTruthy()
     expect(getRecent().map((r) => r.code)).toEqual(['222222', '111111'])
+  })
+
+  it('defaults mapColorFilter to true and toggles data-map-filter attribute in SettingsPage', () => {
+    expect(DEFAULT_PREFS.mapColorFilter).toBe(true)
+    expect(coercePrefs({ nearbyRadius: 1000 }).mapColorFilter).toBe(true)
+    expect(coercePrefs({ mapColorFilter: false }).mapColorFilter).toBe(false)
+
+    vi.stubGlobal('__APP_VERSION__', '0.4.13.1')
+    render(
+      <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <SettingsPage />
+        </MemoryRouter>
+      </BottomBarContext.Provider>,
+    )
+
+    const toggle = screen.getByTestId('toggle-map-color-filter')
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    expect(document.documentElement.getAttribute('data-map-filter')).toBe('on')
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(document.documentElement.getAttribute('data-map-filter')).toBe('off')
+    expect(JSON.parse(localStorage.getItem('iett-prefs') || '{}').mapColorFilter).toBe(false)
+
+    const satToggle = screen.getByTestId('toggle-satellite-map')
+    expect(satToggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(satToggle)
+    expect(satToggle.getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem('map-satellite')).toBe('1')
+    expect(localStorage.getItem('iett_satellite')).toBe('true')
   })
 })

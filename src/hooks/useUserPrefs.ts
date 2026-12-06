@@ -46,7 +46,13 @@ export interface UserPrefs {
   stopMapSplitMode: StopMapSplitMode
   arrivalListDensity: ArrivalListDensity
   pageTransitions: boolean
+  mapColorFilter: boolean
   exportedAt?: string
+}
+
+export function applyMapColorFilter(enabled: boolean): void {
+  if (typeof document === 'undefined') return
+  document.documentElement.setAttribute('data-map-filter', enabled ? 'on' : 'off')
 }
 
 export function prefersReducedMotionFromBrowser(): boolean {
@@ -76,6 +82,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   stopMapSplitMode: 'auto',
   arrivalListDensity: 'comfortable',
   pageTransitions: true,
+  mapColorFilter: true,
 }
 
 export interface BackupAnnouncementsData {
@@ -191,6 +198,7 @@ export function coercePrefs(raw: unknown): UserPrefs {
       typeof r.pageTransitions === 'boolean'
         ? r.pageTransitions
         : !prefersReducedMotionFromBrowser(),
+    mapColorFilter: typeof r.mapColorFilter === 'boolean' ? r.mapColorFilter : true,
     exportedAt: typeof r.exportedAt === 'string' ? r.exportedAt : undefined,
   }
 }
@@ -235,6 +243,10 @@ export function useUserPrefs() {
   useEffect(() => {
     prefsRef.current = prefs
   }, [prefs])
+
+  useEffect(() => {
+    applyMapColorFilter(prefs.mapColorFilter)
+  }, [prefs.mapColorFilter])
 
   useEffect(() => {
     const syncListener = (next: UserPrefs) => {
@@ -385,6 +397,10 @@ export function useUserPrefs() {
 
   const setPageTransitions = useCallback((enabled: boolean) => {
     patch((p) => ({ ...p, pageTransitions: enabled }))
+  }, [patch])
+
+  const setMapColorFilter = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, mapColorFilter: enabled }))
   }, [patch])
 
   const resetConsent = useCallback(() => {
@@ -736,6 +752,7 @@ export function useUserPrefs() {
     setStopMapSplitMode,
     setArrivalListDensity,
     setPageTransitions,
+    setMapColorFilter,
     resetConsent,
   }
 }

@@ -162,12 +162,24 @@
 
 .leaflet-layer.leaflet-tiles-base .leaflet-tile,
 .leaflet-tile.leaflet-tiles-base {
-  filter: none;
+  filter: brightness(1.3) contrast(1.05) saturate(0.5);
+}
+
+[data-theme="light"] .leaflet-layer.leaflet-tiles-base .leaflet-tile,
+[data-theme="light"] .leaflet-tile.leaflet-tiles-base {
+  filter: saturate(1.4);
 }
 
 .leaflet-layer.leaflet-tiles-satellite .leaflet-tile,
 .leaflet-tile.leaflet-tiles-satellite {
-  filter: contrast(1.05) saturate(1.15);
+  filter: brightness(1.1) contrast(1.1) saturate(1.4);
+}
+
+:root[data-map-filter="off"] .leaflet-layer.leaflet-tiles-base .leaflet-tile,
+:root[data-map-filter="off"] .leaflet-tile.leaflet-tiles-base,
+:root[data-map-filter="off"] .leaflet-layer.leaflet-tiles-satellite .leaflet-tile,
+:root[data-map-filter="off"] .leaflet-tile.leaflet-tiles-satellite {
+  filter: none;
 }
 @media (pointer: coarse) {
   .leaflet-control-attribution a {

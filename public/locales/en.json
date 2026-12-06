@@ -298,7 +298,11 @@
     "densityComfortable": "Standard",
     "densityCompact": "Compact",
     "pageTransitions": "Page Transition Animations",
-    "pageTransitionsDesc": "Enables transition animations between search, stop, and route screens. Follows your browser's reduced-motion setting by default."
+    "pageTransitionsDesc": "Enables transition animations between search, stop, and route screens. Follows your browser's reduced-motion setting by default.",
+    "mapColorFilter": "Map Color Filter",
+    "mapColorFilterDesc": "Applies theme-tuned brightness, contrast, and saturation adjustments to map and satellite tiles.",
+    "useSatellite": "Use Satellite Map",
+    "useSatelliteDesc": "Uses satellite imagery on maps by default. There is no major difference in data usage since the standard map also downloads raster tiles."
   },
   "embed": {
     "poweredBy": "iett-pwa",

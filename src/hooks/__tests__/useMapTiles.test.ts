@@ -15,6 +15,8 @@ describe('useMapTiles hook', () => {
     expect(result.current.satellite).toBe(false)
     expect(result.current.currentUrl).toBe(TILE_URLS.dark)
     expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.carto)
+    expect(TILE_ATTRIBUTION.satellite).toBe('Tiles &copy; Esri')
+    expect(TILE_URLS.light).toContain('/rastertiles/voyager/')
     expect(result.current.currentAttribution).toContain('target="_blank"')
     expect(result.current.currentAttribution).toContain('rel="noopener noreferrer"')
     expect(result.current.currentSubdomains).toEqual(CARTO_SUBDOMAINS)
@@ -70,5 +72,21 @@ describe('useMapTiles hook', () => {
     expect(result.current.currentSubdomains).toBeUndefined()
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
+  })
+
+  it('syncs satellite mode across hook instances via setSatelliteMode', () => {
+    const first = renderHook(() => useMapTiles())
+    const second = renderHook(() => useMapTiles())
+    expect(first.result.current.satellite).toBe(false)
+    expect(second.result.current.satellite).toBe(false)
+
+    act(() => {
+      first.result.current.setSatelliteMode(true)
+    })
+
+    expect(first.result.current.satellite).toBe(true)
+    expect(second.result.current.satellite).toBe(true)
+    expect(localStorage.getItem('map-satellite')).toBe('1')
+    expect(localStorage.getItem('iett_satellite')).toBe('true')
   })
 })
