@@ -374,6 +374,7 @@
     "forceRefresh": "Zorla Yenile",
     "completed": "Tamamlandı",
     "pending": "Bekliyor",
+    "active": "Aktif",
     "reconnect": "Yeniden Bağlan",
     "verifyingCaptcha": "Captcha doğrulanıyor...",
     "loadingData": "aracapi veri paketi yükleniyor...",

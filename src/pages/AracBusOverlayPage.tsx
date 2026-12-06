@@ -90,13 +90,22 @@ function makeBusIcon(): L.DivIcon {
   })
 }
 
-function MissionCard({ mission, t }: { mission: AracMissionItem; index?: number; t: TFunction }) {
+/** Active mission = first mission not yet completed (mirrors arac.iett.gov.tr highlight). */
+function findActiveMissionIndex(missions: AracMissionItem[]): number {
+  return missions.findIndex(m => m.state !== 'T')
+}
+
+function MissionCard({ mission, t, active = false }: { mission: AracMissionItem; index?: number; t: TFunction; active?: boolean }) {
   const isCompleted = mission.state === 'T'
   const isPending = mission.state === 'B'
 
   return (
-    <div className={`border-b border-surface-border bg-surface-card px-4 py-3 flex items-center gap-3 ${isPending ? 'border-l-4 border-l-emerald-500' : ''}`}>
-      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isPending ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-surface-border'}`} />
+    <div
+      data-testid={active ? 'arac-mission-active' : undefined}
+      aria-current={active ? 'true' : undefined}
+      className={`border-b border-surface-border px-4 py-3 flex items-center gap-3 ${active ? 'bg-amber-400/20 border-l-4 border-l-amber-500' : isPending ? 'bg-surface-card border-l-4 border-l-emerald-500' : 'bg-surface-card'}`}
+    >
+      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-amber-500 animate-pulse' : isPending ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-surface-border'}`} />
       <div className="flex-1 min-w-0">
         <p className={`text-sm font-semibold ${isPending ? 'text-text-primary' : 'text-text-secondary'}`}>
           {mission.line_code ?? '—'}
@@ -106,7 +115,7 @@ function MissionCard({ mission, t }: { mission: AracMissionItem; index?: number;
       <div className="text-right shrink-0">
         <p className="text-sm font-mono text-text-primary">{mission.departure_time ?? '—'}</p>
         <p className={`text-[10px] font-semibold ${isPending ? 'text-emerald-600 dark:text-emerald-400' : 'text-text-secondary opacity-60'}`}>
-          {isCompleted ? t('arac.completed', { defaultValue: 'Tamamlandı' }) : isPending ? t('arac.pending', { defaultValue: 'Bekliyor' }) : '—'}
+          {active ? t('arac.active', { defaultValue: 'Aktif' }) : isCompleted ? t('arac.completed', { defaultValue: 'Tamamlandı' }) : isPending ? t('arac.pending', { defaultValue: 'Bekliyor' }) : '—'}
         </p>
       </div>
     </div>
@@ -599,9 +608,12 @@ export default function AracBusOverlayPage() {
                 {sortedMissions.length === 0 ? (
                   <div className="p-4 text-center text-xs text-text-secondary">{t('arac.noMissions', { defaultValue: 'Görev bulunamadı.' })}</div>
                 ) : (
-                  sortedMissions.map((mission, index) => (
-                    <MissionCard key={index} mission={mission} index={index} t={t} />
-                  ))
+                  (() => {
+                    const activeIdx = findActiveMissionIndex(sortedMissions)
+                    return sortedMissions.map((mission, index) => (
+                      <MissionCard key={index} mission={mission} index={index} t={t} active={index === activeIdx} />
+                    ))
+                  })()
                 )}
               </div>
 
