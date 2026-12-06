@@ -102,6 +102,7 @@
 }
 
 @layer components {
+  .page-container { @apply w-full max-w-2xl mx-auto; }
   .metro-tilt { transition: transform 100ms ease-out; }
   .metro-tilt:active { transform: scale(0.97) perspective(400px) rotateX(2deg); }
   .metro-row { @apply flex items-center gap-4 px-4 py-3.5 border-b border-surface-border metro-tilt; }
