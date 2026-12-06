@@ -467,9 +467,10 @@ export const api = {
     nearby: async (lat: number, lon: number, limit: number = 15, radius: number = 500, init?: RequestInit) =>
       get<NearbyStop[]>(`/v1/stops/nearby?lat=${lat}&lon=${lon}&radius=${radius}&limit=${limit}`, init),
     detail: async (dcode: string, init?: RequestInit) => get<StopDetail>(`/v1/stops/${encodeURIComponent(dcode)}`, init),
-    arrivals: async (dcode: string, via?: string, init?: RequestInit) => {
+    arrivals: async (dcode: string, via?: string, init?: RequestInit, options?: { force?: boolean }) => {
       const q = new URLSearchParams()
       if (via) q.set('via', via)
+      if (options?.force) q.set('force', 'true')
       const qs = q.toString()
       return requestFull<Arrival[]>(`/v1/stops/${encodeURIComponent(dcode)}/arrivals${qs ? `?${qs}` : ''}`, init)
     },

@@ -4,7 +4,7 @@ import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-
 import * as L from 'leaflet'
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion'
 import { useArrivals } from '@/hooks/useArrivals'
-import { useQuery } from '@tanstack/react-query'
+import { onlineManager, useQuery } from '@tanstack/react-query'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import { api, type RouteAnnouncement, type StopDetail, type BusPosition, type Arrival, type Amenities } from '@/api/client'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -680,7 +680,7 @@ export default function StopPage() {
 
   useBottomBar(bottomBarTabs)
 
-  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
+  const { data: arrivals, loading, error, stale, refresh: refreshArrivals, forceRefresh: forceRefreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(dcode ?? '')
 
   const maxGpsTime = useMemo(() => {
     if (!arrivals || arrivals.length === 0 || !lastUpdated) return null
@@ -1463,8 +1463,8 @@ export default function StopPage() {
           ) : (
             <PullToRefresh
               onRefresh={async () => {
-                refreshArrivals()
-                await new Promise(r => setTimeout(r, 600))
+                if (!onlineManager.isOnline()) return
+                await refreshArrivals()
               }}
             >
               {arrivalsContent}
@@ -1488,7 +1488,7 @@ export default function StopPage() {
             />
             {!isKiosk && (
               <button
-                onClick={() => refreshArrivals()}
+                onClick={() => { void refreshArrivals() }}
                 className="shrink-0 flex items-center gap-1 text-[11px] text-text-secondary hover:text-text-primary transition-colors active:scale-95"
               >
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -1567,7 +1567,7 @@ export default function StopPage() {
           <TimestampInfoModal
             key="info-modal"
             onClose={() => setShowInfo(false)}
-            onForceRefresh={() => refreshArrivals()}
+            onForceRefresh={() => { void forceRefreshArrivals() }}
             lastUpdated={lastUpdated}
             iettUpdatedAt={iettUpdatedAt}
             maxGpsTime={maxGpsTime}
