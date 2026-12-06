@@ -1,3 +1,14 @@
 {
-  "announcements": []
+   "announcements": [
+    {
+      "id": 4,
+      "date": "2026-12-07",
+      "startDate": "2026-12-06T00:00:00.000Z",
+      "endDate": "2026-12-09T23:59:00.000Z",
+      "title": "Filo ekranı çalışmıyor",
+      "isIgnorable": true,
+      "isSingleShow": true,
+      "content": "Filo haritası ekranının çalışmaması İETT tarafındaki geçici bir sorundan kaynaklıdır ve servis düzeldiğinde burada da düzelecektir."
+    }
+  ]
 }
