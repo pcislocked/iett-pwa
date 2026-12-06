@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getCurrentAppVersion } from '@/utils/appUpdate'
 import { writeStoredVersionSafe, normalizeVersion } from '@/hooks/useVersionBanner'
+import CompactBackButton from '@/components/CompactBackButton'
 
 export interface ChangelogItem {
   version: string
@@ -200,13 +201,16 @@ export function ChangelogPage() {
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-4 max-w-xl mx-auto w-full pb-20">
-      <header className="mb-6 pt-2 border-b border-surface-border pb-4">
-        <h1 className="text-xl font-bold tracking-tight text-text-primary">
-          {t('changelog.title', { defaultValue: 'Sürüm Geçmişi' })}
-        </h1>
-        <p className="text-xs text-text-muted mt-1">
-          {t('changelog.subtitle', { defaultValue: 'Uygulama güncellemeleri ve yenilikler' })}
-        </p>
+      <header className="mb-6 pt-2 border-b border-surface-border pb-4 flex items-center gap-3">
+        <CompactBackButton testId="changelog-back-btn" />
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight text-text-primary">
+            {t('changelog.title', { defaultValue: 'Sürüm Geçmişi' })}
+          </h1>
+          <p className="text-xs text-text-muted mt-1">
+            {t('changelog.subtitle', { defaultValue: 'Uygulama güncellemeleri ve yenilikler' })}
+          </p>
+        </div>
       </header>
 
       {loading && releases.length === 0 ? (

@@ -13,6 +13,7 @@ import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstant
 import * as L from 'leaflet'
 import { api, type NearbyStop as ApiNearbyStop } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
+import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
@@ -442,19 +443,22 @@ export default function NearbyPage() {
   // ── Shared header ────────────────────────────────────────────────────────────
   const headerBar = (
     <div className="bg-surface-card border-b border-surface-muted shrink-0 sticky top-0 z-40">
-      <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
-        <div>
-          <h1 className="text-base font-bold text-text-primary">{t('home.nearbyStops', { defaultValue: 'Yakın Duraklar' })}</h1>
-          {effectiveLocation && (
-            <p className="text-[11px] text-text-muted flex items-center gap-1.5 mt-0.5">
-              <span>{effectiveLocation[0].toFixed(4)}, {effectiveLocation[1].toFixed(4)}</span>
-              {overrideLocation && (
-                <span className="text-[9px] bg-brand-500/20 text-brand-300 font-bold px-1.5 py-0.5 rounded">
-                  {t('nearby.temporaryLocation', 'Tek Seferlik')}
-                </span>
-              )}
-            </p>
-          )}
+      <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <CompactBackButton testId="nearby-back-btn" />
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-text-primary">{t('home.nearbyStops', { defaultValue: 'Yakın Duraklar' })}</h1>
+            {effectiveLocation && (
+              <p className="text-[11px] text-text-muted flex items-center gap-1.5 mt-0.5">
+                <span>{effectiveLocation[0].toFixed(4)}, {effectiveLocation[1].toFixed(4)}</span>
+                {overrideLocation && (
+                  <span className="text-[9px] bg-brand-500/20 text-brand-300 font-bold px-1.5 py-0.5 rounded">
+                    {t('nearby.temporaryLocation', 'Tek Seferlik')}
+                  </span>
+                )}
+              </p>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5">

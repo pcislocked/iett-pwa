@@ -56,11 +56,21 @@ function isVisible(el: HTMLElement): boolean {
 }
 
 function findOpenModal(doc: Document): HTMLElement | null {
-  const dialogs = doc.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
+  const dialogs = doc.querySelectorAll<HTMLElement>(
+    '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+  )
   for (let i = dialogs.length - 1; i >= 0; i--) {
     if (isVisible(dialogs[i])) return dialogs[i]
   }
   return null
+}
+
+function hasVisibleEscapeTrap(doc: Document): boolean {
+  const traps = doc.querySelectorAll<HTMLElement>('[data-dpad-escape-trap="true"]')
+  for (let i = traps.length - 1; i >= 0; i--) {
+    if (isVisible(traps[i])) return true
+  }
+  return false
 }
 
 function getScope(doc: Document): ParentNode {
@@ -128,8 +138,8 @@ export function handleDpadKey(
     options?.onBack &&
     (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.key === 'Backspace')
   ) {
-    // Let open modal dialogs handle Escape themselves
-    if (findOpenModal(doc) !== null) return false
+    // Let open modal dialogs or dismissible overlays (e.g. MapStopCard) handle Escape/Back themselves
+    if (findOpenModal(doc) !== null || hasVisibleEscapeTrap(doc)) return false
 
     // Never hijack Backspace inside editable controls
     if (e.key === 'Backspace' && isEditable) return false
@@ -154,7 +164,11 @@ export function handleDpadKey(
 
   // 2. Enter (OK) on non-native custom ARIA interactive elements
   if (e.key === 'Enter' && targetEl instanceof HTMLElement) {
-    if (!targetEl.matches(NATIVE_ACTIVATABLE) && targetEl.matches(CUSTOM_ACTIVATABLE)) {
+    if (
+      !targetEl.matches(NATIVE_ACTIVATABLE) &&
+      targetEl.matches(CUSTOM_ACTIVATABLE) &&
+      targetEl.getAttribute('aria-disabled') !== 'true'
+    ) {
       e.preventDefault()
       targetEl.click()
       return true
@@ -216,11 +230,19 @@ export function useDpadNavigation(options?: DpadNavigationOptions): void {
   }, [onBack])
 
   useEffect(() => {
-    const controller = new AbortController()
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
     const onKey = (e: KeyboardEvent) => {
       handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)
     }
-    document.addEventListener('keydown', onKey, { signal: controller.signal })
-    return () => controller.abort()
+    if (controller) {
+      document.addEventListener('keydown', onKey, { signal: controller.signal })
+    } else {
+      document.addEventListener('keydown', onKey)
+    }
+    return () => {
+      controller?.abort()
+      // Always remove explicitly as fallback for legacy Android WebViews (Chromium < 90)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [])
 }

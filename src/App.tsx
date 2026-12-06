@@ -113,18 +113,26 @@ function AnimatedMain() {
     const oldLoc = prevLocRef.current
     prevLocRef.current = location
 
+    const newIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
+    const oldIdx = (MAIN_PATHS as readonly string[]).indexOf(oldLoc.pathname)
+
     const locTransition = (location.state as { transition?: string } | null)?.transition
     const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
+    // Fade ONLY when entering with explicit fade state, or returning from fade-entered /search back to a main tab
     const isFade =
       locTransition === 'fade' ||
-      (oldLoc.pathname === '/search' && oldTransition === 'fade')
+      (oldLoc.pathname === '/search' && oldTransition === 'fade' && newIdx !== -1)
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     // On navigation onto any main tab path, the strip branch renders; skip exit/enter overlay
     // unless fading back out of a fade-entered /search overlay.
-    const newIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
-    const oldIdx = (MAIN_PATHS as readonly string[]).indexOf(oldLoc.pathname)
-    if (newIdx !== -1 && !isFade) {
+    if ((newIdx !== -1 && !isFade) || prefersReducedMotion) {
       setExitLoc(null)
+      setNavMode('slide')
       setActive(false)
       return
     }
@@ -264,7 +272,7 @@ function AnimatedMain() {
           <div
             data-dpad-exiting="true"
             aria-hidden="true"
-            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity duration-[180ms] ease-out ${
+            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity motion-reduce:transition-none duration-[180ms] ease-out ${
               active ? 'opacity-0' : 'opacity-100'
             }`}
             style={{ willChange: 'opacity' }}
@@ -287,7 +295,7 @@ function AnimatedMain() {
         <div
           data-dpad-exiting="true"
           aria-hidden="true"
-          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none ${
+          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none motion-reduce:transition-none ${
             isFadeTransition
               ? `transition-opacity duration-[180ms] ease-out ${active ? 'opacity-0' : 'opacity-100'}`
               : `transition-transform duration-[220ms] ease-out ${active ? exitFinal : 'translate-x-0'}`
@@ -299,7 +307,7 @@ function AnimatedMain() {
       )}
       <div
         data-transition-mode={navMode}
-        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${
+        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col motion-reduce:transition-none ${
           isFadeTransition
             ? `transition-opacity duration-[180ms] ease-out ${(!exitLoc || active) ? 'opacity-100' : 'opacity-0'}`
             : `transition-transform duration-[220ms] ease-out ${(!exitLoc || active) ? 'translate-x-0' : enterInit}`
@@ -322,7 +330,17 @@ function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
   useDpadNavigation({
-    onBack: location.pathname !== '/' ? () => navigate(-1) : undefined,
+    onBack:
+      location.pathname !== '/'
+        ? () => {
+            const idx = (window.history.state as { idx?: number } | null)?.idx
+            if (typeof idx === 'number' && idx > 0) {
+              navigate(-1)
+            } else {
+              navigate('/')
+            }
+          }
+        : undefined,
   })
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()

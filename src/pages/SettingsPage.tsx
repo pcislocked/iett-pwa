@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { ensureCurrentVersionStored, resetVersionBannerStorage } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
-import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
+import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
 import { useTheme, type Theme } from '@/hooks/useTheme'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
@@ -104,8 +104,6 @@ function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: nu
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
-  const navigate = useNavigate()
-  const hideAppBar = useIsAppBarHidden()
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
@@ -206,19 +204,7 @@ export default function SettingsPage() {
   return (
     <div className="max-w-lg mx-auto px-4 py-8 pb-6 flex flex-col gap-6">
       <div className="flex items-center gap-3">
-        {hideAppBar && (
-          <button
-            type="button"
-            data-testid="settings-back-btn"
-            onClick={() => navigate(-1)}
-            aria-label={t('nav.back', { defaultValue: 'Geri' })}
-            className="shrink-0 w-9 h-9 flex items-center justify-center rounded-xl bg-surface-card border border-surface-border text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="w-5 h-5" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-            </svg>
-          </button>
-        )}
+        <CompactBackButton testId="settings-back-btn" />
         <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
       </div>
 

@@ -7,11 +7,16 @@ import {
   useCompactViewport,
   useIsAppBarHidden,
 } from '@/hooks/useCompactViewport'
-import { handleDpadKey } from '@/hooks/useDpadNavigation'
+import { handleDpadKey, useDpadNavigation } from '@/hooks/useDpadNavigation'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import Home from '@/pages/Home'
 import SearchPage from '@/pages/SearchPage'
 import SettingsPage from '@/pages/SettingsPage'
+import FavoritesPage from '@/pages/FavoritesPage'
+import AnnouncementsPage from '@/pages/AnnouncementsPage'
+import PinnedManagePage from '@/pages/PinnedManagePage'
+import ChangelogPage from '@/pages/ChangelogPage'
+import MapStopCard from '@/components/MapStopCard'
 
 /**
  * Simulates CSS media query evaluation for our 4 device viewport profiles:
@@ -20,37 +25,61 @@ import SettingsPage from '@/pages/SettingsPage'
  * - Smartwatch (240x240)
  * - Standard phone (390x844)
  */
-function mockViewport(width: number, height: number) {
-  const matchesCompact =
-    (width <= 360 && height <= 520) || height <= 450
+function mockViewport(width: number, height: number, legacyListenerOnly = false) {
+  let matchesCompact = (width <= 360 && height <= 520) || height <= 450
   const listeners = new Set<(e: MediaQueryListEvent) => void>()
 
-  const mql = {
-    matches: matchesCompact,
+  const mql: Record<string, unknown> = {
+    get matches() {
+      return matchesCompact
+    },
     media: COMPACT_VIEWPORT_QUERY,
     onchange: null,
-    addEventListener: vi.fn((_ev: string, cb: (e: MediaQueryListEvent) => void) => {
-      listeners.add(cb)
-    }),
-    removeEventListener: vi.fn((_ev: string, cb: (e: MediaQueryListEvent) => void) => {
-      listeners.delete(cb)
-    }),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
     dispatchEvent: vi.fn(),
+  }
+
+  if (legacyListenerOnly) {
+    mql.addListener = vi.fn((cb: (e: MediaQueryListEvent) => void) => {
+      listeners.add(cb)
+    })
+    mql.removeListener = vi.fn((cb: (e: MediaQueryListEvent) => void) => {
+      listeners.delete(cb)
+    })
+  } else {
+    mql.addEventListener = vi.fn((_ev: string, cb: (e: MediaQueryListEvent) => void) => {
+      listeners.add(cb)
+    })
+    mql.removeEventListener = vi.fn((_ev: string, cb: (e: MediaQueryListEvent) => void) => {
+      listeners.delete(cb)
+    })
+    mql.addListener = vi.fn()
+    mql.removeListener = vi.fn()
   }
 
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     configurable: true,
-    value: vi.fn((query: string) => ({
-      ...mql,
-      media: query,
-      matches: query === COMPACT_VIEWPORT_QUERY ? matchesCompact : false,
-    })),
+    value: vi.fn((query: string) => {
+      if (query === COMPACT_VIEWPORT_QUERY) return mql
+      return {
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }
+    }),
   })
 
-  return { mql, listeners }
+  const emitResize = (nextWidth: number, nextHeight: number) => {
+    matchesCompact = (nextWidth <= 360 && nextHeight <= 520) || nextHeight <= 450
+    listeners.forEach((cb) => cb({ matches: matchesCompact } as MediaQueryListEvent))
+  }
+
+  return { mql, listeners, emitResize }
 }
 
 function rect(left: number, top: number, width: number, height: number): DOMRect {
@@ -86,9 +115,10 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
   afterEach(() => {
     localStorage.clear()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
-  describe('4-viewport profile matrix (Qin F22, Smartwatch, Standard Phone)', () => {
+  describe('4-viewport profile matrix & legacy WebView fallback', () => {
     it.each([
       { label: 'Qin F22 DPR 1.5 (320x427)', width: 320, height: 427, expectedCompact: true },
       { label: 'Qin F22 DPR 2.0 (240x320)', width: 240, height: 320, expectedCompact: true },
@@ -101,6 +131,21 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
 
       const { result: hiddenRes } = renderHook(() => useIsAppBarHidden())
       expect(hiddenRes.current).toBe(expectedCompact)
+    })
+
+    it('falls back to legacy addListener/removeListener and reacts to viewport media change events', () => {
+      const { mql, emitResize } = mockViewport(390, 844, true)
+      const { result, unmount } = renderHook(() => useCompactViewport())
+      expect(result.current).toBe(false)
+      expect(mql.addListener).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        emitResize(320, 427)
+      })
+      expect(result.current).toBe(true)
+
+      unmount()
+      expect(mql.removeListener).toHaveBeenCalledTimes(1)
     })
 
     it('hides AppBar manually on standard phone when hideBottomBar pref is toggled and persists through backup/restore', async () => {
@@ -131,7 +176,7 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
     })
   })
 
-  describe('Home top search bar fade navigation & touch back buttons', () => {
+  describe('Home top search bar, exiting overlay focus guard & CompactBackButton across routes', () => {
     it('shows top search bar on Home in Qin F22 viewport and navigates to /search with fade transition state', () => {
       mockViewport(320, 427)
       localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'denied' }))
@@ -171,20 +216,65 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       expect(screen.queryByTestId('home-top-search-bar')).not.toBeInTheDocument()
     })
 
-    it('renders accessible back buttons on SearchPage and SettingsPage when bottom bar is hidden, plus hideBottomBar switch', () => {
-      mockViewport(240, 320)
+    it('prevents exiting SearchPage inside [data-dpad-exiting="true"] from stealing focus, and clears query on first Escape', () => {
+      vi.useFakeTimers()
+      mockViewport(320, 427)
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
       const { unmount } = render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={['/', '/search']} initialIndex={1}>
+          <MemoryRouter initialEntries={['/search']}>
+            <div data-dpad-exiting="true" aria-hidden="true">
+              <SearchPage />
+            </div>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      vi.advanceTimersByTime(200)
+      expect(document.activeElement?.closest('[data-dpad-exiting="true"]')).toBeNull()
+      unmount()
+
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/search']}>
             <SearchPage />
           </MemoryRouter>
         </QueryClientProvider>,
       )
-      expect(screen.getByTestId('search-back-btn')).toBeInTheDocument()
-      unmount()
+      const input = screen.getByRole('searchbox') as HTMLInputElement
+      fireEvent.change(input, { target: { value: '500T' } })
+      expect(input.value).toBe('500T')
+      // First Escape explicitly clears query even in non-Chromium/jsdom environments
+      fireEvent.keyDown(input, { key: 'Escape' })
+      expect(input.value).toBe('')
+    })
 
+    it('renders accessible CompactBackButton on Search, Settings, Favorites, Announcements, PinnedManage, and Changelog when bar is hidden', () => {
+      mockViewport(240, 320)
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+      const cases = [
+        { el: <SearchPage />, testId: 'search-back-btn' },
+        { el: <SettingsPage />, testId: 'settings-back-btn' },
+        { el: <FavoritesPage />, testId: 'favorites-back-btn' },
+        { el: <AnnouncementsPage />, testId: 'announcements-back-btn' },
+        { el: <PinnedManagePage />, testId: 'pinned-back-btn' },
+        { el: <ChangelogPage />, testId: 'changelog-back-btn' },
+      ]
+
+      for (const { el, testId } of cases) {
+        const { unmount } = render(
+          <QueryClientProvider client={qc}>
+            <MemoryRouter initialEntries={['/', '/sub']} initialIndex={1}>
+              {el}
+            </MemoryRouter>
+          </QueryClientProvider>,
+        )
+        expect(screen.getByTestId(testId)).toBeInTheDocument()
+        unmount()
+      }
+
+      // Verify Settings switch toggles hideBottomBar
       render(
         <QueryClientProvider client={qc}>
           <MemoryRouter initialEntries={['/', '/settings']} initialIndex={1}>
@@ -192,7 +282,6 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
           </MemoryRouter>
         </QueryClientProvider>,
       )
-      expect(screen.getByTestId('settings-back-btn')).toBeInTheDocument()
       const toggle = screen.getByRole('switch', { name: /Alt Gezinme Çubuğunu Gizle/i })
       expect(toggle).toHaveAttribute('aria-checked', 'false')
       fireEvent.click(toggle)
@@ -200,7 +289,7 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
     })
   })
 
-  describe('Full keyboard / D-pad navigation (Arrow*, Enter, Escape/GoBack/Backspace)', () => {
+  describe('Full keyboard / D-pad navigation (Arrow*, Enter, Escape/GoBack/Backspace, modal & overlay traps)', () => {
     beforeEach(() => {
       document.body.innerHTML = `
         <div id="exiting" data-dpad-exiting="true">
@@ -209,81 +298,143 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
         <main>
           <input id="search-input" type="search" value="" />
           <button id="res-1">Result 1</button>
+          <a id="res-link" href="#x">Link</a>
           <div id="custom-tab" role="tab" tabindex="0">Tab</div>
+          <div id="disabled-tab" role="tab" tabindex="0" aria-disabled="true">Disabled</div>
+          <select id="sel"><option>A</option></select>
+          <textarea id="ta"></textarea>
         </main>
       `
-      const oldBtn = document.getElementById('old-btn') as HTMLElement
-      const searchInput = document.getElementById('search-input') as HTMLElement
-      const res1 = document.getElementById('res-1') as HTMLElement
-      const customTab = document.getElementById('custom-tab') as HTMLElement
-
-      oldBtn.getBoundingClientRect = () => rect(0, 0, 200, 40)
-      searchInput.getBoundingClientRect = () => rect(0, 10, 200, 40)
-      res1.getBoundingClientRect = () => rect(0, 60, 200, 40)
-      customTab.getBoundingClientRect = () => rect(0, 110, 200, 40)
+      const positions: Array<[string, DOMRect]> = [
+        ['old-btn', rect(0, 0, 200, 40)],
+        ['search-input', rect(0, 10, 200, 40)],
+        ['res-1', rect(0, 60, 200, 40)],
+        ['res-link', rect(0, 110, 200, 40)],
+        ['custom-tab', rect(0, 160, 200, 40)],
+        ['disabled-tab', rect(0, 210, 200, 40)],
+        ['sel', rect(0, 260, 200, 40)],
+        ['ta', rect(0, 310, 200, 40)],
+      ]
+      for (const [id, r] of positions) {
+        ;(document.getElementById(id) as HTMLElement).getBoundingClientRect = () => r
+      }
     })
 
-    it('skips elements inside [data-dpad-exiting="true"] and moves ArrowDown from search input to first result', () => {
+    it('skips [data-dpad-exiting="true"], moves ArrowDown from search input, and leaves ArrowLeft/Right & select/textarea arrows native', () => {
       const searchInput = document.getElementById('search-input') as HTMLInputElement
       const res1 = document.getElementById('res-1') as HTMLButtonElement
+      const sel = document.getElementById('sel') as HTMLSelectElement
+      const ta = document.getElementById('ta') as HTMLTextAreaElement
 
-      // Initial focus ignores exiting page's button
+      // Initial focus skips exiting overlay
       const e1 = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
       expect(handleDpadKey(e1)).toBe(true)
       expect(document.activeElement).toBe(searchInput)
+
+      // ArrowLeft/ArrowRight inside search input stay native
+      for (const key of ['ArrowLeft', 'ArrowRight']) {
+        const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+        searchInput.dispatchEvent(ev)
+        expect(handleDpadKey(ev)).toBe(false)
+      }
 
       // ArrowDown from search input jumps to result 1
       const e2 = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
       searchInput.dispatchEvent(e2)
       expect(handleDpadKey(e2)).toBe(true)
       expect(document.activeElement).toBe(res1)
+
+      // ArrowDown inside select and textarea stay native
+      for (const el of [sel, ta]) {
+        el.focus()
+        const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+        el.dispatchEvent(ev)
+        expect(handleDpadKey(ev)).toBe(false)
+      }
     })
 
-    it('activates custom role="tab" element on Enter without double-clicking native buttons', () => {
+    it('activates custom role="tab" on Enter, ignores aria-disabled="true", and does NOT double-click native buttons or anchors', () => {
       const customTab = document.getElementById('custom-tab') as HTMLElement
-      const clickSpy = vi.fn()
-      customTab.addEventListener('click', clickSpy)
-      customTab.focus()
+      const disabledTab = document.getElementById('disabled-tab') as HTMLElement
+      const nativeBtn = document.getElementById('res-1') as HTMLButtonElement
+      const nativeLink = document.getElementById('res-link') as HTMLAnchorElement
 
-      const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
-      customTab.dispatchEvent(ev)
-      expect(handleDpadKey(ev)).toBe(true)
-      expect(clickSpy).toHaveBeenCalledTimes(1)
+      const tabSpy = vi.fn()
+      const disabledSpy = vi.fn()
+      const btnSpy = vi.fn()
+      const linkSpy = vi.fn()
+      customTab.addEventListener('click', tabSpy)
+      disabledTab.addEventListener('click', disabledSpy)
+      nativeBtn.addEventListener('click', btnSpy)
+      nativeLink.addEventListener('click', linkSpy)
+
+      customTab.focus()
+      const tabEv = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      customTab.dispatchEvent(tabEv)
+      expect(handleDpadKey(tabEv)).toBe(true)
+      expect(tabSpy).toHaveBeenCalledTimes(1)
+
+      disabledTab.focus()
+      const disEv = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      disabledTab.dispatchEvent(disEv)
+      expect(handleDpadKey(disEv)).toBe(false)
+      expect(disabledSpy).not.toHaveBeenCalled()
+
+      // Native button & anchor must return false so browser native activation is not double-fired
+      for (const [el, spy] of [[nativeBtn, btnSpy], [nativeLink, linkSpy]] as const) {
+        el.focus()
+        const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+        el.dispatchEvent(ev)
+        expect(handleDpadKey(ev)).toBe(false)
+        expect(spy).not.toHaveBeenCalled()
+      }
     })
 
-    it('invokes onBack on Escape, GoBack, and non-input Backspace, but never inside open modal or typing Backspace', () => {
+    it('respects open dialog, OrientationGuard alertdialog, MapStopCard escape trap, and cleans up hook listeners on unmount', () => {
       const onBack = vi.fn()
       const res1 = document.getElementById('res-1') as HTMLButtonElement
-      const searchInput = document.getElementById('search-input') as HTMLInputElement
 
-      // Escape & GoBack & Backspace on a button trigger onBack
+      // Mount useDpadNavigation hook and verify cleanup even if legacy WebView ignores { signal }
+      const { unmount } = renderHook(() => useDpadNavigation({ onBack }))
       res1.focus()
-      for (const key of ['Escape', 'GoBack', 'Backspace']) {
-        const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
-        res1.dispatchEvent(ev)
-        expect(handleDpadKey(ev, document, { onBack })).toBe(true)
-      }
-      expect(onBack).toHaveBeenCalledTimes(3)
+      fireEvent.keyDown(res1, { key: 'Escape' })
+      expect(onBack).toHaveBeenCalledTimes(1)
 
-      // Backspace inside search input must NOT trigger onBack
+      // OrientationGuard uses role="alertdialog" aria-modal="true"
       onBack.mockClear()
-      searchInput.value = '500T'
-      searchInput.focus()
-      const bsEv = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true })
-      searchInput.dispatchEvent(bsEv)
-      expect(handleDpadKey(bsEv, document, { onBack })).toBe(false)
+      const alertDlg = document.createElement('div')
+      alertDlg.setAttribute('role', 'alertdialog')
+      alertDlg.setAttribute('aria-modal', 'true')
+      alertDlg.getBoundingClientRect = () => rect(0, 0, 240, 200)
+      document.body.appendChild(alertDlg)
+      fireEvent.keyDown(res1, { key: 'Escape' })
       expect(onBack).not.toHaveBeenCalled()
+      alertDlg.remove()
 
-      // Escape when an open modal dialog exists must NOT trigger onBack
-      const dlg = document.createElement('div')
-      dlg.setAttribute('role', 'dialog')
-      dlg.setAttribute('aria-modal', 'true')
-      dlg.getBoundingClientRect = () => rect(0, 0, 240, 200)
-      document.body.appendChild(dlg)
-      res1.focus()
-      const escModalEv = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-      res1.dispatchEvent(escModalEv)
-      expect(handleDpadKey(escModalEv, document, { onBack })).toBe(false)
+      // MapStopCard sets data-dpad-escape-trap="true" so Escape closes the card instead of leaving /map
+      const onCloseCard = vi.fn()
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { container, unmount: unmountCard } = render(
+        <QueryClientProvider client={qc}>
+          <MapStopCard
+            stop={{ stop_code: '301234', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02 }}
+            onClose={onCloseCard}
+            onOpenStop={vi.fn()}
+          />
+        </QueryClientProvider>,
+      )
+      const trap = container.querySelector('[data-dpad-escape-trap="true"]') as HTMLElement
+      expect(trap).not.toBeNull()
+      trap.getBoundingClientRect = () => rect(0, 200, 320, 120)
+      fireEvent.keyDown(res1, { key: 'Escape' })
+      expect(onCloseCard).toHaveBeenCalledTimes(1)
+      expect(onBack).not.toHaveBeenCalled()
+      unmountCard()
+
+      // Unmount hook -> Escape no longer triggers onBack
+      onBack.mockClear()
+      unmount()
+      fireEvent.keyDown(res1, { key: 'Escape' })
       expect(onBack).not.toHaveBeenCalled()
     })
   })

@@ -282,7 +282,7 @@ export default function Home() {
             data-testid="home-top-search-bar"
             onClick={() => navigate('/search', { state: { transition: 'fade' } })}
             className="relative w-full text-left bg-surface-card border border-surface-border rounded-2xl
-                       pl-11 pr-10 py-3.5 text-slate-500 text-[15px] truncate
+                       pl-11 pr-10 py-3.5 text-text-secondary text-[15px] truncate
                        hover:border-brand-500/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition-colors"
           >
             <svg
