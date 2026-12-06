@@ -223,19 +223,21 @@ export default function AnnouncementsPage() {
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-surface-base text-text-primary">
       {/* Top Header */}
-      <div className="shrink-0 bg-surface-card/90 backdrop-blur border-b border-surface-border px-4 py-3">
-        <h1 className="text-base font-bold truncate">
-          {t('announcements.title', { defaultValue: 'İETT Duyuruları & Uyarılar' })}
-        </h1>
-        <p className="text-xs text-text-muted truncate">
-          {t('announcements.subtitle', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
-        </p>
+      <div className="shrink-0 bg-surface-card/90 backdrop-blur border-b border-surface-border">
+        <div className="page-container px-4 py-3">
+          <h1 className="text-base font-bold truncate">
+            {t('announcements.title', { defaultValue: 'İETT Duyuruları & Uyarılar' })}
+          </h1>
+          <p className="text-xs text-text-muted truncate">
+            {t('announcements.subtitle', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
+          </p>
+        </div>
       </div>
 
       {/* Content Area with PullToRefresh */}
       <div className="flex-1 min-h-0 flex flex-col">
         <PullToRefresh onRefresh={handleRefresh}>
-          <div className="px-4 py-3 space-y-5 pb-8">
+          <div className="page-container px-4 py-3 space-y-5 pb-8">
             {/* All Announcements Tab */}
             {activeTab === 'all' && (
               <>
@@ -387,65 +389,67 @@ export default function AnnouncementsPage() {
       </div>
 
       {/* Bottom Tabs (Üst Content, Alt Tuşlar) */}
-      <div
-        role="tablist"
-        aria-label={t('announcements.tabsLabel', { defaultValue: 'Duyuru sekmeleri' })}
-        className="shrink-0 bg-surface-card border-t border-surface-border px-4 py-2.5 grid grid-cols-4 gap-1.5"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'all'}
-          onClick={() => setActiveTab('all')}
-          className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
-            activeTab === 'all'
-              ? 'bg-brand-600 text-white shadow-sm'
-              : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
-          }`}
+      <div className="shrink-0 bg-surface-card border-t border-surface-border">
+        <div
+          role="tablist"
+          aria-label={t('announcements.tabsLabel', { defaultValue: 'Duyuru sekmeleri' })}
+          className="page-container px-4 py-2.5 grid grid-cols-4 gap-1.5"
         >
-          {t('announcements.allTab', { defaultValue: 'Tümü' })}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'official'}
-          onClick={() => setActiveTab('official')}
-          className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
-            activeTab === 'official'
-              ? 'bg-brand-600 text-white shadow-sm'
-              : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
-          }`}
-        >
-          {t('announcements.officialTab', { defaultValue: 'Genel' })}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'system'}
-          onClick={() => setActiveTab('system')}
-          className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
-            activeTab === 'system'
-              ? 'bg-brand-600 text-white shadow-sm'
-              : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
-          }`}
-        >
-          {t('announcements.systemTab', { defaultValue: 'Sefer' })}
-          {globalCount > 0 ? ` (${globalCount})` : ''}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'pwa'}
-          onClick={() => setActiveTab('pwa')}
-          className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
-            activeTab === 'pwa'
-              ? 'bg-brand-600 text-white shadow-sm'
-              : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
-          }`}
-        >
-          {t('announcements.pwaTab', { defaultValue: 'Geliştiriciden' })}
-          {pwaCount > 0 ? ` (${pwaCount})` : ''}
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'all'}
+            onClick={() => setActiveTab('all')}
+            className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
+              activeTab === 'all'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
+            }`}
+          >
+            {t('announcements.allTab', { defaultValue: 'Tümü' })}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'official'}
+            onClick={() => setActiveTab('official')}
+            className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
+              activeTab === 'official'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
+            }`}
+          >
+            {t('announcements.officialTab', { defaultValue: 'Genel' })}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'system'}
+            onClick={() => setActiveTab('system')}
+            className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
+              activeTab === 'system'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
+            }`}
+          >
+            {t('announcements.systemTab', { defaultValue: 'Sefer' })}
+            {globalCount > 0 ? ` (${globalCount})` : ''}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'pwa'}
+            onClick={() => setActiveTab('pwa')}
+            className={`py-2 px-1 text-[11px] sm:text-xs font-semibold rounded-xl transition-all text-center truncate ${
+              activeTab === 'pwa'
+                ? 'bg-brand-600 text-white shadow-sm'
+                : 'bg-surface-base text-text-secondary hover:bg-surface-muted'
+            }`}
+          >
+            {t('announcements.pwaTab', { defaultValue: 'Geliştiriciden' })}
+            {pwaCount > 0 ? ` (${pwaCount})` : ''}
+          </button>
+        </div>
       </div>
     </div>
   )

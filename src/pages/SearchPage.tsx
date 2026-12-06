@@ -148,7 +148,7 @@ export default function SearchPage() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* ── Search input ─────────────────────────────────────────────────── */}
-      <div className="px-4 safe-area-pt pt-4 pb-3">
+      <div className="page-container px-4 safe-area-pt pt-4 pb-3">
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -210,7 +210,8 @@ export default function SearchPage() {
       </div>
 
       {/* ── Results or discovery ─────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="flex-1 overflow-y-auto">
+        <div className="page-container px-4 pb-4">
         {showResults ? (
           /* Search results list */
           loading ? (
@@ -378,6 +379,7 @@ export default function SearchPage() {
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   )
