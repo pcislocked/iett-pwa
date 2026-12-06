@@ -263,10 +263,10 @@ export function handleDpadKey(
   }
 
   const scope = getScope(doc)
-  // Skip bare .leaflet-container pan wrapper so D-pad arrows move smoothly across
-  // real buttons/markers above, inside, and below embedded maps without trapping focus.
+  // Completely skip maps (.leaflet-container and all inner controls/markers/blips) in
+  // spatial D-pad navigation for v0.5.0 so arrows hop cleanly over maps to UI controls.
   const els = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.classList.contains('leaflet-container') && isVisible(el),
+    (el) => !el.closest('.leaflet-container') && isVisible(el),
   )
 
   const active = doc.activeElement as HTMLElement | null
@@ -275,7 +275,7 @@ export function handleDpadKey(
   let contentNext: HTMLElement | null = null
 
   if (els.length > 0) {
-    if (!active || active === doc.body || (!els.includes(active) && !active.classList.contains('leaflet-container'))) {
+    if (!active || active === doc.body || (!els.includes(active) && !active.closest('.leaflet-container'))) {
       next = els[0]
       contentNext = next
     } else {
@@ -319,6 +319,10 @@ export function handleDpadKey(
         e.preventDefault()
         return true
       }
+    }
+    if (targetEl?.closest('.leaflet-container')) {
+      e.preventDefault()
+      return true
     }
     return false
   }

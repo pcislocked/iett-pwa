@@ -448,12 +448,13 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       expect(onBack).not.toHaveBeenCalled()
     })
 
-    it('exits Leaflet map controls via ArrowUp/Down without trapping on bare .leaflet-container', () => {
+    it('skips Leaflet maps, controls, and blips in D-pad navigation and blocks arrow panning', () => {
       document.body.innerHTML = `
         <main>
           <button id="hdr-back">Back</button>
           <div id="map-box" class="leaflet-container" tabindex="0">
             <button id="map-tile-btn">Sat</button>
+            <div id="bus-blip" class="leaflet-marker-icon leaflet-interactive" tabindex="0">Bus</div>
           </div>
           <button id="show-list">Listeyi Göster</button>
         </main>
@@ -461,23 +462,27 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       const hdrBack = document.getElementById('hdr-back') as HTMLButtonElement
       const mapBox = document.getElementById('map-box') as HTMLDivElement
       const mapBtn = document.getElementById('map-tile-btn') as HTMLButtonElement
+      const busBlip = document.getElementById('bus-blip') as HTMLDivElement
       const showList = document.getElementById('show-list') as HTMLButtonElement
       hdrBack.getBoundingClientRect = () => rect(0, 0, 40, 40)
       mapBox.getBoundingClientRect = () => rect(0, 50, 320, 260)
       mapBtn.getBoundingClientRect = () => rect(8, 260, 40, 40)
+      busBlip.getBoundingClientRect = () => rect(120, 140, 24, 24)
       showList.getBoundingClientRect = () => rect(0, 320, 320, 40)
 
-      // ArrowUp from Listeyi Göster visits map toggle button, then exits straight up to header Back (never trapped in map-box)
+      // ArrowUp from Listeyi Göster jumps cleanly over the entire map + inner blips directly to Back
       showList.focus()
       const up1 = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
       showList.dispatchEvent(up1)
       expect(handleDpadKey(up1)).toBe(true)
-      expect(document.activeElement).toBe(mapBtn)
-
-      const up2 = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
-      mapBtn.dispatchEvent(up2)
-      expect(handleDpadKey(up2)).toBe(true)
       expect(document.activeElement).toBe(hdrBack)
+
+      // ArrowLeft inside a focused map container stays blocked from panning
+      mapBox.focus()
+      const leftInMap = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
+      mapBox.dispatchEvent(leftInMap)
+      expect(handleDpadKey(leftInMap)).toBe(true)
+      expect(leftInMap.defaultPrevented).toBe(true)
     })
 
     it('scrolls long unreadable prose via ArrowDown/ArrowUp before jumping to off-screen links', () => {
