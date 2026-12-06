@@ -1,6 +1,39 @@
 {
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-06",
   "releases": [
+    {
+      "version": "0.5.0",
+      "date": "2026-12-06",
+      "title": {
+        "tr": "Akıllı Arama, Harita & Küçük Ekran Deneyimi ve Düzeltmeler",
+        "en": "Smart Search, Map & Tiny-Screen Experience, and Fixes"
+      },
+      "changes": {
+        "tr": [
+          "Hat ve durak aramasına Türkçe karakter (ı/i/İ, ş/s, ğ/g, ç/c, ö/o, ü/u), boşluk/tire katlama ('E 58', 'E58' → 'E-58') ve çoklu kelime eşleştirme eklendi; arama kutusundaki çift çarpı (× ×) hatası giderildi.",
+          "Durak sayfasında normal yenileme ve cooldown korumalı 'Zorla Yenile' ayrıldı; önbellekten dönen ve aktif GPS içermeyen verilerde yanlış Canlı GPS ikonu yerine bulut önbellek ikonu gösterildi.",
+          "Koyu/AMOLED modda CARTO Dark Matter, açık modda CARTO Voyager ve uyduda Esri World Imagery haritalarına geçildi; harita bazlı kontrast/doygunluk ayarları, Ayarlar'da 'Harita Renk Filtresi' ve senkronize 'Uydu Haritası Kullan' anahtarları ile runtime CARTO API anahtarı desteği eklendi.",
+          "Tuşlu telefon (Qin F22), akıllı saat ve dar ekranlar için gizlenebilir alt bar, scroll ile soluklaşan arama barı, tam D-pad/Esc/Enter gezinmesi, içe dönük odak çerçevesi, uzun metin kaydırma, en üstte 'Yenile?' çubuğu, Ayarlar select/sayı alanlarından ok tuşuyla çıkış ve standart geri butonları eklendi (harita D-pad navigasyonu geçici olarak devre dışı bırakıldı).",
+          "Durak sayfasına Android bölünmüş ekran mantığıyla akıllı Harita/Liste katlama, alt şerit ezilmesini önleyen düzen, sadeleştirilmiş başlık + hamburger menüsü, ayrı kapatılabilen zaman çubuğu ve hat filtre şeridi (yükseltmede mevcut tercih korunarak, yeni kurulumda kapalı) ile canlı önizlemeli Kompakt liste modu eklendi.",
+          "Arama ekranı sabit başlık/bar hizalaması ve simetrik geçiş eklendi; sayfa geçiş animasyonu tercihi (sistem azaltılmış hareket ayarına duyarlı), son aramaların çıkışta zıplamasını önleyen gecikme ve standart masaüstü sayfa genişliği getirildi.",
+          "iOS/iPadOS cihazlarda alt bar kayması/siyah boşluk hatası, tarayıcı sekmelerinde fazla 20px üst boşluk ve 4:3 küçük ekranlarda yanlış yatay ekran kilidi ('Yine de devam et' seçeneğiyle) düzeltildi.",
+          "Hat sayfası üst başlığı sabitlendi; küçük ekranlar için güzergah açılır listesi, otobüs detay penceresi yerleşimi ve hamburger menü D-pad adımlaması düzeltildi; Araç Takip ekranında aktif görev vurgusu, Duyurular sekme/stil tutarsızlığı ile Leaflet bağlantılarının yeni sekmede açılması sağlandı ve işlevsiz Otomatik Konum ayarı kaldırıldı.",
+          "Arama normalizasyonu ve çift çarpı (× ×) hatalarını bildirdiği için @laserbirdx'e teşekkürler!"
+        ],
+        "en": [
+          "Added Turkish character folding, space/hyphen normalization ('E 58', 'E58' → 'E-58'), and multi-token matching to search, and fixed duplicate clear icons (× ×) in the search bar.",
+          "Separated normal stop refreshes from cooldown-protected Force Refresh, and switched the timebar to a cloud cache icon when displaying cached data without active vehicle GPS timestamps.",
+          "Migrated basemaps to CARTO Dark Matter (dark/AMOLED), CARTO Voyager (light), and Esri World Imagery (satellite) with per-layer contrast/saturation tuning, Settings toggles for Map Color Filter and synced Satellite Mode, and runtime CARTO API key support.",
+          "Added collapsible bottom bar, scroll-fading Home search, compact back buttons, inset focus outlines, prose arrow scrolling, top-edge 'Refresh?' bar, and Settings select/number arrow escape for keypad/smartwatch screens (map D-pad interaction is disabled for v0.5.0 ahead of v0.5.1 rework).",
+          "Added Android-style Stop map/list split collapsing without crushing the bottom strip, simplified Stop header + hamburger menu, independent timebar and route filter ribbon toggles (off on fresh install, preserved on upgrade), and an opt-in Compact arrival density with live Settings preview.",
+          "Aligned the Search fixed header/input with symmetric transitions, added a reduced-motion-aware Page Transitions toggle, deferred recent-search reordering past exit fades, and standardized desktop page widths.",
+          "Fixed iOS/iPadOS bottom AppBar drag/black gap glitches, unwanted 20px browser-tab top padding outside standalone PWAs, and false portrait lock on 4:3 tiny devices (adding a 'Continue anyway' bypass).",
+          "Pinned the RoutePage header, fixed mobile VariantSelect dropdown, BusDetailSheet bottom sheet containment/padding, and hamburger menu D-pad stepping, highlighted the active mission in Vehicle Tracker, cleaned Announcements counts/styles, opened Leaflet links in a new tab, and removed the dead Auto-Locate toggle.",
+          "Special thanks to @laserbirdx on GitHub for reporting the search normalization and duplicate search clear button bugs!"
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0"
+    },
     {
       "version": "0.4.13.1",
       "date": "2026-12-03",

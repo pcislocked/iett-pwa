@@ -3,6 +3,48 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.0] - 2026-12-06
+
+### Breaking & Behavioral Changes
+- **Fresh-Install Stop UI Defaults (`showTimebar`, `showRouteRibbon`):** On fresh installs (`DEFAULT_PREFS`), both the Stop page last-updated bar (`showTimebar`) and the Stop route filter ribbon (`showRouteRibbon`) default to `false` to maximize list/map space on small screens. Existing `v0.4.x` users upgrading without these keys preserve `true` via `coercePrefs`, and Kiosk mode continues to render both strips unconditionally.
+- **`pageTransitions` System Default:** Route/page transition animations initialize from `!prefersReducedMotionFromBrowser()` instead of unconditionally `true`, and can be toggled manually in Settings.
+- **Basemap Migration & Runtime `CARTO_API_KEY` Support:** Standard/dark basemaps migrated from Esri Light/Dark Gray Canvas to **CARTO Voyager** (`light`) and **CARTO Dark Matter** (`dark`/`AMOLED`), keeping **Esri World Imagery** for Satellite mode. Production Docker/Nginx deployments support runtime `CARTO_API_KEY` injection via `/runtime-config.js` (`docker-entrypoint.d/40-runtime-config.sh`); local dev uses `VITE_CARTO_API_KEY` (falling back to unkeyed public CARTO endpoints when unset).
+- **Removed `/tile-demo` Route & Dead `autoLocate` Setting:** Removed the temporary `/tile-demo` (`TileDemoPage`) prototype route and removed the non-functional *"Otomatik Konum / Auto-Locate"* (`autoLocate`) Settings switch superseded by the *GPS ve Sahte Konum* card.
+- **D-Pad Map Navigation Temporarily Disabled for `v0.5.0` (`#168`):** All `.leaflet-container` elements (map canvas, zoom buttons, attribution links, and inner vehicle/stop markers) are excluded from spatial D-pad focus and capture-phase `Arrow*` panning is blocked until the `v0.5.1` map/fake-GPS D-pad rework.
+
+### Added
+- **Tiny-Viewport, Keypad & Smartwatch Navigation (`BUG-07`, `#166`, `#168`):**
+  - Added `useCompactViewport` detection and `hideBottomBar` preference (with Settings switch and `BackupDataV2` export/import support) to collapse the bottom `AppBar` on tiny viewports with a scroll-fading top Search bar on Home.
+  - Expanded geometric `useDpadNavigation` (`Arrow*`, `Enter`, `Escape`, `GoBack`, `Backspace`) across all views with modal focus trapping, `[data-dpad-exiting="true"]` exclusion, and shared borderless `<CompactBackButton />`.
+  - Added non-touch D-pad top-edge `ArrowUp` **"Yenile? / Refresh?"** confirmation prompt inside `<PullToRefresh />`, vertical arrow scrolling across long non-clickable prose containers, and vertical `ArrowUp`/`ArrowDown` escape out of closed `<select>` and `<input type="number">` controls in Settings.
+- **Stop Page Split-Screen, Compact View, Header Menu & Strips (`BUG-16`–`BUG-20`, `BUG-22`, `#168`, `#170`):**
+  - Added Android-style Stop map/list split container with `ResizeObserver` + `rAF` bounds clamping, drag-to-collapse thresholds, *Haritayı Göster / Listeyi Göster* toggle bar, trap-free D-pad `←`/`→`/`Enter` resizing, automatic list-only fallback on tiny screens, and `stopMapSplitMode` setting (`auto` / `always-split` / `list-first`).
+  - Added opt-in **Compact** arrival row density (`arrivalListDensity: 'comfortable' | 'compact'`) with tighter padding, compact ETA badges, single-line truncated vehicle details, and a live-rendered `<ArrivalDensityPicker />` preview in Settings.
+  - Simplified `StopPage` header (`>= 420px`: Favorite, Pin, and `z-[1200]` `☰` hamburger menu; `< 420px`: Favorite & Pin fold into `☰`) and added independent `showTimebar` and `showRouteRibbon` (`#170`) Settings toggles.
+- **Map Basemaps, Contrast Tuning, Satellite Sync & Runtime Key (`BUG-03`, `BUG-21`, `BUG-22`, `#160`, `#167`, `#168`):**
+  - Added Settings toggles for **Harita Renk Filtresi / Map Color Filter** (`mapColorFilter`) and **Uydu Haritası Kullan / Use Satellite Map** (`map-satellite`, synced live via `applySatelliteMode` / `setSatelliteMode`).
+  - Tuned CSS filter profiles per basemap (`dark_all`: `brightness(1.3) contrast(1.05) saturate(0.5)`, `voyager`: `saturate(1.4)`, `satellite`: `brightness(1.1) contrast(1.1) saturate(1.4)`), plus `/runtime-config.js` Nginx/Workbox `NetworkOnly` runtime CARTO API key support.
+- **Separate Normal vs. Force Refresh (`BUG-01b`, `#158`), Active Mission Highlight (`#157`), and Route Transitions (`BUG-20`, `#168`):**
+  - Split normal cached refresh from cooldown-guarded `?force=true` in `api.stops.arrivals`, highlighted active mission (`findActiveMissionIndex`) in `AracBusOverlayPage`, switched transitions to GPU-composited keyframes with `pageTransitions` toggle, delayed `useRecentSearches` reordering on exit, and prewarmed lazy routes.
+
+### Changed
+- **Unified Desktop Widths (`#165`), Headers (`#168`), & Announcements Cleanup (`#159`, `#164`):** Standardized desktop views on `.page-container` (`max-w-2xl`), pinned fixed `SearchPage` header/search bar outside scroll with symmetric `220ms` crossfade, unified `CompactBackButton` chevrons and `py-3` header spacing, compacted `TimestampInfoModal` flow strip, emptied stale `public/announcements.json`, and removed misleading paginated counts.
+
+### Fixed
+- Fixed duplicate clear icons (`× ×`) on `type="search"` (`BUG-10`, `#163`, reported by `@laserbirdx`).
+- Locked iOS/iPadOS viewport & `.app-shell` bottom `AppBar` (`BUG-04`, `#161`) and scoped 20px `.ios-top-safe` padding strictly to standalone PWAs (`BUG-14`, `#168`).
+- Fixed false portrait lock on `4:3` / square small screens with *"Continue anyway"* bypass (`BUG-13`, `#168`).
+- Moved Stop bottom strip outside `splitContainerRef` (`BUG-22`, `#168`) and fixed false Live-GPS icon in `StopTimebar` (`BUG-06`, `#162`).
+- Fixed `:focus-visible` inset outline (`-2.5px`), clamped `VariantSelect`, pinned `RoutePage` header, kept `BusDetailSheet` bounded above `AppBar` with `.pb-6-safe` padding, fixed `StopPage` hamburger menu D-pad `+2` double-stepping via `stopImmediatePropagation`, opened Leaflet attribution links in a new tab (`noopener,noreferrer`), and simplified satellite attribution to `Tiles © Esri`.
+
+### Dependencies & Tooling
+- Added virtual locale loader Vite plugin (`#167`), updated repo audit docs (`#169`), and updated dependencies (`i18next` `26.7.2` `#151`, `react-router`/`react-router-dom` `7.18.7` `#153`, `cross-spawn` `7.1.2` `#155`, `terser` `5.51.4` `#156`).
+
+### Acknowledgements
+- Special thanks to **[@laserbirdx](https://github.com/laserbirdx)** for reporting the search normalization issue (`iett-middle#109`) and duplicate search clear button (`#163`).
+
+---
+
 ## [0.4.13.1] - 2026-12-03
 ### Fixed
 - **Older WebView viewport collapse (Qin F22):** `h-svh` (Chrome 108+) replaced by `.app-shell` with `100%` / `100vh` / `100svh` cascade fallbacks so content no longer renders blank above a top-pinned AppBar.
