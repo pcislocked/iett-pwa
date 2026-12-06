@@ -447,7 +447,10 @@
     "pwaTab": "From Developer",
     "pwaEmpty": "No active announcements.",
     "changelogTitle": "Version History & Changelog",
-    "changelogDesc": "App updates and release notes"
+    "changelogDesc": "App updates and release notes",
+    "sectionServiceAlerts": "Service Alerts",
+    "sectionRecentOfficial": "Recent IETT Announcements",
+    "sectionResources": "Resources"
   },
   "pinned": {
     "remove": "Remove",
