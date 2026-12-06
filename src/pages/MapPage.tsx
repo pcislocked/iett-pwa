@@ -192,7 +192,7 @@ export default function MapPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const mapRef = useRef<L.Map | null>(null)
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
   const { prefs } = useUserPrefs()
 
@@ -587,6 +587,7 @@ export default function MapPage() {
           className={tileClassName}
           url={currentUrl}
           attribution={currentAttribution}
+          subdomains={currentSubdomains}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}

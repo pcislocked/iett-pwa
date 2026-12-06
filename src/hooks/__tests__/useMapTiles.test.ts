@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import * as L from 'leaflet'
 import { useMapTiles, TILE_URLS, TILE_ATTRIBUTION, CARTO_SUBDOMAINS } from '../useMapTiles'
 import { applyTheme } from '../useTheme'
 
@@ -48,7 +49,7 @@ describe('useMapTiles hook', () => {
     expect(result.current.currentUrl).toBe(
       'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=cb1_test_runtime_key',
     )
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
 
     act(() => {
       applyTheme('light')
@@ -66,7 +67,7 @@ describe('useMapTiles hook', () => {
     expect(result.current.currentUrl).toBe(
       'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=cb1_test_vite_key',
     )
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
   })
 
   it('toggles satellite mode on and off and updates classes, subdomains, and storage', () => {
@@ -79,7 +80,7 @@ describe('useMapTiles hook', () => {
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
     expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.satellite)
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
     expect(localStorage.getItem('map-satellite')).toBe('1')
@@ -102,8 +103,37 @@ describe('useMapTiles hook', () => {
     const { result } = renderHook(() => useMapTiles())
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
+  })
+
+  it('prefers runtime config over VITE env, ignores whitespace keys, encodes special chars, and builds Leaflet TileLayer safely', () => {
+    vi.stubEnv('VITE_CARTO_API_KEY', 'cb1_vite_fallback')
+    window.__RUNTIME_CONFIG__ = { cartoApiKey: '   ' }
+    const { result: wsRes } = renderHook(() => useMapTiles())
+    expect(wsRes.current.currentUrl).toContain('key=cb1_vite_fallback')
+
+    window.__RUNTIME_CONFIG__ = { cartoApiKey: 'cb1_runtime+special=1&a=2' }
+    const { result: rtRes } = renderHook(() => useMapTiles())
+    expect(rtRes.current.currentUrl).toContain('key=cb1_runtime%2Bspecial%3D1%26a%3D2')
+
+    // Verify Leaflet TileLayer never throws on subdomains across keyed, satellite, and unkeyed fallback
+    const keyedLayer = new L.TileLayer(rtRes.current.currentUrl, { subdomains: rtRes.current.currentSubdomains })
+    const keyedTileUrl = keyedLayer.getTileUrl({ x: 1, y: 2, z: 3 } as L.Coords)
+    expect(keyedTileUrl).toContain('basemaps.cartocdn.com/rastertiles/dark_all/')
+    expect(keyedTileUrl).toContain('key=cb1_runtime%2Bspecial%3D1%26a%3D2')
+
+    delete window.__RUNTIME_CONFIG__
+    vi.stubEnv('VITE_CARTO_API_KEY', '')
+    const { result: fallbackRes } = renderHook(() => useMapTiles())
+    const unkeyedLayer = new L.TileLayer(fallbackRes.current.currentUrl, { subdomains: fallbackRes.current.currentSubdomains })
+    expect(unkeyedLayer.getTileUrl({ x: 1, y: 2, z: 3 } as L.Coords)).toMatch(/^https:\/\/[a-d]\.basemaps\.cartocdn\.com\/dark_all\//)
+
+    act(() => {
+      fallbackRes.current.toggleSatellite()
+    })
+    const satLayer = new L.TileLayer(fallbackRes.current.currentUrl, { subdomains: fallbackRes.current.currentSubdomains })
+    expect(satLayer.getTileUrl({ x: 1, y: 2, z: 3 } as L.Coords)).toContain('server.arcgisonline.com')
   })
 })

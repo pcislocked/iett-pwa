@@ -63,7 +63,7 @@ export function useMapTiles() {
     : buildCartoTileUrl(cartoStyle, cartoKey)
 
   const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.carto
-  const currentSubdomains = satellite || cartoKey ? undefined : CARTO_SUBDOMAINS
+  const currentSubdomains: string | string[] = satellite || cartoKey ? 'abc' : CARTO_SUBDOMAINS
 
   const mapClassName = satellite ? 'map-satellite' : 'map-base'
   const tileClassName = satellite ? 'leaflet-tiles-satellite' : 'leaflet-tiles-base'

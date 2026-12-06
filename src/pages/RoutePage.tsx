@@ -427,7 +427,7 @@ export default function RoutePage() {
   const favorited = isFavorite(favItem)
 
   
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
 
   if (!hatKodu) return null
 
@@ -592,6 +592,7 @@ export default function RoutePage() {
                   className={tileClassName}
                   attribution={currentAttribution}
                   url={currentUrl}
+                  subdomains={currentSubdomains}
                   keepBuffer={2}
                   updateWhenIdle={true}
                   updateWhenZooming={false}
