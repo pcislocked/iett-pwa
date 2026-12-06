@@ -527,25 +527,27 @@ export default function AracBusOverlayPage() {
             </div>
 
             {/* ── Timebar ── */}
-            <div className="px-4 py-2 bg-surface-card border-b border-surface-border flex items-center justify-between gap-2 shrink-0">
-              <StopTimebar
-                lastUpdated={lastFetchTime ? new Date(lastFetchTime) : null}
-                iettUpdatedAt={serverTime}
-                maxGpsTime={profile.last_seen}
-                timestampMode={prefs.timestampMode}
-                timebarFormat={prefs.timebarFormat}
-                showCurrentTime={prefs.showCurrentTime}
-                onShowInfo={() => setShowTimeInfoModal(true)}
-              />
-              <button
-                type="button"
-                onClick={() => setShowTimeInfoModal(true)}
-                className="p-1 text-text-muted hover:text-text-primary text-xs shrink-0"
-                aria-label={t('stops.timestamps', { defaultValue: 'Zaman Damgaları' })}
-              >
-                ℹ️
-              </button>
-            </div>
+            {prefs.showTimebar && (
+              <div className="px-4 py-2 bg-surface-card border-b border-surface-border flex items-center justify-between gap-2 shrink-0">
+                <StopTimebar
+                  lastUpdated={lastFetchTime ? new Date(lastFetchTime) : null}
+                  iettUpdatedAt={serverTime}
+                  maxGpsTime={profile.last_seen}
+                  timestampMode={prefs.timestampMode}
+                  timebarFormat={prefs.timebarFormat}
+                  showCurrentTime={prefs.showCurrentTime}
+                  onShowInfo={() => setShowTimeInfoModal(true)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTimeInfoModal(true)}
+                  className="p-1 text-text-muted hover:text-text-primary text-xs shrink-0"
+                  aria-label={t('stops.timestamps', { defaultValue: 'Zaman Damgaları' })}
+                >
+                  ℹ️
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-col gap-3 p-4">
               {showRefreshButton && (

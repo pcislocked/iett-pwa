@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useMapTiles, TILE_URLS, TILE_ATTRIBUTION, CARTO_SUBDOMAINS } from '../useMapTiles'
 import { applyTheme } from '../useTheme'
@@ -7,6 +7,13 @@ describe('useMapTiles hook', () => {
   beforeEach(() => {
     localStorage.clear()
     document.documentElement.removeAttribute('data-theme')
+    vi.stubEnv('VITE_CARTO_API_KEY', '')
+    delete window.__RUNTIME_CONFIG__
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__RUNTIME_CONFIG__
   })
 
   it('initializes with default dark base map and classes', () => {
@@ -34,6 +41,35 @@ describe('useMapTiles hook', () => {
     expect(result.current.tileClassName).toBe('leaflet-tiles-base')
   })
 
+  it('uses rastertiles ?key= URL without subdomains when runtime CARTO key is provided', () => {
+    window.__RUNTIME_CONFIG__ = { cartoApiKey: 'cb1_test_runtime_key' }
+    const { result } = renderHook(() => useMapTiles())
+
+    expect(result.current.currentUrl).toBe(
+      'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=cb1_test_runtime_key',
+    )
+    expect(result.current.currentSubdomains).toBe('abc')
+
+    act(() => {
+      applyTheme('light')
+    })
+    const { result: lightRes } = renderHook(() => useMapTiles())
+    expect(lightRes.current.currentUrl).toBe(
+      'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=cb1_test_runtime_key',
+    )
+    expect(TILE_ATTRIBUTION.satellite).toBe('Tiles &copy; Esri')
+  })
+
+  it('falls back to VITE_CARTO_API_KEY when runtime config is empty', () => {
+    vi.stubEnv('VITE_CARTO_API_KEY', 'cb1_test_vite_key')
+    const { result } = renderHook(() => useMapTiles())
+
+    expect(result.current.currentUrl).toBe(
+      'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=cb1_test_vite_key',
+    )
+    expect(result.current.currentSubdomains).toBe('abc')
+  })
+
   it('toggles satellite mode on and off and updates classes, subdomains, and storage', () => {
     const { result } = renderHook(() => useMapTiles())
 
@@ -44,7 +80,7 @@ describe('useMapTiles hook', () => {
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
     expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.satellite)
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
     expect(localStorage.getItem('map-satellite')).toBe('1')
@@ -67,8 +103,24 @@ describe('useMapTiles hook', () => {
     const { result } = renderHook(() => useMapTiles())
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
-    expect(result.current.currentSubdomains).toBeUndefined()
+    expect(result.current.currentSubdomains).toBe('abc')
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
+  })
+
+  it('syncs satellite mode across hook instances via setSatelliteMode', () => {
+    const first = renderHook(() => useMapTiles())
+    const second = renderHook(() => useMapTiles())
+    expect(first.result.current.satellite).toBe(false)
+    expect(second.result.current.satellite).toBe(false)
+
+    act(() => {
+      first.result.current.setSatelliteMode(true)
+    })
+
+    expect(first.result.current.satellite).toBe(true)
+    expect(second.result.current.satellite).toBe(true)
+    expect(localStorage.getItem('map-satellite')).toBe('1')
+    expect(localStorage.getItem('iett_satellite')).toBe('true')
   })
 })

@@ -124,4 +124,35 @@ describe('VariantSelect Component', () => {
     fireEvent.mouseDown(screen.getByTestId('outside'))
     expect(screen.queryByText('CEVİZLİBAĞ - TUZLA (Dönüş)')).not.toBeInTheDocument()
   })
+
+  it('cycles options via ArrowDown/ArrowUp inside listbox and closes on Escape restoring trigger focus', () => {
+    render(
+      <VariantSelect
+        metadata={mockMetadata}
+        stopsDirections={['G', 'D']}
+        selectedVariant="500T_G_G0"
+        selectedDirection="G"
+        onChange={vi.fn()}
+      />,
+    )
+
+    const trigger = screen.getByRole('button')
+    fireEvent.click(trigger)
+
+    const listbox = screen.getByRole('listbox')
+    expect(listbox.getAttribute('data-dpad-escape-trap')).toBe('true')
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(3)
+
+    options[0].focus()
+    fireEvent.keyDown(listbox, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(options[1])
+
+    fireEvent.keyDown(listbox, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(options[2])
+
+    fireEvent.keyDown(listbox, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
 })

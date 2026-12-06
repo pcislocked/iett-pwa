@@ -114,4 +114,16 @@ describe('iPad/iOS viewport lock and non-scrollable AppBar (BUG-04)', () => {
       expect(scrollToSpy).not.toHaveBeenCalled()
     })
   })
+
+  it('defines pb-6-safe with a 1.5rem floor so bottom sheet CTAs never lose bottom padding', () => {
+    const safeMatch = css.match(/\.pb-6-safe\s*\{([^}]*)\}/)
+    expect(safeMatch).not.toBeNull()
+    expect(safeMatch![1]).toContain('padding-bottom: 1.5rem')
+    expect(safeMatch![1]).toContain('max(1.5rem, env(safe-area-inset-bottom, 0px))')
+  })
+
+  it('bounds AnimatedMain in-page fixed overlays above AppBar via a transform containing block', () => {
+    const appTsx = fs.readFileSync(path.resolve(__dirname, '../App.tsx'), 'utf-8')
+    expect(appTsx).toContain("transform: 'translate3d(0, 0, 0)'")
+  })
 })

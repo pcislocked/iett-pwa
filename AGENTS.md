@@ -54,7 +54,6 @@ This document is the permanent operational constitution for any AI agent working
      If the user writes `"onaylıyorum"`, `"evet"`, `"merge et"`, `"sürüm çık"`, `"hadi çık release"`, or `"tmm. sürüm çık bugünlük işimiz bitsin"` without providing the current valid timestamp:
      - You MUST **REFUSE** to execute the action and reply:
        > `"Bu kritik işlemi gerçekleştirebilmem için güncel tarih ve saat ile 'onaylıyorum, dd/mm/yyyy hh:mm' formatında onay vermeniz gerekiyor."`
-       > `"Bu kritik işlemi gerçekleştirebilmem için güncel tarih ve saat ile 'onaylıyorum, dd/mm/yyyy hh:mm' formatında onay vermeniz gerekiyor."`
 5. **No Autonomous Panic Actions / Rollbacks:**
    - If you realize an unapproved git action or mistake occurred, you are strictly forbidden from attempting autonomous rollbacks, `git reset --hard`, force pushes (`git push --force`), or branch deletions on your own initiative.
    - Stop immediately, freeze all modifications, report the exact state honestly to the user, and wait for explicit instructions.
@@ -143,26 +142,28 @@ Before reporting that work is complete or asking for merge approval, you MUST co
 Run the full verification suite for every modified repository:
 
 - **`iett-middle`:**
-  ```bash
-  python -m ruff check app tests
-  python -m pytest --cov=app --cov-report=term-missing
+  ```powershell
+  ..\.venv\Scripts\python.exe -m ruff check app tests
+  ..\.venv\Scripts\python.exe -m pyright
+  ..\.venv\Scripts\python.exe -m pytest --cov=app --cov-report=term-missing
   ```
 - **`iett-pwa`:**
-  ```bash
+  ```powershell
   npm run typecheck
+  npm run lint
   npm test
   npm run build
   ```
   *(Note: Always run `npm run build` in addition to `npm test` because Vite/Rollup production bundling catches minification, temporal-dead-zone, and import issues that dev mode misses.)*
 - **`iett-hacs`:**
-  ```bash
-  python -m ruff check .
-  python -m pytest --cov=custom_components.iett --cov-report=term-missing
+  ```powershell
+  ..\.venv\Scripts\python.exe -m ruff check .
+  ..\.venv\Scripts\python.exe -m pytest --cov=custom_components.iett --cov-report=term-missing
   node --check custom_components/iett/frontend/iett-card.js
   ```
 
 ### Step 2: Independent Subagent Peer Review
-- Spawn an isolated **Reviewer Subagent** and instruct it to audit the full git diff (`git diff master...HEAD`) strictly following the 9-section template in the review prompt.
+- Spawn an isolated **Reviewer Subagent** and instruct it to audit the full git diff (`git diff master...HEAD`) strictly following the 9-section template in `..\aidocs\reviewer prompt.user.txt` (from workspace root: `aidocs/reviewer prompt.user.txt`).
 - If the Reviewer Subagent returns `REQUEST_CHANGES` or identifies any `CRITICAL`, `HIGH`, or `MEDIUM` issues, fix them immediately, re-run Step 1 tests, and re-verify with the reviewer in a loop until the verdict is **`APPROVE`**.
 
 ### Step 3: Push Branch & Open/Update Pull Request

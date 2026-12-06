@@ -21,7 +21,13 @@ interface VariantOption {
 export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops }: VariantSelectProps) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
+  const [dropdownLayout, setDropdownLayout] = useState<{ maxHeight: number; openUp: boolean }>({
+    maxHeight: 240,
+    openUp: false,
+  })
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const listboxRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -32,6 +38,36 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const updatePosition = () => {
+      const rect = triggerRef.current?.getBoundingClientRect()
+      const vh = typeof window !== 'undefined' ? window.innerHeight : 600
+      if (!rect) return
+      const spaceBelow = Math.max(0, vh - rect.bottom - 16)
+      const spaceAbove = Math.max(0, rect.top - 16)
+      const openUp = spaceBelow < 150 && spaceAbove > spaceBelow
+      const avail = openUp ? spaceAbove : spaceBelow
+      setDropdownLayout({
+        maxHeight: Math.max(120, Math.min(340, avail > 0 ? Math.floor(avail) : 220)),
+        openUp,
+      })
+    }
+    updatePosition()
+    window.addEventListener('resize', updatePosition)
+    const raf = window.requestAnimationFrame(() => {
+      const box = listboxRef.current
+      if (!box) return
+      const selected = box.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')
+      const first = box.querySelector<HTMLElement>('[role="option"]')
+      ;(selected ?? first)?.focus()
+    })
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.cancelAnimationFrame(raf)
+    }
+  }, [isOpen])
 
   // Build the hierarchical variant list
   const groups = useMemo(() => {
@@ -104,23 +140,83 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
       </label>
       <div className="relative">
         <button
+          ref={triggerRef}
           type="button"
-          onClick={() => setIsOpen(!isOpen)}
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          onClick={() => setIsOpen((prev) => !prev)}
+          onKeyDown={(e) => {
+            if (!isOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+              e.preventDefault()
+              e.stopPropagation()
+              setIsOpen(true)
+            }
+          }}
           className="w-full bg-surface-card border border-surface-border hover:border-brand-500 rounded-xl px-3 py-2.5 text-sm text-text-primary focus:outline-none transition-colors flex items-center justify-between shadow-sm"
         >
           <div className="flex flex-col items-start truncate">
             <span className="truncate w-full text-left font-medium">{currentOption.name}</span>
           </div>
-          <svg className={`w-4 h-4 text-text-secondary transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <svg className={`w-4 h-4 text-text-secondary transition-transform shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
           </svg>
         </button>
 
         {isOpen && (
-          <div className="absolute z-50 top-full left-0 right-0 mt-2 bg-surface-card border border-surface-border rounded-xl shadow-xl overflow-hidden max-h-[60vh] overflow-y-auto">
+          <div
+            ref={listboxRef}
+            role="listbox"
+            data-dpad-escape-trap="true"
+            style={{ maxHeight: `${dropdownLayout.maxHeight}px` }}
+            onKeyDown={(e) => {
+              const items = Array.from(
+                listboxRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [],
+              )
+              if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
+                e.preventDefault()
+                e.stopPropagation()
+                setIsOpen(false)
+                triggerRef.current?.focus()
+                return
+              }
+              if (e.key === 'Tab') {
+                setIsOpen(false)
+                return
+              }
+              if (items.length === 0) return
+              const idx = items.indexOf(document.activeElement as HTMLElement)
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                e.stopPropagation()
+                const next = items[(idx + 1 + items.length) % items.length]
+                next?.focus()
+                next?.scrollIntoView?.({ block: 'nearest' })
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                e.stopPropagation()
+                const prev = items[(idx - 1 + items.length) % items.length]
+                prev?.focus()
+                prev?.scrollIntoView?.({ block: 'nearest' })
+              } else if (e.key === 'Home') {
+                e.preventDefault()
+                e.stopPropagation()
+                items[0]?.focus()
+                items[0]?.scrollIntoView?.({ block: 'nearest' })
+              } else if (e.key === 'End') {
+                e.preventDefault()
+                e.stopPropagation()
+                const last = items[items.length - 1]
+                last?.focus()
+                last?.scrollIntoView?.({ block: 'nearest' })
+              }
+            }}
+            className={`absolute z-50 left-0 right-0 bg-surface-card border border-surface-border rounded-xl shadow-xl overflow-x-hidden overflow-y-auto overscroll-contain ${
+              dropdownLayout.openUp ? 'bottom-full mb-2' : 'top-full mt-2'
+            }`}
+          >
             {groups.map((g, gIdx) => (
-              <div key={g.directionCode} className={gIdx > 0 ? "border-t border-surface-muted/50" : ""}>
-                <div className="px-3 py-1.5 bg-surface-muted/20 text-[10px] font-bold text-text-muted uppercase tracking-wider sticky top-0 backdrop-blur-md">
+              <div key={g.directionCode} className={gIdx > 0 ? "border-t border-surface-border" : ""}>
+                <div className="px-3 py-1.5 bg-surface-muted border-b border-surface-border text-[10px] font-bold text-text-secondary uppercase tracking-wider sticky top-0 z-10">
                   {t('route.directionName', { name: g.label, defaultValue: '{{name}} Yönü' })}
                 </div>
                 <div className="flex flex-col pb-1">
@@ -130,13 +226,16 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                       <button
                         key={opt.code}
                         type="button"
+                        role="option"
+                        aria-selected={isSelected}
                         onClick={() => {
                           onChange(opt.code, g.directionCode)
                           setIsOpen(false)
+                          triggerRef.current?.focus()
                         }}
                         className={`flex items-center w-full px-3 py-2 text-left transition-colors ${
                           isSelected
-                            ? 'bg-brand-500/10 text-brand-400'
+                            ? 'bg-brand-500/15 text-brand-400'
                             : 'hover:bg-surface-muted/50 text-text-primary'
                         } ${!opt.isCanonical ? 'pl-6' : ''}`}
                       >
@@ -146,7 +245,7 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                           <span className="text-xs text-text-secondary flex-1">{opt.name}</span>
                         )}
                         {isSelected && (
-                          <svg className="w-4 h-4 text-brand-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                          <svg className="w-4 h-4 text-brand-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                           </svg>
                         )}

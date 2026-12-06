@@ -1,4 +1,5 @@
-import { useState, useRef, useEffect, ReactNode } from 'react'
+import { useState, useRef, useEffect, useCallback, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 
 interface PullToRefreshProps {
   onRefresh: () => Promise<void>
@@ -8,10 +9,14 @@ interface PullToRefreshProps {
 }
 
 export default function PullToRefresh({ onRefresh, children, onScroll, innerRef }: PullToRefreshProps) {
+  const { t } = useTranslation()
   const defaultRef = useRef<HTMLDivElement>(null)
   const containerRef = innerRef || defaultRef
+  const dpadBtnRef = useRef<HTMLButtonElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
   const [pullDistance, setPullDistance] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+  const [dpadPromptOpen, setDpadPromptOpen] = useState(false)
   const pullDistanceRef = useRef(0)
   const refreshingRef = useRef(false)
   const onRefreshRef = useRef(onRefresh)
@@ -22,6 +27,39 @@ export default function PullToRefresh({ onRefresh, children, onScroll, innerRef 
   const isPulling = useRef(false)
   const maxPull = 120
   const threshold = 60
+
+  const handleDpadRefresh = useCallback(async () => {
+    if (refreshingRef.current) return
+    refreshingRef.current = true
+    if (isMountedRef.current) setRefreshing(true)
+    try {
+      await onRefreshRef.current()
+    } finally {
+      refreshingRef.current = false
+      if (isMountedRef.current) {
+        setRefreshing(false)
+        setDpadPromptOpen(false)
+      }
+      if (returnFocusRef.current && returnFocusRef.current.isConnected) {
+        returnFocusRef.current.focus()
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const onDpadPrompt = (ev: Event) => {
+      ev.preventDefault()
+      returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setDpadPromptOpen(true)
+      window.requestAnimationFrame(() => {
+        dpadBtnRef.current?.focus()
+      })
+    }
+    el.addEventListener('iett:dpad-pull-refresh', onDpadPrompt)
+    return () => el.removeEventListener('iett:dpad-pull-refresh', onDpadPrompt)
+  }, [containerRef])
 
   useEffect(() => {
     isMountedRef.current = true
@@ -101,6 +139,7 @@ export default function PullToRefresh({ onRefresh, children, onScroll, innerRef 
   return (
     <div
       ref={containerRef as React.RefObject<HTMLDivElement>}
+      data-dpad-pull-refresh="true"
       onScroll={onScroll}
       className="flex-1 overflow-y-auto overscroll-none relative"
       style={{ WebkitOverflowScrolling: 'touch' }}
@@ -141,6 +180,43 @@ export default function PullToRefresh({ onRefresh, children, onScroll, innerRef 
           transition: isPulling.current ? 'none' : 'transform 0.2s cubic-bezier(0.25, 0.46, 0.45, 0.94)'
         }}
       >
+        {dpadPromptOpen && (
+          <div className="px-4 py-2 bg-surface-card border-b border-surface-border flex justify-center">
+            <button
+              ref={dpadBtnRef}
+              type="button"
+              data-testid="dpad-refresh-btn"
+              disabled={refreshing}
+              onClick={() => { void handleDpadRefresh() }}
+              onBlur={(ev) => {
+                if (!refreshing && !ev.currentTarget.contains(ev.relatedTarget as Node)) {
+                  setDpadPromptOpen(false)
+                }
+              }}
+              onKeyDown={(ev) => {
+                if (ev.key === 'Escape' || ev.key === 'GoBack' || ev.key === 'BrowserBack') {
+                  ev.preventDefault()
+                  ev.stopPropagation()
+                  setDpadPromptOpen(false)
+                  if (returnFocusRef.current?.isConnected) returnFocusRef.current.focus()
+                }
+              }}
+              className="w-full max-w-2xl py-2 px-3 rounded-xl bg-brand-600/15 border border-brand-500/40 text-brand-400 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-brand-600/25 disabled:opacity-60"
+            >
+              <svg
+                className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+                aria-hidden="true"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              <span>{refreshing ? t('common.loading', { defaultValue: 'Yükleniyor…' }) : t('common.refreshPrompt', { defaultValue: 'Yenile?' })}</span>
+            </button>
+          </div>
+        )}
         {children}
       </div>
     </div>

@@ -31,6 +31,47 @@ const emitVersionManifest: Plugin = {
   },
 }
 
+const loadPublicLocalesWithoutAssetWarning: Plugin = {
+  name: 'load-public-locales-without-asset-warning',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (importer?.startsWith('\0virtual-locale:')) return
+    if (!source.includes('public') || !source.includes('.json')) return
+    const cleanSource = source.split(/[?#]/)[0].replace(/\\/g, '/')
+    const match = /(?:^|\/)public\/locales\/(tr|en|ku)\.json$/.exec(cleanSource)
+    if (!match) return
+    const lang = match[1]
+    const expectedPath = path.resolve(__dirname, 'public', 'locales', `${lang}.json`)
+    if (importer && cleanSource.startsWith('.')) {
+      const resolved = path.resolve(path.dirname(importer), cleanSource)
+      if (resolved !== expectedPath) return
+    }
+    // Omit .json suffix so Vite/Rolldown parses the returned ESM code as JS, not JSON
+    return `\0virtual-locale:${lang}`
+  },
+  load(id) {
+    if (id.startsWith('\0virtual-locale:')) {
+      const lang = id.slice('\0virtual-locale:'.length)
+      const jsonPath = path.resolve(__dirname, 'public', 'locales', `${lang}.json`)
+      this.addWatchFile(jsonPath)
+      const raw = readFileSync(jsonPath, 'utf-8').replace(/^\uFEFF/, '')
+      return `export default ${JSON.stringify(JSON.parse(raw))}`
+    }
+  },
+  handleHotUpdate({ file, server }) {
+    const normalizedFile = path.resolve(file)
+    for (const lang of ['tr', 'en', 'ku'] as const) {
+      if (normalizedFile === path.resolve(__dirname, 'public', 'locales', `${lang}.json`)) {
+        const mod = server.moduleGraph.getModuleById(`\0virtual-locale:${lang}`)
+        if (mod) {
+          server.moduleGraph.invalidateModule(mod)
+          return [mod]
+        }
+      }
+    }
+  },
+}
+
 export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -39,6 +80,7 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, 'src') },
   },
   plugins: [
+    loadPublicLocalesWithoutAssetWarning,
     react(),
     emitVersionManifest,
     VitePWA({
@@ -82,8 +124,13 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/runtime-config.js'],
         cleanupOutdatedCaches: true,
         runtimeCaching: [
+          {
+            urlPattern: ({ url }) => url.pathname.endsWith('/runtime-config.js'),
+            handler: 'NetworkOnly',
+          },
           {
             urlPattern: ({ url }) => url.pathname.endsWith('/version.json'),
             handler: 'NetworkOnly',

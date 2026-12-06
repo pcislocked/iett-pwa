@@ -7,6 +7,7 @@
     "close": "⠀",
     "back": "⠀",
     "refresh": "⠀",
+    "refreshPrompt": "⠀",
     "unknown": "⠀",
     "noData": "⠀",
     "menu": "⠀",
@@ -108,7 +109,16 @@
     "mathMismatchWarningDesc": "⠀",
     "staleWarningDesc": "⠀",
     "directions": "⠀",
-    "heightAdjust": "⠀"
+    "heightAdjust": "⠀",
+    "moreActions": "⠀",
+    "showMap": "⠀",
+    "hideMap": "⠀",
+    "showList": "⠀",
+    "releaseToHideMap": "⠀",
+    "releaseToExpandMap": "⠀",
+    "addFavorite": "⠀",
+    "removeFavorite": "⠀",
+    "forceRefresh": "⠀"
   },
   "routes": {
     "title": "⠀",
@@ -222,7 +232,6 @@
     "apiBasePlaceholder": "⠀",
     "apiBaseHint": "⠀",
     "refreshInterval": "⠀",
-    "autoLocate": "⠀",
     "saved": "⠀",
     "locationEnabled": "⠀",
     "locationDisabled": "⠀",
@@ -255,7 +264,6 @@
     "requestGpsModal": "⠀",
     "revokeGpsModal": "⠀",
     "privacyPolicy": "⠀",
-    "autoLocateDesc": "⠀",
     "timestampMode": "⠀",
     "timestampBoth": "⠀",
     "timestampRelative": "⠀",
@@ -276,7 +284,26 @@
     "hapticFeedbackDesc": "⠀",
     "hapticFeedbackNotSupported": "⠀",
     "hideBottomBar": "⠀",
-    "hideBottomBarDesc": "⠀"
+    "hideBottomBarDesc": "⠀",
+    "showTimebar": "⠀",
+    "showTimebarDesc": "⠀",
+    "showRouteRibbon": "⠀",
+    "showRouteRibbonDesc": "⠀",
+    "stopMapSplitMode": "⠀",
+    "stopMapSplitModeDesc": "⠀",
+    "splitAuto": "⠀",
+    "splitAlways": "⠀",
+    "splitListFirst": "⠀",
+    "arrivalListDensity": "⠀",
+    "arrivalListDensityDesc": "⠀",
+    "densityComfortable": "⠀",
+    "densityCompact": "⠀",
+    "pageTransitions": "⠀",
+    "pageTransitionsDesc": "⠀",
+    "mapColorFilter": "⠀",
+    "mapColorFilterDesc": "⠀",
+    "useSatellite": "⠀",
+    "useSatelliteDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
@@ -349,7 +376,6 @@
     "forceRefresh": "⠀",
     "completed": "⠀",
     "pending": "⠀",
-    "active": "⠀",
     "reconnect": "⠀",
     "verifyingCaptcha": "⠀",
     "loadingData": "⠀",
@@ -436,7 +462,8 @@
   },
   "orientation": {
     "title": "⠀",
-    "desc": "⠀"
+    "desc": "⠀",
+    "continueAnyway": "⠀"
   },
   "updateBanner": {
     "message": "⠀",

@@ -17,6 +17,7 @@ import AnnouncementsPage from '@/pages/AnnouncementsPage'
 import PinnedManagePage from '@/pages/PinnedManagePage'
 import ChangelogPage from '@/pages/ChangelogPage'
 import MapStopCard from '@/components/MapStopCard'
+import PullToRefresh from '@/components/PullToRefresh'
 
 /**
  * Simulates CSS media query evaluation for our 4 device viewport profiles:
@@ -344,13 +345,22 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       expect(handleDpadKey(e2)).toBe(true)
       expect(document.activeElement).toBe(res1)
 
-      // ArrowDown inside select and textarea stay native
-      for (const el of [sel, ta]) {
-        el.focus()
-        const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-        el.dispatchEvent(ev)
-        expect(handleDpadKey(ev)).toBe(false)
-      }
+      // ArrowDown inside select moves vertically out to textarea (while ArrowLeft/Right stay native),
+      // and textarea keeps all arrows native.
+      sel.focus()
+      const selRight = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })
+      sel.dispatchEvent(selRight)
+      expect(handleDpadKey(selRight)).toBe(false)
+
+      const selDown = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      sel.dispatchEvent(selDown)
+      expect(handleDpadKey(selDown)).toBe(true)
+      expect(document.activeElement).toBe(ta)
+
+      ta.focus()
+      const taDown = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      ta.dispatchEvent(taDown)
+      expect(handleDpadKey(taDown)).toBe(false)
     })
 
     it('activates custom role="tab" on Enter, ignores aria-disabled="true", and does NOT double-click native buttons or anchors', () => {
@@ -436,6 +446,143 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
       unmount()
       fireEvent.keyDown(res1, { key: 'Escape' })
       expect(onBack).not.toHaveBeenCalled()
+    })
+
+    it('skips Leaflet maps, controls, and blips in D-pad navigation and blocks arrow panning', () => {
+      document.body.innerHTML = `
+        <main>
+          <button id="hdr-back">Back</button>
+          <div id="map-box" class="leaflet-container" tabindex="0">
+            <button id="map-tile-btn">Sat</button>
+            <div id="bus-blip" class="leaflet-marker-icon leaflet-interactive" tabindex="0">Bus</div>
+          </div>
+          <button id="show-list">Listeyi Göster</button>
+        </main>
+      `
+      const hdrBack = document.getElementById('hdr-back') as HTMLButtonElement
+      const mapBox = document.getElementById('map-box') as HTMLDivElement
+      const mapBtn = document.getElementById('map-tile-btn') as HTMLButtonElement
+      const busBlip = document.getElementById('bus-blip') as HTMLDivElement
+      const showList = document.getElementById('show-list') as HTMLButtonElement
+      hdrBack.getBoundingClientRect = () => rect(0, 0, 40, 40)
+      mapBox.getBoundingClientRect = () => rect(0, 50, 320, 260)
+      mapBtn.getBoundingClientRect = () => rect(8, 260, 40, 40)
+      busBlip.getBoundingClientRect = () => rect(120, 140, 24, 24)
+      showList.getBoundingClientRect = () => rect(0, 320, 320, 40)
+
+      // ArrowUp from Listeyi Göster jumps cleanly over the entire map + inner blips directly to Back
+      showList.focus()
+      const up1 = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      showList.dispatchEvent(up1)
+      expect(handleDpadKey(up1)).toBe(true)
+      expect(document.activeElement).toBe(hdrBack)
+
+      // ArrowLeft inside a focused map container stays blocked from panning
+      mapBox.focus()
+      const leftInMap = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })
+      mapBox.dispatchEvent(leftInMap)
+      expect(handleDpadKey(leftInMap)).toBe(true)
+      expect(leftInMap.defaultPrevented).toBe(true)
+    })
+
+    it('scrolls long unreadable prose via ArrowDown/ArrowUp before jumping to off-screen links', () => {
+      document.body.innerHTML = `
+        <header><button id="top-back">Back</button></header>
+        <div id="scroller" style="overflow-y: auto; height: 300px;">
+          <div style="height: 1000px;">Long announcement prose...</div>
+          <a id="bottom-link" href="#end">More</a>
+        </div>
+      `
+      const topBack = document.getElementById('top-back') as HTMLButtonElement
+      const scroller = document.getElementById('scroller') as HTMLDivElement
+      const bottomLink = document.getElementById('bottom-link') as HTMLAnchorElement
+      topBack.getBoundingClientRect = () => rect(0, 0, 40, 40)
+      scroller.getBoundingClientRect = () => rect(0, 44, 320, 300)
+      Object.defineProperty(scroller, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(scroller, 'scrollHeight', { value: 1200, configurable: true })
+      scroller.scrollTop = 0
+      const scrollSpy = vi.fn(({ top }: { top: number }) => {
+        scroller.scrollTop += top
+      })
+      scroller.scrollBy = scrollSpy as unknown as typeof scroller.scrollBy
+      bottomLink.getBoundingClientRect = () => rect(0, 1050, 200, 40)
+
+      topBack.focus()
+      const down = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      topBack.dispatchEvent(down)
+      expect(handleDpadKey(down)).toBe(true)
+      // Must scroll the container instead of skipping prose to bottom-link
+      expect(scrollSpy).toHaveBeenCalledTimes(1)
+      expect(scroller.scrollTop).toBeGreaterThan(0)
+      expect(document.activeElement).toBe(topBack)
+
+      // Pressing ArrowUp scrolls back toward the top while scrollTop > 2
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      topBack.dispatchEvent(up)
+      expect(handleDpadKey(up)).toBe(true)
+      expect(scrollSpy).toHaveBeenCalledTimes(2)
+      expect(scroller.scrollTop).toBe(0)
+    })
+
+    it('escapes a directly focused .leaflet-container in capture phase before Leaflet eats arrows and supports number inputs vertically', () => {
+      document.body.innerHTML = `
+        <main>
+          <input id="num-input" type="number" value="20" />
+          <div id="map-box" class="leaflet-container" tabindex="0"></div>
+          <button id="below-btn">GPS İzni İste</button>
+        </main>
+      `
+      const numInput = document.getElementById('num-input') as HTMLInputElement
+      const mapBox = document.getElementById('map-box') as HTMLDivElement
+      const belowBtn = document.getElementById('below-btn') as HTMLButtonElement
+      numInput.getBoundingClientRect = () => rect(0, 0, 200, 40)
+      mapBox.getBoundingClientRect = () => rect(0, 50, 320, 200)
+      belowBtn.getBoundingClientRect = () => rect(0, 260, 200, 40)
+
+      // Number input navigates down cleanly instead of spinning numbers
+      numInput.focus()
+      const downFromNum = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      numInput.dispatchEvent(downFromNum)
+      expect(handleDpadKey(downFromNum)).toBe(true)
+      expect(document.activeElement).toBe(belowBtn)
+
+      // Even if a Leaflet container itself gets focus, capture-phase hook escapes it via ArrowUp/ArrowDown
+      const leafletStop = vi.fn((ev: KeyboardEvent) => {
+        ev.stopPropagation()
+      })
+      mapBox.addEventListener('keydown', leafletStop)
+
+      const { unmount } = renderHook(() => useDpadNavigation())
+      mapBox.focus()
+      fireEvent.keyDown(mapBox, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(belowBtn)
+      expect(leafletStop).not.toHaveBeenCalled()
+      unmount()
+    })
+
+    it('reveals and executes "Yenile?" prompt in PullToRefresh when pressing ArrowUp at the top edge', async () => {
+      const onRefresh = vi.fn().mockResolvedValue(undefined)
+      const { container } = render(
+        <PullToRefresh onRefresh={onRefresh}>
+          <button id="top-search" data-testid="top-search">Search Pill</button>
+        </PullToRefresh>,
+      )
+      const ptr = container.querySelector('[data-dpad-pull-refresh="true"]') as HTMLElement
+      const topSearch = screen.getByTestId('top-search')
+      ptr.getBoundingClientRect = () => rect(0, 0, 320, 427)
+      topSearch.getBoundingClientRect = () => rect(16, 40, 288, 44)
+
+      topSearch.focus()
+      const up = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+      topSearch.dispatchEvent(up)
+      expect(handleDpadKey(up)).toBe(true)
+
+      const refreshBtn = await screen.findByTestId('dpad-refresh-btn')
+      expect(refreshBtn.textContent).toContain('Yenile?')
+      await act(async () => {
+        fireEvent.click(refreshBtn)
+      })
+      expect(onRefresh).toHaveBeenCalledTimes(1)
     })
   })
 })

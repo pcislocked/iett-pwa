@@ -189,8 +189,8 @@ export default function PinnedManagePage() {
   return (
     <div className="flex-1 overflow-y-auto">
       {/* Header */}
-      <div className="border-b border-surface-border">
-        <div className="page-container px-4 safe-area-pt mt-6 pt-4 pb-2 flex items-center justify-between gap-2">
+      <div className="safe-area-pt border-b border-surface-border">
+        <div className="page-container px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <CompactBackButton testId="pinned-back-btn" />
             <h1 className="text-base font-bold text-text-primary truncate">{t('home.pinnedStops', { defaultValue: 'Sabitlenmiş Duraklar' })}</h1>

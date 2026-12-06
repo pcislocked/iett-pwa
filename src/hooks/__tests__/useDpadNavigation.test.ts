@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { handleDpadKey, pickCandidate } from '@/hooks/useDpadNavigation'
+import { renderHook } from '@testing-library/react'
+import { handleDpadKey, pickCandidate, useDpadNavigation } from '@/hooks/useDpadNavigation'
 
 function rect(left: number, top: number, width: number, height: number): DOMRect {
   return {
@@ -105,5 +106,59 @@ describe('handleDpadKey', () => {
     const e = new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, cancelable: true })
     expect(handleDpadKey(e)).toBe(false)
     expect(handleDpadKey(new KeyboardEvent('keydown', { key: 'a' }))).toBe(false)
+  })
+
+  it('prevents sibling capture listeners from double-stepping (+2) through popup menu items', () => {
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    menu.setAttribute('data-dpad-escape-trap', 'true')
+    const labels = ['Haritayı Gizle', 'Yol Tarifi Al', 'Durak Bilgisi', 'Favori', 'Sabitle', 'Yenile', 'Zaman Damgaları']
+    const items = labels.map((label, idx) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.setAttribute('role', 'menuitem')
+      btn.textContent = label
+      menu.appendChild(btn)
+      place(btn, rect(100, 50 + idx * 36, 200, 32))
+      return btn
+    })
+    document.body.appendChild(menu)
+    place(menu, rect(100, 44, 200, 300))
+
+    let escapeSeenByMenu = false
+    const menuDocCapture = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        escapeSeenByMenu = true
+        return
+      }
+      if (e.key === 'ArrowDown') {
+        const cur = items.indexOf(document.activeElement as HTMLButtonElement)
+        items[(cur + 1) % items.length]?.focus()
+      }
+    }
+
+    const { unmount } = renderHook(() => useDpadNavigation())
+    document.addEventListener('keydown', menuDocCapture, true)
+
+    try {
+      items[0].focus()
+      const visited: string[] = [document.activeElement?.textContent ?? '']
+      for (let i = 0; i < 6; i++) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+        visited.push(document.activeElement?.textContent ?? '')
+      }
+      expect(visited).toEqual(labels)
+      expect(visited[5]).toBe('Yenile')
+
+      // Wraps cleanly at bottom edge and passes Escape through to the menu handler
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+      expect(document.activeElement).toBe(items[0])
+
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      expect(escapeSeenByMenu).toBe(true)
+    } finally {
+      document.removeEventListener('keydown', menuDocCapture, true)
+      unmount()
+    }
   })
 })

@@ -28,6 +28,7 @@ import pkg from '../../package.json'
 // ── Quick-access item ──────────────────────────────────────────────────────────
 function QuickRow({
   to,
+  state,
   href,
   onPress,
   icon,
@@ -36,6 +37,7 @@ function QuickRow({
   external,
 }: {
   to?: string
+  state?: unknown
   href?: string
   onPress?: () => void
   icon: React.ReactNode
@@ -72,7 +74,7 @@ function QuickRow({
       </a>
     )
   }
-  if (to) return <Link to={to} className="metro-row">{inner}</Link>
+  if (to) return <Link to={to} state={state} className="metro-row">{inner}</Link>
   return <button onClick={onPress} className="metro-row w-full text-left">{inner}</button>
 }
 
@@ -213,8 +215,7 @@ export default function Home() {
   const { favorites } = useFavorites()
 
   // ── Recent searches ───────────────────────────────────────────────────────
-  const [recents, setRecents] = useState<RecentSearch[]>([])
-  useEffect(() => { setRecents(getRecent()) }, [])
+  const [recents] = useState<RecentSearch[]>(() => getRecent())
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
@@ -264,25 +265,29 @@ export default function Home() {
       <div className="page-container pb-4">
 
       {/* ── Title bar ────────────────────────────────────────────────────────── */}
-      <div className="px-4 safe-area-pt mt-8 pt-4 pb-3 flex items-center justify-between border-b border-surface-border">
-        <span className="text-xl font-bold text-text-primary tracking-tight">iett-pwa</span>
-        <div className="flex items-center gap-2">
-          {pkg.version.startsWith('0.') && (
-            <span className="bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30 dark:border-transparent text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Beta</span>
-          )}
-          <span className="text-text-muted font-mono text-xs">v{pkg.version}</span>
+      <div className="safe-area-pt border-b border-surface-border">
+        <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 h-8">
+            <span className="text-xl font-bold text-text-primary tracking-tight truncate">iett-pwa</span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {pkg.version.startsWith('0.') && (
+              <span className="bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30 dark:border-transparent text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Beta</span>
+            )}
+            <span className="text-text-muted font-mono text-xs">v{pkg.version}</span>
+          </div>
         </div>
       </div>
 
       {/* ── Top Search Trigger (shown when bottom AppBar is hidden) ──────────── */}
       {hideAppBar && !isKiosk && (
-        <div className="px-4 pt-3 pb-2">
+        <div className="px-4 max-[300px]:px-2 pt-3 pb-2">
           <button
             type="button"
             data-testid="home-top-search-bar"
             onClick={() => navigate('/search', { state: { transition: 'fade' } })}
             className="relative w-full text-left bg-surface-card border border-surface-border rounded-2xl
-                       pl-11 pr-10 py-3.5 text-text-secondary text-[15px] truncate
+                       pl-11 pr-10 py-3.5 text-slate-500 text-[15px] truncate
                        hover:border-brand-500/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition-colors"
           >
             <svg
@@ -413,7 +418,7 @@ export default function Home() {
             )}
             {pinnedStops.length < PINNED_STOPS_MAX && (
               <button
-                onClick={() => navigate('/search')}
+                onClick={() => navigate('/search', { state: { transition: 'fade' } })}
                 className="text-[11px] metro-tilt"
                 style={{ color: 'var(--wp-accent)' }}
               >
@@ -431,7 +436,7 @@ export default function Home() {
           </div>
         ) : (
           <button
-            onClick={() => navigate('/search')}
+            onClick={() => navigate('/search', { state: { transition: 'fade' } })}
             className="mx-4 w-[calc(100%-2rem)] py-6 flex flex-col items-center gap-2 metro-tilt border border-dashed border-surface-border text-text-secondary hover:text-text-primary transition-colors"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-7 h-7">
@@ -528,7 +533,7 @@ export default function Home() {
           <div className="flex items-center justify-between px-4 pt-2 pb-1">
             <span className="metro-section p-0">{t('home.recentSearches', { defaultValue: 'Son Aramalar' })}</span>
             <button
-              onClick={() => navigate('/search')}
+              onClick={() => navigate('/search', { state: { transition: 'fade' } })}
               className="text-[11px] metro-tilt"
               style={{ color: 'var(--wp-accent)' }}
             >
@@ -597,6 +602,7 @@ export default function Home() {
           />
           <QuickRow
             to="/search"
+            state={{ transition: 'fade' }}
             label={t('nav.search', { defaultValue: 'Arama' })}
             sub={t('home.searchDesc', { defaultValue: 'Hat veya durak ara' })}
             icon={

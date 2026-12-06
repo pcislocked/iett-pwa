@@ -14,6 +14,30 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.4.13] - 2026-11-26
+### Added & Improved
+- **Stability, Error Recovery, and Cache Improvements:** Added root and route `ErrorBoundary` components with post-deploy chunk preload recovery, hardened `AbortError`/`AbortController` request cancellation, strengthened `localStorage` validation, and improved offline stop/map stability.
+
+---
+
+## [0.4.12.6] - 2026-11-16
+### Changed
+- **Version Sync & Stability:** Synchronized frontend version alongside backend stability and fallback improvements.
+
+---
+
+## [0.4.12.5] - 2026-11-03
+### Fixed
+- **PWA Manifest:** Reverted PWA manifest `name` and `short_name` back to `'iett-pwa'`.
+
+---
+
+## [0.4.12.4] - 2026-11-01
+### Fixed
+- **Security & Performance:** Applied cumulative security and performance improvements.
+
+---
+
 ## [0.4.12.3] - 2026-10-29
 ### Fixed
 - **iOS Standalone PWA Refresh Loop:** Permanently resolved infinite reload cycle on iOS WebKit standalone PWAs by adding a 60-second cooldown lock via `localStorage` in `forceReloadForNewVersion` and adding `Cache-Control: no-cache, no-store, must-revalidate` to SPA fallback paths in `nginx.conf`.
@@ -276,7 +300,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 - Fixed Math Mismatch threshold being too aggressive for buses coming from highways (ETAs rounded down to 1 minute) and buses stuck in traffic (GPS staleness).
-- Restored missing translation keys and long explanations for 	r and en locales, and cleaned up React hardcoded fallback strings.
+- Restored missing translation keys and long explanations for `tr` and `en` locales, and cleaned up React hardcoded fallback strings.
 - Restored the teleportation / Ekrem İmamoğlu helicopter joke in the Math Mismatch Warning translation.
 - Repaired corrupted Kurdish (ku.json) mojibake (Ä a / â €) by encoding the invisible Braille blanks as pure ASCII escape sequences (⠀).
 - Fixed UI version string not displaying the patch version by updating package.json.
@@ -351,6 +375,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - Removed outdated tramway references from Turkish and English locale descriptions.
 
 ---
+
+## [0.4.1] - 2026-07-28
 
 ### Added & Improved
 - **Stop Page Announcements Bar:**
