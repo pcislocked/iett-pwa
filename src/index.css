@@ -86,8 +86,16 @@
 }
 
 @layer base {
-  html { font-family: "Segoe UI", "Segoe WP", Arial, sans-serif; }
-  body { background: var(--color-bg); color: var(--color-text-1); overscroll-behavior: none; }
+  html { font-family: "Segoe UI", "Segoe WP", Arial, sans-serif; background: var(--color-bg); }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text-1);
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
   html, body, #root {
     height: 100%;
     width: 100%;
@@ -98,19 +106,22 @@
   :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
 }
 
-/* App shell height & viewport lock:
-   Pin to the visible viewport with position:fixed + top/right/bottom/left:0 so iOS/iPadOS
-   WebKit cannot scroll or rubber-band the bottom AppBar off the bottom edge, while keeping
-   100% / 100dvh cascade fallbacks compatible with older Android WebViews (e.g. Qin F22). */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html, body, #root {
+    height: 100vh;
+  }
+}
+
+/* App shell viewport lock:
+   Pure CSS 2.1 fixed inset pinning (top/right/bottom/left: 0 without over-constraining
+   width/height or 100dvh/100svh) so iOS/iPadOS Safari, standalone PWAs with viewport-fit=cover,
+   and older Android WebViews (e.g. Qin F22) all stay flush with the physical bottom edge. */
 .app-shell {
   position: fixed;
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  width: 100%;
-  height: 100%;
-  height: 100dvh;
 }
 
 @layer components {
