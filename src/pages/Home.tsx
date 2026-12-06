@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { isRecentAnnouncement } from '@/utils/dateUtils'
 import { useKioskMode } from '@/hooks/useKioskMode'
+import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useVersionBanner } from '@/hooks/useVersionBanner'
 import UpdateBanner from '@/components/UpdateBanner'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
@@ -197,6 +198,7 @@ export default function Home() {
 
   const navigate = useNavigate()
   const isKiosk = useKioskMode()
+  const hideAppBar = useIsAppBarHidden()
   const { prefs, setGpsConsent } = useUserPrefs()
   const {
     transition: versionTransition,
@@ -271,6 +273,36 @@ export default function Home() {
           <span className="text-text-muted font-mono text-xs">v{pkg.version}</span>
         </div>
       </div>
+
+      {/* ── Top Search Trigger (shown when bottom AppBar is hidden) ──────────── */}
+      {hideAppBar && !isKiosk && (
+        <div className="px-4 pt-3 pb-2">
+          <button
+            type="button"
+            data-testid="home-top-search-bar"
+            onClick={() => navigate('/search', { state: { transition: 'fade' } })}
+            className="relative w-full text-left bg-surface-card border border-surface-border rounded-2xl
+                       pl-11 pr-10 py-3.5 text-slate-500 text-[15px] truncate
+                       hover:border-brand-500/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 transition-colors"
+          >
+            <svg
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"
+              />
+            </svg>
+            {t('search.placeholder', { defaultValue: 'Hat kodu, durak adı veya numara...' })}
+          </button>
+        </div>
+      )}
 
       {/* ── App Update Banner ─────────────────────────────────────────────────── */}
       {!isKiosk && isUpdateBannerVisible && versionTransition && (

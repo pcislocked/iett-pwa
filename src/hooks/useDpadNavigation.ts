@@ -1,16 +1,22 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 /**
- * Hardware D-pad / arrow-key spatial navigation (keypad phones such as the Qin F22).
+ * Hardware D-pad / arrow-key spatial navigation (keypad phones such as the Qin F22
+ * and smartwatch browsers).
  *
  * - Arrow keys move focus to the geometrically nearest focusable element in that direction.
- * - Enter activates natively (buttons / links).
- * - Never hijacks arrows inside text fields, selects, sliders or the Leaflet map.
- * - If no candidate exists in the pressed direction, the event is left alone so the
- *   browser can scroll natively.
+ * - ArrowDown from single-line search/text inputs moves focus down to results.
+ * - Enter activates native controls (buttons/links) and custom ARIA interactive roles.
+ * - Escape / GoBack / BrowserBack (and Backspace outside editable inputs) triggers onBack
+ *   when no modal dialog is open.
+ * - Never hijacks arrows inside selects, textareas, sliders, or the Leaflet map.
  */
 
 export type DpadDir = 'up' | 'down' | 'left' | 'right'
+
+export interface DpadNavigationOptions {
+  onBack?: () => void
+}
 
 const KEY_DIR: Record<string, DpadDir> = {
   ArrowUp: 'up',
@@ -23,10 +29,15 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
   'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
-const IGNORE_TARGET =
+const EDITABLE_TARGET =
   'input:not([type="button"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="reset"]), ' +
-  'textarea, select, [contenteditable=""], [contenteditable="true"], [role="slider"], ' +
-  '.leaflet-container, [data-dpad-ignore]'
+  'textarea, select, [contenteditable=""], [contenteditable="true"]'
+
+const IGNORE_ARROW_TARGET =
+  `${EDITABLE_TARGET}, [role="slider"], .leaflet-container, [data-dpad-ignore]`
+
+const CUSTOM_ACTIVATABLE = '[role="button"], [role="tab"], [role="switch"]'
+const NATIVE_ACTIVATABLE = 'button, a[href], input, select, textarea'
 
 const BAR_SELECTOR = '[data-dpad-bar]'
 const TOL = 1
@@ -37,19 +48,23 @@ export interface DpadCandidate {
 }
 
 function isVisible(el: HTMLElement): boolean {
-  if (el.closest('[inert], [aria-hidden="true"]')) return false
+  if (el.closest('[inert], [aria-hidden="true"], [data-dpad-exiting="true"]')) return false
   const r = el.getBoundingClientRect()
   if (r.width === 0 && r.height === 0) return false
   const cs = window.getComputedStyle(el)
   return cs.visibility !== 'hidden' && cs.display !== 'none'
 }
 
-function getScope(doc: Document): ParentNode {
+function findOpenModal(doc: Document): HTMLElement | null {
   const dialogs = doc.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')
   for (let i = dialogs.length - 1; i >= 0; i--) {
     if (isVisible(dialogs[i])) return dialogs[i]
   }
-  return doc
+  return null
+}
+
+function getScope(doc: Document): ParentNode {
+  return findOpenModal(doc) ?? doc
 }
 
 /** Edge-based direction filter, aligned candidates first, then weighted fallback. */
@@ -93,15 +108,73 @@ export function pickCandidate(cur: DOMRect, cands: DpadCandidate[], dir: DpadDir
   return best
 }
 
-/** Returns true when focus was moved (and the event default prevented). */
-export function handleDpadKey(e: KeyboardEvent, doc: Document = document): boolean {
-  const dir = KEY_DIR[e.key]
-  if (!dir) return false
-  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false
+/** Returns true when the key was handled (focus moved, control activated, or back navigated). */
+export function handleDpadKey(
+  e: KeyboardEvent,
+  doc: Document = document,
+  options?: DpadNavigationOptions,
+): boolean {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) {
+    return false
+  }
 
   const path = typeof e.composedPath === 'function' ? e.composedPath() : []
   const target = (path[0] ?? e.target) as EventTarget | null
-  if (target instanceof Element && target.closest(IGNORE_TARGET)) return false
+  const targetEl = target instanceof Element ? target : null
+  const isEditable = Boolean(targetEl && targetEl.closest(EDITABLE_TARGET))
+
+  // 1. Back navigation: Escape / GoBack / BrowserBack / non-input Backspace
+  if (
+    options?.onBack &&
+    (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.key === 'Backspace')
+  ) {
+    // Let open modal dialogs handle Escape themselves
+    if (findOpenModal(doc) !== null) return false
+
+    // Never hijack Backspace inside editable controls
+    if (e.key === 'Backspace' && isEditable) return false
+
+    // Inside a non-empty search input, let Escape clear/stay on first press
+    if (
+      e.key === 'Escape' &&
+      targetEl instanceof HTMLInputElement &&
+      targetEl.type === 'search' &&
+      targetEl.value.length > 0
+    ) {
+      return false
+    }
+
+    if (targetEl instanceof HTMLElement && isEditable) {
+      targetEl.blur()
+    }
+    e.preventDefault()
+    options.onBack()
+    return true
+  }
+
+  // 2. Enter (OK) on non-native custom ARIA interactive elements
+  if (e.key === 'Enter' && targetEl instanceof HTMLElement) {
+    if (!targetEl.matches(NATIVE_ACTIVATABLE) && targetEl.matches(CUSTOM_ACTIVATABLE)) {
+      e.preventDefault()
+      targetEl.click()
+      return true
+    }
+    return false
+  }
+
+  // 3. Spatial arrow navigation
+  const dir = KEY_DIR[e.key]
+  if (!dir) return false
+
+  // Allow ArrowDown from single-line search/text inputs to jump into results below
+  const allowDownFromSingleLineInput =
+    dir === 'down' &&
+    targetEl instanceof HTMLInputElement &&
+    (targetEl.type === 'search' || targetEl.type === 'text')
+
+  if (!allowDownFromSingleLineInput && targetEl && targetEl.closest(IGNORE_ARROW_TARGET)) {
+    return false
+  }
 
   const scope = getScope(doc)
   const els = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible)
@@ -113,11 +186,11 @@ export function handleDpadKey(e: KeyboardEvent, doc: Document = document): boole
     next = els[0]
   } else {
     const cur = active.getBoundingClientRect()
-    const cands = els.filter(x => x !== active).map(el => ({ el, r: el.getBoundingClientRect() }))
+    const cands = els.filter((x) => x !== active).map((el) => ({ el, r: el.getBoundingClientRect() }))
     const activeInBar = !!active.closest(BAR_SELECTOR)
     if (!activeInBar) {
       // Prefer page content; the bottom app bar is only reached when content runs out.
-      const content = cands.filter(c => !c.el.closest(BAR_SELECTOR))
+      const content = cands.filter((c) => !c.el.closest(BAR_SELECTOR))
       next = pickCandidate(cur, content, dir)
       if (!next && dir === 'down') next = pickCandidate(cur, cands, dir)
     } else {
@@ -134,10 +207,20 @@ export function handleDpadKey(e: KeyboardEvent, doc: Document = document): boole
   return true
 }
 
-export function useDpadNavigation(): void {
+export function useDpadNavigation(options?: DpadNavigationOptions): void {
+  const onBack = options?.onBack
+  const onBackRef = useRef(onBack)
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { handleDpadKey(e) }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    onBackRef.current = onBack
+  }, [onBack])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const onKey = (e: KeyboardEvent) => {
+      handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)
+    }
+    document.addEventListener('keydown', onKey, { signal: controller.signal })
+    return () => controller.abort()
   }, [])
 }

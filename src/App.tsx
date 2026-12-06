@@ -7,6 +7,7 @@ import ErrorBoundary from '@/components/ErrorBoundary'
 import InstallBanner from '@/components/InstallBanner'
 import { useInstallBanner } from '@/hooks/useInstallBanner'
 import { useKioskMode } from '@/hooks/useKioskMode'
+import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
@@ -92,6 +93,7 @@ function AnimatedMain() {
   // Programmatic-transition state (non-swipe navigations)
   const [exitLoc, setExitLoc]  = useState<ReturnType<typeof useLocation> | null>(null)
   const [navDir,  setNavDir]   = useState<'left' | 'right'>('left')
+  const [navMode, setNavMode]  = useState<'slide' | 'fade'>('slide')
   const [active,  setActive]   = useState(false)
 
   const currentIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
@@ -111,10 +113,17 @@ function AnimatedMain() {
     const oldLoc = prevLocRef.current
     prevLocRef.current = location
 
-    // On navigation onto any main tab path, the strip branch renders; skip exit/enter overlay.
+    const locTransition = (location.state as { transition?: string } | null)?.transition
+    const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
+    const isFade =
+      locTransition === 'fade' ||
+      (oldLoc.pathname === '/search' && oldTransition === 'fade')
+
+    // On navigation onto any main tab path, the strip branch renders; skip exit/enter overlay
+    // unless fading back out of a fade-entered /search overlay.
     const newIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
     const oldIdx = (MAIN_PATHS as readonly string[]).indexOf(oldLoc.pathname)
-    if (newIdx !== -1) {
+    if (newIdx !== -1 && !isFade) {
       setExitLoc(null)
       setActive(false)
       return
@@ -129,6 +138,7 @@ function AnimatedMain() {
 
     setExitLoc(oldLoc)
     setNavDir(d)
+    setNavMode(isFade ? 'fade' : 'slide')
     setActive(false)
     let raf2 = 0
     const raf1 = requestAnimationFrame(() => {
@@ -136,7 +146,8 @@ function AnimatedMain() {
         setActive(true)
       })
     })
-    const t = window.setTimeout(() => { setExitLoc(null); setActive(false) }, 240)
+    const durationMs = isFade ? 200 : 240
+    const t = window.setTimeout(() => { setExitLoc(null); setActive(false) }, durationMs)
     return () => {
       cancelAnimationFrame(raf1)
       cancelAnimationFrame(raf2)
@@ -226,7 +237,7 @@ function AnimatedMain() {
     }
   }, [onMainPath, currentIdx, N, navigate])
 
-  /* Render: strip on main paths, overlay slide elsewhere */
+  /* Render: strip on main paths, overlay slide/fade elsewhere */
   if (onMainPath) {
     return (
       <div className="flex-1 min-h-0 relative overflow-hidden">
@@ -249,31 +260,51 @@ function AnimatedMain() {
             </div>
           ))}
         </div>
+        {exitLoc && navMode === 'fade' && (
+          <div
+            data-dpad-exiting="true"
+            aria-hidden="true"
+            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity duration-[180ms] ease-out ${
+              active ? 'opacity-0' : 'opacity-100'
+            }`}
+            style={{ willChange: 'opacity' }}
+          >
+            <MainRoutes loc={exitLoc} />
+          </div>
+        )}
       </div>
     )
   }
 
-  // Off main paths -- classic exit/enter overlay transition
+  // Off main paths -- classic exit/enter overlay transition (slide or fade)
   const enterInit = navDir === 'left' ? 'translate-x-full' : '-translate-x-full'
   const exitFinal = navDir === 'left' ? '-translate-x-full' : 'translate-x-full'
+  const isFadeTransition = navMode === 'fade'
 
   return (
     <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
       {exitLoc && (
         <div
-          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col transition-transform duration-[220ms] ease-out ${
-            active ? exitFinal : 'translate-x-0'
+          data-dpad-exiting="true"
+          aria-hidden="true"
+          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none ${
+            isFadeTransition
+              ? `transition-opacity duration-[180ms] ease-out ${active ? 'opacity-0' : 'opacity-100'}`
+              : `transition-transform duration-[220ms] ease-out ${active ? exitFinal : 'translate-x-0'}`
           }`}
-          style={{ willChange: 'transform' }}
+          style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
         >
           <MainRoutes loc={exitLoc} />
         </div>
       )}
       <div
-        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col transition-transform duration-[220ms] ease-out ${
-          (!exitLoc || active) ? 'translate-x-0' : enterInit
+        data-transition-mode={navMode}
+        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${
+          isFadeTransition
+            ? `transition-opacity duration-[180ms] ease-out ${(!exitLoc || active) ? 'opacity-100' : 'opacity-0'}`
+            : `transition-transform duration-[220ms] ease-out ${(!exitLoc || active) ? 'translate-x-0' : enterInit}`
         }`}
-        style={{ willChange: 'transform' }}
+        style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
       >
         <MainRoutes loc={location} />
       </div>
@@ -288,8 +319,13 @@ function InstallBannerWrapper() {
 }
 
 function AppShell() {
-  useDpadNavigation()
+  const navigate = useNavigate()
+  const location = useLocation()
+  useDpadNavigation({
+    onBack: location.pathname !== '/' ? () => navigate(-1) : undefined,
+  })
   const isKiosk = useKioskMode()
+  const hideAppBar = useIsAppBarHidden()
   const isIOS = isIOSDevice()
   return (
     <div className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden">
@@ -303,7 +339,7 @@ function AppShell() {
       )}
       <AnimatedMain />
       {!isKiosk && <InstallBannerWrapper />}
-      {!isKiosk && <AppBar />}
+      {!hideAppBar && <AppBar />}
     </div>
   )
 }

@@ -5,6 +5,7 @@ import { addRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/us
 import { useFavorites } from '@/hooks/useFavorites'
 import { useTranslation } from 'react-i18next'
 import { parseIettShare } from '@/utils/urlResolver'
+import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 
 type SearchResult =
   | ({ kind: 'stop' } & StopSearchResult)
@@ -14,6 +15,7 @@ type SearchResult =
 export default function SearchPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const hideAppBar = useIsAppBarHidden()
   const [searchParams] = useSearchParams()
   const inputRef = useRef<HTMLInputElement>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -148,13 +150,26 @@ export default function SearchPage() {
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       {/* ── Search input ─────────────────────────────────────────────────── */}
-      <div className="px-4 safe-area-pt pt-4 pb-3">
+      <div className="px-4 safe-area-pt pt-4 pb-3 flex items-center gap-2">
+        {hideAppBar && (
+          <button
+            type="button"
+            data-testid="search-back-btn"
+            onClick={() => navigate(-1)}
+            aria-label={t('nav.back', { defaultValue: 'Geri' })}
+            className="shrink-0 w-10 h-10 flex items-center justify-center rounded-xl bg-surface-card border border-surface-border text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="w-5 h-5" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+            </svg>
+          </button>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault()
             runInstantSearch()
           }}
-          className="relative"
+          className="relative flex-1 min-w-0"
         >
           <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none"
                fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

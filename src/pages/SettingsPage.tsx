@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ensureCurrentVersionStored, resetVersionBannerStorage } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useTranslation } from 'react-i18next'
 import { useTheme, type Theme } from '@/hooks/useTheme'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
@@ -103,6 +104,8 @@ function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: nu
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
+  const navigate = useNavigate()
+  const hideAppBar = useIsAppBarHidden()
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
@@ -119,6 +122,7 @@ export default function SettingsPage() {
     setKeepScreenAwake,
     setShowUpdateBanner,
     setHapticFeedback,
+    setHideBottomBar,
   } = useUserPrefs()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
@@ -201,7 +205,22 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-lg mx-auto px-4 py-8 pb-6 flex flex-col gap-6">
-      <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
+      <div className="flex items-center gap-3">
+        {hideAppBar && (
+          <button
+            type="button"
+            data-testid="settings-back-btn"
+            onClick={() => navigate(-1)}
+            aria-label={t('nav.back', { defaultValue: 'Geri' })}
+            className="shrink-0 w-9 h-9 flex items-center justify-center rounded-xl bg-surface-card border border-surface-border text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="w-5 h-5" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
+            </svg>
+          </button>
+        )}
+        <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
+      </div>
 
       <div className="card flex flex-col gap-4">
         <div>
@@ -450,6 +469,37 @@ export default function SettingsPage() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
                   prefs.hapticFeedback ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="hideBottomBar-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.hideBottomBar', { defaultValue: 'Alt Gezinme Çubuğunu Gizle' })}
+              </p>
+              <p id="hideBottomBar-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.hideBottomBarDesc', { defaultValue: 'Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.' })}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.hideBottomBar}
+              aria-labelledby="hideBottomBar-label"
+              aria-describedby="hideBottomBar-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setHideBottomBar(!prefs.hideBottomBar)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.hideBottomBar ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.hideBottomBar ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

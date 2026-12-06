@@ -38,6 +38,7 @@ export interface UserPrefs {
   keepScreenAwake: boolean
   showUpdateBanner: boolean
   hapticFeedback: boolean
+  hideBottomBar: boolean
   exportedAt?: string
 }
 
@@ -58,6 +59,7 @@ export const DEFAULT_PREFS: UserPrefs = {
   keepScreenAwake: false,
   showUpdateBanner: true,
   hapticFeedback: true,
+  hideBottomBar: false,
 }
 
 export interface BackupAnnouncementsData {
@@ -155,6 +157,7 @@ export function coercePrefs(raw: unknown): UserPrefs {
     keepScreenAwake: typeof r.keepScreenAwake === 'boolean' ? r.keepScreenAwake : false,
     showUpdateBanner: typeof r.showUpdateBanner === 'boolean' ? r.showUpdateBanner : true,
     hapticFeedback: typeof r.hapticFeedback === 'boolean' ? r.hapticFeedback : true,
+    hideBottomBar: typeof r.hideBottomBar === 'boolean' ? r.hideBottomBar : false,
     exportedAt: typeof r.exportedAt === 'string' ? r.exportedAt : undefined,
   }
 }
@@ -329,6 +332,10 @@ export function useUserPrefs() {
 
   const setHapticFeedback = useCallback((enabled: boolean) => {
     patch((p) => ({ ...p, hapticFeedback: enabled }))
+  }, [patch])
+
+  const setHideBottomBar = useCallback((hide: boolean) => {
+    patch((p) => ({ ...p, hideBottomBar: hide }))
   }, [patch])
 
   const resetConsent = useCallback(() => {
@@ -675,6 +682,7 @@ export function useUserPrefs() {
     setKeepScreenAwake,
     setShowUpdateBanner,
     setHapticFeedback,
+    setHideBottomBar,
     resetConsent,
   }
 }
