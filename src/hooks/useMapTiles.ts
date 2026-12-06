@@ -2,14 +2,35 @@ import { useState, useCallback } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 export const TILE_URLS = {
-  light: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-  dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 }
 
 export const TILE_ATTRIBUTION = {
-  esri: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ',
+  carto: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
   satellite: 'Tiles &copy; Esri &mdash; Source: Esri',
+}
+
+export const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd']
+
+export function getCartoApiKey(): string {
+  if (typeof window !== 'undefined') {
+    const runtimeKey = window.__RUNTIME_CONFIG__?.cartoApiKey
+    if (typeof runtimeKey === 'string' && runtimeKey.trim()) {
+      return runtimeKey.trim()
+    }
+  }
+  const viteKey = import.meta.env.VITE_CARTO_API_KEY
+  return typeof viteKey === 'string' ? viteKey.trim() : ''
+}
+
+export function buildCartoTileUrl(style: 'light_all' | 'dark_all', apiKey: string): string {
+  const cleanKey = apiKey.trim()
+  if (cleanKey) {
+    return `https://basemaps.cartocdn.com/rastertiles/${style}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cleanKey)}`
+  }
+  return style === 'light_all' ? TILE_URLS.light : TILE_URLS.dark
 }
 
 export function useMapTiles() {
@@ -35,16 +56,25 @@ export function useMapTiles() {
     })
   }, [])
 
+  const cartoKey = getCartoApiKey()
+  const cartoStyle: 'light_all' | 'dark_all' = theme === 'light' ? 'light_all' : 'dark_all'
   const currentUrl = satellite
     ? TILE_URLS.satellite
-    : theme === 'light'
-      ? TILE_URLS.light
-      : TILE_URLS.dark
+    : buildCartoTileUrl(cartoStyle, cartoKey)
 
-  const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.esri
+  const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.carto
+  const currentSubdomains: string | string[] = satellite || cartoKey ? 'abc' : CARTO_SUBDOMAINS
 
   const mapClassName = satellite ? 'map-satellite' : 'map-base'
   const tileClassName = satellite ? 'leaflet-tiles-satellite' : 'leaflet-tiles-base'
 
-  return { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName }
+  return {
+    currentUrl,
+    currentAttribution,
+    currentSubdomains,
+    satellite,
+    toggleSatellite,
+    mapClassName,
+    tileClassName,
+  }
 }

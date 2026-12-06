@@ -8,10 +8,10 @@ dist/
 dist-ssr/
 dist-node/
 
-# env files
+# env files (never commit secrets)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # editor
 .vscode/
