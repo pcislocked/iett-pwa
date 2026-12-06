@@ -15,6 +15,8 @@ describe('useMapTiles hook', () => {
     expect(result.current.satellite).toBe(false)
     expect(result.current.currentUrl).toBe(TILE_URLS.dark)
     expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.carto)
+    expect(result.current.currentAttribution).toContain('target="_blank"')
+    expect(result.current.currentAttribution).toContain('rel="noopener noreferrer"')
     expect(result.current.currentSubdomains).toEqual(CARTO_SUBDOMAINS)
     expect(result.current.mapClassName).toBe('map-base')
     expect(result.current.tileClassName).toBe('leaflet-tiles-base')
@@ -27,11 +29,12 @@ describe('useMapTiles hook', () => {
 
     const { result } = renderHook(() => useMapTiles())
     expect(result.current.currentUrl).toBe(TILE_URLS.light)
+    expect(result.current.currentSubdomains).toEqual(CARTO_SUBDOMAINS)
     expect(result.current.mapClassName).toBe('map-base')
     expect(result.current.tileClassName).toBe('leaflet-tiles-base')
   })
 
-  it('toggles satellite mode on and off and updates classes and storage', () => {
+  it('toggles satellite mode on and off and updates classes, subdomains, and storage', () => {
     const { result } = renderHook(() => useMapTiles())
 
     act(() => {
@@ -41,6 +44,7 @@ describe('useMapTiles hook', () => {
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
     expect(result.current.currentAttribution).toBe(TILE_ATTRIBUTION.satellite)
+    expect(result.current.currentSubdomains).toBeUndefined()
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
     expect(localStorage.getItem('map-satellite')).toBe('1')
@@ -51,6 +55,7 @@ describe('useMapTiles hook', () => {
 
     expect(result.current.satellite).toBe(false)
     expect(result.current.currentUrl).toBe(TILE_URLS.dark)
+    expect(result.current.currentSubdomains).toEqual(CARTO_SUBDOMAINS)
     expect(result.current.mapClassName).toBe('map-base')
     expect(result.current.tileClassName).toBe('leaflet-tiles-base')
     expect(localStorage.getItem('map-satellite')).toBe('0')
@@ -62,6 +67,7 @@ describe('useMapTiles hook', () => {
     const { result } = renderHook(() => useMapTiles())
     expect(result.current.satellite).toBe(true)
     expect(result.current.currentUrl).toBe(TILE_URLS.satellite)
+    expect(result.current.currentSubdomains).toBeUndefined()
     expect(result.current.mapClassName).toBe('map-satellite')
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
   })
