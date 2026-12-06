@@ -7,6 +7,7 @@
     "close": "Kapat",
     "back": "Geri",
     "refresh": "Yenile",
+    "refreshPrompt": "Yenile?",
     "unknown": "Bilinmiyor",
     "noData": "Veri bulunamadı.",
     "menu": "Menü",
@@ -92,6 +93,8 @@
     "systemAnnouncements": "Sistem Uyarıları",
     "stopListFailed": "Durak listesi yüklenemedi",
     "lastUpdated": "güncelleme: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "önbellek: {{time}}",
     "lagTitle": "İETT veri gecikmesi",
     "lagExplanationAria": "Neden iki farklı saat var?",
     "systemAnnouncementType": "Sistem Genel Duyuru",
@@ -106,7 +109,16 @@
     "mathMismatchWarningDesc": "Fiziksel uyuşmazlık: İETT ışınlanmayı icat etmediyse veya Ekrem İmamoğlu otobüsü helikopterle getirmiyorsa bu aracın bu sürede gelmesi imkansız.",
     "staleWarningDesc": "Gecikmeli veri: Otobüsün GPS sinyali uzun süredir alınamıyor. Konum ve ETA güncel olmayabilir.",
     "directions": "Yol Tarifi Al",
-    "heightAdjust": "Harita yüksekliğini ayarla"
+    "heightAdjust": "Harita yüksekliğini ayarla",
+    "moreActions": "Seçenekler",
+    "showMap": "Haritayı Göster",
+    "hideMap": "Haritayı Gizle",
+    "showList": "Listeyi Göster",
+    "releaseToHideMap": "Haritayı gizlemek için bırak",
+    "releaseToExpandMap": "Tam ekran harita için bırak",
+    "addFavorite": "Favorilere Ekle",
+    "removeFavorite": "Favorilerden Çıkar",
+    "forceRefresh": "Zorla Yenile"
   },
   "routes": {
     "title": "Hat",
@@ -220,7 +232,6 @@
     "apiBasePlaceholder": "https://iett-middle.yourdomain.com (boş = aynı origin)",
     "apiBaseHint": "Boş bırakırsanız PWA ile aynı origin kullanılır",
     "refreshInterval": "Yenileme Aralığı (saniye)",
-    "autoLocate": "Otomatik Konum",
     "saved": "✓ Ayarlar kaydedildi",
     "locationEnabled": "Konum etkin",
     "locationDisabled": "Konum devre dışı",
@@ -253,7 +264,6 @@
     "requestGpsModal": "GPS İzni İste",
     "revokeGpsModal": "İzni Geri Al (Sahte Konum Kullan)",
     "privacyPolicy": "Gizlilik Politikası",
-    "autoLocateDesc": "Yakın Duraklar açılınca GPS'le otomatik konumla (yalnızca izin verilmişse)",
     "timestampMode": "Güncelleme Zamanı Gösterimi",
     "timestampBoth": "Her İkisi (2 dk önce - 14:05)",
     "timestampRelative": "Sadece Göreceli (2 dk önce)",
@@ -270,9 +280,28 @@
     "hapticFeedback": "Dokunsal Geri Bildirim (Haptik)",
     "hapticFeedbackDesc": "Önemli butonlara ve seçimlere dokunulduğunda hafif titreşim verir.",
     "hapticFeedbackNotSupported": "Cihazınız dokunsal geri bildirimi desteklemiyor.",
+    "hideBottomBar": "Alt Gezinme Çubuğunu Gizle",
+    "hideBottomBarDesc": "Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.",
     "changelog": "Sürüm Geçmişi",
     "showUpdateBanner": "Güncelleme Bildirimi Çubuğu",
-    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster"
+    "showUpdateBannerDesc": "Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster",
+    "showTimebar": "Zaman & Yenileme Çubuğunu Göster",
+    "showTimebarDesc": "Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.",
+    "stopMapSplitMode": "Durak Haritası Bölünmüş Görünümü",
+    "stopMapSplitModeDesc": "Otomatik modda küçük ekranlarda harita gizlenip tam liste açılır; tek tıkla haritaya geçilebilir.",
+    "splitAuto": "Otomatik",
+    "splitAlways": "Her Zaman",
+    "splitListFirst": "Önce Liste",
+    "arrivalListDensity": "Varış Listesi Görünümü",
+    "arrivalListDensityDesc": "Kompakt görünüm kenar boşluklarını daraltıp küçük ekranlarda daha fazla otobüs sığdırır.",
+    "densityComfortable": "Standart",
+    "densityCompact": "Kompakt",
+    "pageTransitions": "Sayfa Geçiş Animasyonları",
+    "pageTransitionsDesc": "Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.",
+    "mapColorFilter": "Harita Renk Filtresi",
+    "mapColorFilterDesc": "Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.",
+    "useSatellite": "Uydu Haritası Kullan",
+    "useSatelliteDesc": "Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur."
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -447,7 +476,10 @@
     "pwaTab": "Geliştiriciden",
     "pwaEmpty": "Aktif bir bildirim bulunmuyor.",
     "changelogTitle": "Sürüm Geçmişi & Yenilikler",
-    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları"
+    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları",
+    "sectionServiceAlerts": "Sefer Uyarıları",
+    "sectionRecentOfficial": "Son İETT Duyuruları",
+    "sectionResources": "Kaynaklar"
   },
   "pinned": {
     "remove": "Kaldır",
@@ -457,7 +489,8 @@
   },
   "orientation": {
     "title": "Lütfen Cihazınızı Dikey Konuma Getirin",
-    "desc": "Bu uygulama yalnızca dikey kullanım için optimize edilmiştir."
+    "desc": "Bu uygulama yalnızca dikey kullanım için optimize edilmiştir.",
+    "continueAnyway": "Yine de devam et"
   },
   "updateBanner": {
     "message": "✨ Uygulama güncellendi (v{{old}} > v{{new}})",

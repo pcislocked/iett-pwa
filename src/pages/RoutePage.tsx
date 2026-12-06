@@ -427,7 +427,7 @@ export default function RoutePage() {
   const favorited = isFavorite(favItem)
 
   
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
 
   if (!hatKodu) return null
 
@@ -470,9 +470,9 @@ export default function RoutePage() {
   ]
 
   return (
-    <div className="flex flex-col min-h-screen">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted ios-top-safe">
+      <div className="shrink-0 z-40 bg-surface-card border-b border-surface-muted ios-top-safe">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
@@ -543,7 +543,8 @@ export default function RoutePage() {
       </div>
 
       {/* Body */}
-      <div className="flex-1 max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div className="max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
 
         {/* Timetable tab */}
         {tab === 'schedule' && (
@@ -592,6 +593,7 @@ export default function RoutePage() {
                   className={tileClassName}
                   attribution={currentAttribution}
                   url={currentUrl}
+                  {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
                   keepBuffer={2}
                   updateWhenIdle={true}
                   updateWhenZooming={false}
@@ -721,6 +723,7 @@ export default function RoutePage() {
             ))}
           </div>
         )}
+      </div>
       </div>
 
       <RouteInfoModal

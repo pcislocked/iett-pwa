@@ -38,7 +38,7 @@ const BADGE_STYLES: Record<
   },
   official: {
     badge: 'bg-blue-500/15 text-blue-800 dark:text-blue-300 border-blue-500/30',
-    card: 'border-surface-border hover:border-surface-muted bg-surface-card/70 dark:bg-surface-elevated/40',
+    card: 'border-surface-border hover:border-brand-500/40 bg-surface-card',
     close: 'text-text-muted hover:text-text-primary hover:bg-surface-muted',
   },
 }

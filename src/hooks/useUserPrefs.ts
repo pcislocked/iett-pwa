@@ -23,6 +23,9 @@ export interface FavStop {
   nick?: string
 }
 
+export type StopMapSplitMode = 'auto' | 'always-split' | 'list-first'
+export type ArrivalListDensity = 'comfortable' | 'compact'
+
 export interface UserPrefs {
   pinnedStops: PinnedStop[]
   favStops: FavStop[]
@@ -34,11 +37,27 @@ export interface UserPrefs {
   gpsConsent: 'pending' | 'granted' | 'denied'
   timestampMode: 'relative' | 'absolute' | 'both'
   timebarFormat: 'standard' | 'compact' | 'emoji'
+  showTimebar: boolean
   showCurrentTime: boolean
   keepScreenAwake: boolean
   showUpdateBanner: boolean
   hapticFeedback: boolean
+  hideBottomBar: boolean
+  stopMapSplitMode: StopMapSplitMode
+  arrivalListDensity: ArrivalListDensity
+  pageTransitions: boolean
+  mapColorFilter: boolean
   exportedAt?: string
+}
+
+export function applyMapColorFilter(enabled: boolean): void {
+  if (typeof document === 'undefined') return
+  document.documentElement.setAttribute('data-map-filter', enabled ? 'on' : 'off')
+}
+
+export function prefersReducedMotionFromBrowser(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export const PINNED_STOPS_MAX = 7
@@ -54,10 +73,16 @@ export const DEFAULT_PREFS: UserPrefs = {
   gpsConsent: 'pending',
   timestampMode: 'both',
   timebarFormat: 'standard',
+  showTimebar: false,
   showCurrentTime: false,
   keepScreenAwake: false,
   showUpdateBanner: true,
   hapticFeedback: true,
+  hideBottomBar: false,
+  stopMapSplitMode: 'auto',
+  arrivalListDensity: 'comfortable',
+  pageTransitions: true,
+  mapColorFilter: true,
 }
 
 export interface BackupAnnouncementsData {
@@ -99,7 +124,10 @@ export interface ImportResult {
 }
 
 function createDefaultPrefs(): UserPrefs {
-  return { ...DEFAULT_PREFS }
+  return {
+    ...DEFAULT_PREFS,
+    pageTransitions: !prefersReducedMotionFromBrowser(),
+  }
 }
 
 const KEY = 'iett-prefs'
@@ -151,10 +179,26 @@ export function coercePrefs(raw: unknown): UserPrefs {
     timebarFormat: (r.timebarFormat === 'compact' || r.timebarFormat === 'emoji' || r.timebarFormat === 'standard')
       ? r.timebarFormat
       : 'standard',
+    // Global fresh-install default is false; existing configs upgrading without this key preserve true.
+    showTimebar: typeof r.showTimebar === 'boolean' ? r.showTimebar : true,
     showCurrentTime: typeof r.showCurrentTime === 'boolean' ? r.showCurrentTime : false,
     keepScreenAwake: typeof r.keepScreenAwake === 'boolean' ? r.keepScreenAwake : false,
     showUpdateBanner: typeof r.showUpdateBanner === 'boolean' ? r.showUpdateBanner : true,
     hapticFeedback: typeof r.hapticFeedback === 'boolean' ? r.hapticFeedback : true,
+    hideBottomBar: typeof r.hideBottomBar === 'boolean' ? r.hideBottomBar : false,
+    stopMapSplitMode:
+      r.stopMapSplitMode === 'always-split' || r.stopMapSplitMode === 'list-first' || r.stopMapSplitMode === 'auto'
+        ? r.stopMapSplitMode
+        : 'auto',
+    arrivalListDensity:
+      r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
+        ? r.arrivalListDensity
+        : 'comfortable',
+    pageTransitions:
+      typeof r.pageTransitions === 'boolean'
+        ? r.pageTransitions
+        : !prefersReducedMotionFromBrowser(),
+    mapColorFilter: typeof r.mapColorFilter === 'boolean' ? r.mapColorFilter : true,
     exportedAt: typeof r.exportedAt === 'string' ? r.exportedAt : undefined,
   }
 }
@@ -199,6 +243,10 @@ export function useUserPrefs() {
   useEffect(() => {
     prefsRef.current = prefs
   }, [prefs])
+
+  useEffect(() => {
+    applyMapColorFilter(prefs.mapColorFilter)
+  }, [prefs.mapColorFilter])
 
   useEffect(() => {
     const syncListener = (next: UserPrefs) => {
@@ -329,6 +377,30 @@ export function useUserPrefs() {
 
   const setHapticFeedback = useCallback((enabled: boolean) => {
     patch((p) => ({ ...p, hapticFeedback: enabled }))
+  }, [patch])
+
+  const setHideBottomBar = useCallback((hide: boolean) => {
+    patch((p) => ({ ...p, hideBottomBar: hide }))
+  }, [patch])
+
+  const setShowTimebar = useCallback((show: boolean) => {
+    patch((p) => ({ ...p, showTimebar: show }))
+  }, [patch])
+
+  const setStopMapSplitMode = useCallback((mode: StopMapSplitMode) => {
+    patch((p) => ({ ...p, stopMapSplitMode: mode }))
+  }, [patch])
+
+  const setArrivalListDensity = useCallback((density: ArrivalListDensity) => {
+    patch((p) => ({ ...p, arrivalListDensity: density }))
+  }, [patch])
+
+  const setPageTransitions = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, pageTransitions: enabled }))
+  }, [patch])
+
+  const setMapColorFilter = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, mapColorFilter: enabled }))
   }, [patch])
 
   const resetConsent = useCallback(() => {
@@ -671,10 +743,16 @@ export function useUserPrefs() {
     setGpsConsent,
     setTimestampMode,
     setTimebarFormat,
+    setShowTimebar,
     setShowCurrentTime,
     setKeepScreenAwake,
     setShowUpdateBanner,
     setHapticFeedback,
+    setHideBottomBar,
+    setStopMapSplitMode,
+    setArrivalListDensity,
+    setPageTransitions,
+    setMapColorFilter,
     resetConsent,
   }
 }

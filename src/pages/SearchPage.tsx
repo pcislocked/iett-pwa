@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type StopSearchResult, type RouteSearchResult } from '@/api/client'
-import { addRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
+import { scheduleAddRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { useFavorites } from '@/hooks/useFavorites'
+import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
 import { parseIettShare } from '@/utils/urlResolver'
+import CompactBackButton from '@/components/CompactBackButton'
+import pkg from '../../package.json'
 
 type SearchResult =
   | ({ kind: 'stop' } & StopSearchResult)
@@ -20,15 +23,27 @@ export default function SearchPage() {
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
   const [results, setResults] = useState<SearchResult[]>([])
   const [loading, setLoading] = useState(false)
-  const [recents, setRecents] = useState<RecentSearch[]>([])
+  // Initialize synchronously so enter/exit crossfade never flashes an empty recents list
+  const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+  const { prefs } = useUserPrefs()
   const { favorites } = useFavorites()
   const favStops = favorites.filter((f) => f.kind === 'stop')
   const favRoutes = favorites.filter((f) => f.kind === 'route')
 
+  // Delay persisting clicked items past the exit transition (~270ms) so neither the live view
+  // nor App's exiting snapshot reorders a clicked recent search to position 0 on the final frame.
+  const saveRecentForExit = (item: RecentSearch) => {
+    const shouldDelay = prefs.pageTransitions && !prefersReducedMotionFromBrowser()
+    scheduleAddRecent(item, shouldDelay ? 270 : 0)
+  }
+
   useEffect(() => {
-    setRecents(getRecent())
-    // slight delay to avoid fighting page-transition animation
-    const id = setTimeout(() => inputRef.current?.focus(), 120)
+    // Delay focus slightly so it doesn't fight crossfade; preventScroll avoids jump; never focus exiting overlay
+    const id = setTimeout(() => {
+      if (!inputRef.current?.closest('[data-dpad-exiting="true"]')) {
+        inputRef.current?.focus({ preventScroll: true })
+      }
+    }, 160)
     return () => clearTimeout(id)
   }, [])
 
@@ -129,17 +144,16 @@ export default function SearchPage() {
   }, [query])
 
   function handleSelect(r: SearchResult) {
-    setQuery('')
-    setResults([])
+    const fadeState = { transition: 'fade' }
     if (r.kind === 'stop-direct') {
-      addRecent({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
-      navigate(`/stops/${r.dcode}`)
+      saveRecentForExit({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
+      navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else if (r.kind === 'stop') {
-      addRecent({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
-      navigate(`/stops/${r.dcode}`)
+      saveRecentForExit({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
+      navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else {
-      addRecent({ kind: 'route', code: r.hat_kodu, name: r.name })
-      navigate(`/routes/${r.hat_kodu}`)
+      saveRecentForExit({ kind: 'route', code: r.hat_kodu, name: r.name })
+      navigate(`/routes/${r.hat_kodu}`, { state: fadeState })
     }
   }
 
@@ -147,70 +161,96 @@ export default function SearchPage() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {/* ── Search input ─────────────────────────────────────────────────── */}
-      <div className="px-4 safe-area-pt pt-4 pb-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            runInstantSearch()
-          }}
-          className="relative"
-        >
-          <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none"
-               fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round"
-                  d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-          </svg>
-          <input
-            ref={inputRef}
-            type="search"
-            inputMode="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                runInstantSearch()
-              }
+      {/* ── Fixed Title bar + Search input (pixel-aligned with Home.tsx) ─── */}
+      <div className="shrink-0 bg-[var(--color-bg)]">
+        <div className="page-container">
+          <div className="safe-area-pt border-b border-surface-border">
+            <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0 h-8">
+                <CompactBackButton testId="search-back-btn" />
+                <h1 className="text-xl font-bold text-text-primary tracking-tight truncate">
+                  {t('nav.search', { defaultValue: 'Arama' })}
+                </h1>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {pkg.version.startsWith('0.') && (
+                  <span className="bg-amber-500/20 text-amber-800 dark:text-amber-400 border border-amber-500/30 dark:border-transparent text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">Beta</span>
+                )}
+                <span className="text-text-muted font-mono text-xs">v{pkg.version}</span>
+              </div>
+            </div>
+          </div>
+
+        <div className="px-4 max-[300px]:px-2 pt-3 pb-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              runInstantSearch()
             }}
-            onPaste={(e) => {
-              const pasted = e.clipboardData.getData('text')
-              if (pasted && (pasted.includes('iett.istanbul') || pasted.includes('hkod=') || pasted.includes('dkod='))) {
-                const resolved = parseIettShare(pasted)
-                if (resolved?.kind === 'route') {
+            className="relative"
+          >
+            <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted pointer-events-none"
+                 fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round"
+                    d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+            </svg>
+            <input
+              ref={inputRef}
+              type="search"
+              inputMode="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
                   e.preventDefault()
-                  addRecent({ kind: 'route', code: resolved.code, name: resolved.code })
-                  navigate(`/routes/${encodeURIComponent(resolved.code)}`)
-                } else if (resolved?.kind === 'stop') {
+                  runInstantSearch()
+                } else if (e.key === 'Escape' && query.length > 0) {
                   e.preventDefault()
-                  addRecent({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
-                  navigate(`/stops/${encodeURIComponent(resolved.code)}`)
+                  setQuery('')
+                  setResults([])
                 }
-              }
-            }}
-            placeholder={t('search.placeholder', { defaultValue: 'Hat kodu, durak adı veya numara...' })}
-            aria-label={t('search.placeholder', { defaultValue: 'Hat kodu, durak adı veya numara...' })}
-            className="w-full bg-surface-card border border-surface-border rounded-2xl
-                       pl-11 pr-10 py-3.5 text-text-primary placeholder-slate-500 text-[15px]
-                       focus:outline-none focus:ring-2 focus:ring-brand-500"
-          />
-          {query.length > 0 && (
-            <button
-              type="button"
-              onClick={() => { setQuery(''); setResults([]); inputRef.current?.focus() }}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-secondary"
-              aria-label={t('common.clear', { defaultValue: 'Temizle' })}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-        </form>
+              }}
+              onPaste={(e) => {
+                const pasted = e.clipboardData.getData('text')
+                if (pasted && (pasted.includes('iett.istanbul') || pasted.includes('hkod=') || pasted.includes('dkod='))) {
+                  const resolved = parseIettShare(pasted)
+                  if (resolved?.kind === 'route') {
+                    e.preventDefault()
+                    saveRecentForExit({ kind: 'route', code: resolved.code, name: resolved.code })
+                    navigate(`/routes/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
+                  } else if (resolved?.kind === 'stop') {
+                    e.preventDefault()
+                    saveRecentForExit({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
+                    navigate(`/stops/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
+                  }
+                }
+              }}
+              placeholder={t('search.placeholder', { defaultValue: 'Hat kodu, durak adı veya numara...' })}
+              aria-label={t('search.placeholder', { defaultValue: 'Hat kodu, durak adı veya numara...' })}
+              className="w-full bg-surface-card border border-surface-border rounded-2xl
+                         pl-11 pr-10 py-3.5 text-text-primary placeholder-slate-500 text-[15px]
+                         transition-shadow duration-200 focus:outline-none focus:ring-2 focus:ring-brand-500"
+            />
+            {query.length > 0 && (
+              <button
+                type="button"
+                onClick={() => { setQuery(''); setResults([]); inputRef.current?.focus() }}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-secondary"
+                aria-label={t('common.clear', { defaultValue: 'Temizle' })}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </form>
+        </div>
+        </div>
       </div>
 
       {/* ── Results or discovery ─────────────────────────────────────────── */}
-      <div className="flex-1 overflow-y-auto px-4 pb-4">
+      <div className="flex-1 overflow-y-auto">
+        <div className="page-container px-4 max-[300px]:px-2 pb-4">
         {showResults ? (
           /* Search results list */
           loading ? (
@@ -295,9 +335,10 @@ export default function SearchPage() {
                     <button
                       key={`${r.kind}-${r.code}`}
                       onClick={() => {
-                        addRecent(r)
-                        setRecents(getRecent())
-                        navigate(r.kind === 'stop' ? `/stops/${r.code}` : `/routes/${r.code}`)
+                        saveRecentForExit(r)
+                        navigate(r.kind === 'stop' ? `/stops/${r.code}` : `/routes/${r.code}`, {
+                          state: { transition: 'fade' },
+                        })
                       }}
                       className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
@@ -328,7 +369,7 @@ export default function SearchPage() {
                   {favStops.map((stop) => (
                     <button
                       key={stop.dcode}
-                      onClick={() => navigate(`/stops/${stop.dcode}`)}
+                      onClick={() => navigate(`/stops/${stop.dcode}`, { state: { transition: 'fade' } })}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
                     >
@@ -354,7 +395,7 @@ export default function SearchPage() {
                   {favRoutes.map((fav) => (
                     <button
                       key={fav.hat_kodu}
-                      onClick={() => navigate(`/routes/${fav.hat_kodu}`)}
+                      onClick={() => navigate(`/routes/${fav.hat_kodu}`, { state: { transition: 'fade' } })}
                       className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-muted
                                  active:bg-surface-muted transition-colors text-left"
                     >
@@ -378,6 +419,7 @@ export default function SearchPage() {
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   )

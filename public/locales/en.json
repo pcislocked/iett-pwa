@@ -7,6 +7,7 @@
     "close": "Close",
     "back": "Back",
     "refresh": "Refresh",
+    "refreshPrompt": "Refresh?",
     "unknown": "Unknown",
     "noData": "No data found.",
     "menu": "Menu",
@@ -92,6 +93,8 @@
     "systemAnnouncements": "System Warnings",
     "stopListFailed": "Failed to load stop list",
     "lastUpdated": "updated: {{time}}",
+    "gpsUpdated": "gps: {{time}}",
+    "cacheUpdated": "cache: {{time}}",
     "lagTitle": "IETT data lag",
     "lagExplanationAria": "Why are there two different times?",
     "systemAnnouncementType": "System Announcement",
@@ -106,7 +109,16 @@
     "mathMismatchWarningDesc": "Math Mismatch: Unless IETT has invented teleportation or Ekrem İmamoğlu is airlifting the bus via helicopter, it is physically impossible for this vehicle to arrive in this time.",
     "staleWarningDesc": "Stale Data: The bus GPS signal has not been received for a long time. Location and ETA may not be up-to-date.",
     "directions": "Get Directions",
-    "heightAdjust": "Adjust map height"
+    "heightAdjust": "Adjust map height",
+    "moreActions": "Actions",
+    "showMap": "Show Map",
+    "hideMap": "Hide Map",
+    "showList": "Show List",
+    "releaseToHideMap": "Release to hide map",
+    "releaseToExpandMap": "Release for full-screen map",
+    "addFavorite": "Add to Favorites",
+    "removeFavorite": "Remove from Favorites",
+    "forceRefresh": "Force Refresh"
   },
   "routes": {
     "title": "Route",
@@ -220,7 +232,6 @@
     "apiBasePlaceholder": "https://iett-middle.yourdomain.com (empty = same origin)",
     "apiBaseHint": "If left empty, PWA uses the same origin",
     "refreshInterval": "Refresh Interval (seconds)",
-    "autoLocate": "Auto Locate",
     "saved": "✓ Settings saved",
     "locationEnabled": "Location enabled",
     "locationDisabled": "Location disabled",
@@ -253,7 +264,6 @@
     "requestGpsModal": "Request GPS Permission",
     "revokeGpsModal": "Revoke Permission (Use Mock Location)",
     "privacyPolicy": "Privacy Policy",
-    "autoLocateDesc": "Automatically locate with GPS when Nearby Stops is opened (if permitted)",
     "timestampMode": "Timestamp Display Mode",
     "timestampBoth": "Both (2 mins ago - 14:05)",
     "timestampRelative": "Relative Only (2 mins ago)",
@@ -270,9 +280,28 @@
     "hapticFeedback": "Haptic Feedback",
     "hapticFeedbackDesc": "Provides subtle vibration feedback on key buttons and tab switches.",
     "hapticFeedbackNotSupported": "Your device or browser does not support haptic feedback.",
+    "hideBottomBar": "Hide Bottom Navigation Bar",
+    "hideBottomBarDesc": "Hides the bottom bar and displays a quick search bar at the top of the home screen. Enabled automatically on very small screens.",
     "changelog": "Changelog",
     "showUpdateBanner": "App Update Banner",
-    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed"
+    "showUpdateBannerDesc": "Show a notification banner on the home screen when a new version is installed",
+    "showTimebar": "Show Time & Refresh Bar",
+    "showTimebarDesc": "Shows the GPS/cache timestamp and refresh strip on stop and vehicle views.",
+    "stopMapSplitMode": "Stop Map Split View",
+    "stopMapSplitModeDesc": "In Auto mode, tiny screens open list-only without a squeezed map; tap once to view the map.",
+    "splitAuto": "Auto",
+    "splitAlways": "Always Split",
+    "splitListFirst": "List First",
+    "arrivalListDensity": "Arrival List View",
+    "arrivalListDensityDesc": "Compact view tightens margins to fit more buses on smaller screens.",
+    "densityComfortable": "Standard",
+    "densityCompact": "Compact",
+    "pageTransitions": "Page Transition Animations",
+    "pageTransitionsDesc": "Enables transition animations between search, stop, and route screens. Follows your browser's reduced-motion setting by default.",
+    "mapColorFilter": "Map Color Filter",
+    "mapColorFilterDesc": "Applies theme-tuned brightness, contrast, and saturation adjustments to map and satellite tiles.",
+    "useSatellite": "Use Satellite Map",
+    "useSatelliteDesc": "Uses satellite imagery on maps by default. There is no major difference in data usage since the standard map also downloads raster tiles."
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -447,7 +476,10 @@
     "pwaTab": "From Developer",
     "pwaEmpty": "No active announcements.",
     "changelogTitle": "Version History & Changelog",
-    "changelogDesc": "App updates and release notes"
+    "changelogDesc": "App updates and release notes",
+    "sectionServiceAlerts": "Service Alerts",
+    "sectionRecentOfficial": "Recent IETT Announcements",
+    "sectionResources": "Resources"
   },
   "pinned": {
     "remove": "Remove",
@@ -457,7 +489,8 @@
   },
   "orientation": {
     "title": "Please Rotate to Portrait",
-    "desc": "iett-pwa is optimized for portrait mode only."
+    "desc": "iett-pwa is optimized for portrait mode only.",
+    "continueAnyway": "Continue anyway"
   },
   "updateBanner": {
     "message": "✨ App updated (v{{old}} > v{{new}})",

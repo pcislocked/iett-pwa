@@ -12,6 +12,7 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 import CanvasFleetLayer from '@/components/CanvasFleetLayer'
 import MapSearchPanel from '@/components/MapSearchPanel'
 import MapTileToggle from '@/components/MapTileToggle'
+import CompactBackButton from '@/components/CompactBackButton'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
@@ -192,7 +193,7 @@ export default function MapPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const mapRef = useRef<L.Map | null>(null)
-  const { currentUrl, currentAttribution, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
   const { prefs } = useUserPrefs()
 
@@ -550,6 +551,12 @@ export default function MapPage() {
 
   return (
     <div className="relative flex flex-col overflow-hidden h-full bg-[#1e1e1e]">
+      <div className="absolute top-3 left-3 z-[1000] safe-area-pt">
+        <CompactBackButton
+          testId="map-back-btn"
+          className="!ml-0 bg-surface-card/90 backdrop-blur border border-surface-border shadow-lg"
+        />
+      </div>
 
       {/* ── IBB Error Modal ── */}
       {fleetError && fleetVisible && (
@@ -587,6 +594,7 @@ export default function MapPage() {
           className={tileClassName}
           url={currentUrl}
           attribution={currentAttribution}
+          {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}

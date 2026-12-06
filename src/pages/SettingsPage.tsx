@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { ensureCurrentVersionStored, resetVersionBannerStorage } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
+import CompactBackButton from '@/components/CompactBackButton'
+import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import { useTranslation } from 'react-i18next'
 import { useTheme, type Theme } from '@/hooks/useTheme'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
@@ -56,7 +58,7 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
 
 function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: number, initialLon: number, onPick: (lat: number, lon: number) => void }) {
   
-  const { currentUrl, currentAttribution, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } = useMapTiles()
   const customIcon = L.divIcon({
     className: '',
     html: `<div style="background:#f97316;border-radius:50%;width:18px;height:18px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(249,115,22,0.35)"></div>`,
@@ -90,6 +92,7 @@ function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: nu
           className={tileClassName}
           attribution={currentAttribution}
           url={currentUrl}
+          {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}
@@ -115,11 +118,18 @@ export default function SettingsPage() {
     setGpsConsent,
     setTimestampMode,
     setTimebarFormat,
+    setShowTimebar,
     setShowCurrentTime,
     setKeepScreenAwake,
     setShowUpdateBanner,
     setHapticFeedback,
+    setHideBottomBar,
+    setStopMapSplitMode,
+    setArrivalListDensity,
+    setPageTransitions,
+    setMapColorFilter,
   } = useUserPrefs()
+  const { satellite, setSatelliteMode } = useMapTiles()
   const fileRef = useRef<HTMLInputElement>(null)
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
   const [importNotice, setImportNotice] = useState<string | null>(null)
@@ -200,8 +210,11 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="max-w-lg mx-auto px-4 py-8 pb-6 flex flex-col gap-6">
-      <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
+    <div className="page-container px-4 py-8 pb-6 flex flex-col gap-6">
+      <div className="flex items-center gap-3">
+        <CompactBackButton testId="settings-back-btn" />
+        <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
+      </div>
 
       <div className="card flex flex-col gap-4">
         <div>
@@ -275,30 +288,6 @@ export default function SettingsPage() {
           />
         </div>
 
-        <div className="flex items-center justify-between">
-          <div>
-            <p id="autoLocate-label" className="text-sm text-text-secondary font-medium">{t('settings.autoLocate', { defaultValue: 'Otomatik Konum' })}</p>
-            <p className="text-xs text-text-muted mt-0.5">
-              {t('settings.autoLocateDesc', { defaultValue: 'Yakın Duraklar açılınca GPS\'le otomatik konumla (yalnızca izin verilmişse)' })}
-            </p>
-          </div>
-          <button
-            role="switch"
-            aria-checked={settings.autoLocate}
-            aria-labelledby="autoLocate-label"
-            onClick={() => setSettings((s) => ({ ...s, autoLocate: !s.autoLocate }))}
-            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-              settings.autoLocate ? 'bg-brand-600' : 'bg-surface-muted'
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                settings.autoLocate ? 'translate-x-5' : 'translate-x-0'
-              }`}
-            />
-          </button>
-        </div>
-
         {/* Nearby Settings */}
         <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
           <div>
@@ -332,61 +321,146 @@ export default function SettingsPage() {
         </div>
         {/* Timestamp Settings */}
         <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
-          <div>
-            <label htmlFor="timestampMode" className="text-sm text-text-secondary block mb-1">
-              {t('settings.timestampMode', { defaultValue: 'Güncelleme Zamanı Gösterimi' })}
-            </label>
-            <select
-              id="timestampMode"
-              value={prefs.timestampMode}
-              onChange={(e) => setTimestampMode(e.target.value as 'relative' | 'absolute' | 'both')}
-              className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
-            >
-              <option value="both">{t('settings.timestampBoth', { defaultValue: 'Her İkisi (2 dk önce - 14:05)' })}</option>
-              <option value="relative">{t('settings.timestampRelative', { defaultValue: 'Sadece Göreceli (2 dk önce)' })}</option>
-              <option value="absolute">{t('settings.timestampAbsolute', { defaultValue: 'Sadece Tam Saat (14:05)' })}</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="timebarFormat" className="text-sm text-text-secondary block mb-1">
-              {t('settings.timebarFormat', { defaultValue: 'Zaman Barı Formatı' })}
-            </label>
-            <select
-              id="timebarFormat"
-              value={prefs.timebarFormat}
-              onChange={(e) => setTimebarFormat(e.target.value as 'standard' | 'compact' | 'emoji')}
-              className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
-            >
-              <option value="standard">{t('settings.timebarStandard', { defaultValue: 'Standart / Uzun (güncelleme: 4 sn önce)' })}</option>
-              <option value="compact">{t('settings.timebarCompact', { defaultValue: 'Kısa Format (-4s)' })}</option>
-              <option value="emoji">{t('settings.timebarEmoji', { defaultValue: 'Emoji Formatı (🔄 -4s / 📡 -12s)' })}</option>
-            </select>
-          </div>
-
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <p id="showCurrentTime-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.showCurrentTime', { defaultValue: 'Canlı Saati Göster (hh:mm:ss)' })}
+              <p id="showTimebar-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.showTimebar', { defaultValue: 'Zaman & Yenileme Çubuğunu Göster' })}
               </p>
-              <p className="text-xs text-text-muted mt-0.5">
-                {t('settings.showCurrentTimeDesc', { defaultValue: 'Durak ve Araç zaman barında mevcut saati canlı gösterir' })}
+              <p id="showTimebar-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.showTimebarDesc', {
+                  defaultValue: 'Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.',
+                })}
               </p>
             </div>
             <button
+              type="button"
               role="switch"
-              aria-checked={prefs.showCurrentTime}
-              aria-labelledby="showCurrentTime-label"
-              onClick={() => setShowCurrentTime(!prefs.showCurrentTime)}
+              aria-checked={prefs.showTimebar}
+              aria-labelledby="showTimebar-label"
+              aria-describedby="showTimebar-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setShowTimebar(!prefs.showTimebar)
+              }}
               className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.showCurrentTime ? 'bg-brand-600' : 'bg-surface-muted'
+                prefs.showTimebar ? 'bg-brand-600' : 'bg-surface-muted'
               }`}
             >
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.showCurrentTime ? 'translate-x-5' : 'translate-x-0'
+                  prefs.showTimebar ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>
+          </div>
+
+          <div className={`flex flex-col gap-4 transition-opacity ${prefs.showTimebar ? '' : 'opacity-50'}`}>
+            <div>
+              <label htmlFor="timestampMode" className="text-sm text-text-secondary block mb-1">
+                {t('settings.timestampMode', { defaultValue: 'Güncelleme Zamanı Gösterimi' })}
+              </label>
+              <select
+                id="timestampMode"
+                value={prefs.timestampMode}
+                onChange={(e) => setTimestampMode(e.target.value as 'relative' | 'absolute' | 'both')}
+                className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
+              >
+                <option value="both">{t('settings.timestampBoth', { defaultValue: 'Her İkisi (2 dk önce - 14:05)' })}</option>
+                <option value="relative">{t('settings.timestampRelative', { defaultValue: 'Sadece Göreceli (2 dk önce)' })}</option>
+                <option value="absolute">{t('settings.timestampAbsolute', { defaultValue: 'Sadece Tam Saat (14:05)' })}</option>
+              </select>
+            </div>
+            <div>
+              <label htmlFor="timebarFormat" className="text-sm text-text-secondary block mb-1">
+                {t('settings.timebarFormat', { defaultValue: 'Zaman Barı Formatı' })}
+              </label>
+              <select
+                id="timebarFormat"
+                value={prefs.timebarFormat}
+                onChange={(e) => setTimebarFormat(e.target.value as 'standard' | 'compact' | 'emoji')}
+                className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
+              >
+                <option value="standard">{t('settings.timebarStandard', { defaultValue: 'Standart / Uzun (güncelleme: 4 sn önce)' })}</option>
+                <option value="compact">{t('settings.timebarCompact', { defaultValue: 'Kısa Format (-4s)' })}</option>
+                <option value="emoji">{t('settings.timebarEmoji', { defaultValue: 'Emoji Formatı (🔄 -4s / 📡 -12s)' })}</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between">
+              <div>
+                <p id="showCurrentTime-label" className="text-sm text-text-secondary font-medium">
+                  {t('settings.showCurrentTime', { defaultValue: 'Canlı Saati Göster (hh:mm:ss)' })}
+                </p>
+                <p className="text-xs text-text-muted mt-0.5">
+                  {t('settings.showCurrentTimeDesc', { defaultValue: 'Durak ve Araç zaman barında mevcut saati canlı gösterir' })}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs.showCurrentTime}
+                aria-labelledby="showCurrentTime-label"
+                onClick={() => setShowCurrentTime(!prefs.showCurrentTime)}
+                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                  prefs.showCurrentTime ? 'bg-brand-600' : 'bg-surface-muted'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                    prefs.showCurrentTime ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
+            <div>
+              <p id="stopMapSplitMode-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.stopMapSplitMode', { defaultValue: 'Durak Haritası Bölünmüş Görünümü' })}
+              </p>
+              <p className="text-xs text-text-muted mt-0.5 mb-2.5">
+                {t('settings.stopMapSplitModeDesc', {
+                  defaultValue: 'Otomatik modda küçük ekranlarda harita gizlenip tam liste açılır; tek tıkla haritaya geçilebilir.',
+                })}
+              </p>
+              <div role="radiogroup" aria-labelledby="stopMapSplitMode-label" className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: 'auto', label: t('settings.splitAuto', { defaultValue: 'Otomatik' }) },
+                    { value: 'always-split', label: t('settings.splitAlways', { defaultValue: 'Her Zaman' }) },
+                    { value: 'list-first', label: t('settings.splitListFirst', { defaultValue: 'Önce Liste' }) },
+                  ] as { value: StopMapSplitMode; label: string }[]
+                ).map((opt) => {
+                  const active = prefs.stopMapSplitMode === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => {
+                        triggerHaptic('selection', prefs.hapticFeedback)
+                        setStopMapSplitMode(opt.value)
+                      }}
+                      className={`px-2 py-2 rounded-lg text-xs font-semibold border transition-colors text-center ${
+                        active
+                          ? 'bg-brand-600 text-white border-brand-500'
+                          : 'bg-surface border-surface-border text-text-secondary hover:border-text-muted/60'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <ArrivalDensityPicker
+              value={prefs.arrivalListDensity}
+              onChange={setArrivalListDensity}
+              hapticFeedback={prefs.hapticFeedback}
+            />
           </div>
 
           <div className="flex items-center justify-between">
@@ -450,6 +524,142 @@ export default function SettingsPage() {
               <span
                 className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
                   prefs.hapticFeedback ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="hideBottomBar-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.hideBottomBar', { defaultValue: 'Alt Gezinme Çubuğunu Gizle' })}
+              </p>
+              <p id="hideBottomBar-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.hideBottomBarDesc', { defaultValue: 'Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.' })}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.hideBottomBar}
+              aria-labelledby="hideBottomBar-label"
+              aria-describedby="hideBottomBar-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setHideBottomBar(!prefs.hideBottomBar)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.hideBottomBar ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.hideBottomBar ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="pageTransitions-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.pageTransitions', { defaultValue: 'Sayfa Geçiş Animasyonları' })}
+              </p>
+              <p id="pageTransitions-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.pageTransitionsDesc', {
+                  defaultValue:
+                    'Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-page-transitions"
+              role="switch"
+              aria-checked={prefs.pageTransitions}
+              aria-labelledby="pageTransitions-label"
+              aria-describedby="pageTransitions-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setPageTransitions(!prefs.pageTransitions)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.pageTransitions ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.pageTransitions ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="mapColorFilter-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.mapColorFilter', { defaultValue: 'Harita Renk Filtresi' })}
+              </p>
+              <p id="mapColorFilter-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.mapColorFilterDesc', {
+                  defaultValue:
+                    'Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-map-color-filter"
+              role="switch"
+              aria-checked={prefs.mapColorFilter}
+              aria-labelledby="mapColorFilter-label"
+              aria-describedby="mapColorFilter-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setMapColorFilter(!prefs.mapColorFilter)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.mapColorFilter ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.mapColorFilter ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p id="useSatellite-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.useSatellite', { defaultValue: 'Uydu Haritası Kullan' })}
+              </p>
+              <p id="useSatellite-desc" className="text-xs text-text-muted mt-0.5">
+                {t('settings.useSatelliteDesc', {
+                  defaultValue:
+                    'Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur.',
+                })}
+              </p>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-satellite-map"
+              role="switch"
+              aria-checked={satellite}
+              aria-labelledby="useSatellite-label"
+              aria-describedby="useSatellite-desc"
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setSatelliteMode(!satellite)
+              }}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                satellite ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  satellite ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

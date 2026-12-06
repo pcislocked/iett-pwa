@@ -6,6 +6,7 @@ import { api, type StopDetail, type Arrival } from '@/api/client'
 import { etaTextClass } from '@/utils/etaColor'
 import { useTranslation } from 'react-i18next'
 import { triggerHaptic } from '@/utils/haptics'
+import CompactBackButton from '@/components/CompactBackButton'
 import {
   DndContext,
   closestCenter,
@@ -187,24 +188,29 @@ export default function PinnedManagePage() {
 
   return (
     <div className="flex-1 overflow-y-auto">
-
       {/* Header */}
-      <div className="px-4 safe-area-pt mt-6 pt-4 pb-2 border-b border-surface-border flex items-center justify-between">
-        <h1 className="text-base font-bold text-text-primary">{t('home.pinnedStops', { defaultValue: 'Sabitlenmiş Duraklar' })}</h1>
-        {pinnedStops.length > 0 && (
-          <button
-            onClick={() => {
-              triggerHaptic('selection', prefs.hapticFeedback)
-              setEditing((e) => !e)
-            }}
-            className="text-[12px] font-semibold tracking-wide metro-tilt"
-            style={{ color: editing ? '#fff' : 'var(--wp-accent)' }}
-          >
-            {editing ? t('common.done', { defaultValue: 'Bitti' }) : t('common.edit', { defaultValue: 'Düzenle' })}
-          </button>
-        )}
+      <div className="safe-area-pt border-b border-surface-border">
+        <div className="page-container px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CompactBackButton testId="pinned-back-btn" />
+            <h1 className="text-base font-bold text-text-primary truncate">{t('home.pinnedStops', { defaultValue: 'Sabitlenmiş Duraklar' })}</h1>
+          </div>
+          {pinnedStops.length > 0 && (
+            <button
+              onClick={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                setEditing((e) => !e)
+              }}
+              className="text-[12px] font-semibold tracking-wide metro-tilt"
+              style={{ color: editing ? '#fff' : 'var(--wp-accent)' }}
+            >
+              {editing ? t('common.done', { defaultValue: 'Bitti' }) : t('common.edit', { defaultValue: 'Düzenle' })}
+            </button>
+          )}
+        </div>
       </div>
 
+      <div className="page-container">
       {/* List */}
       {pinnedStops.length > 0 ? (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -255,7 +261,7 @@ export default function PinnedManagePage() {
           <span className="text-xs ml-auto" style={{ color: 'var(--color-text-3)' }}>{pinnedStops.length} / {PINNED_STOPS_MAX}</span>
         </button>
       )}
-
+      </div>
     </div>
   )
 }

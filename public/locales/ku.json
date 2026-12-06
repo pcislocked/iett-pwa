@@ -7,6 +7,7 @@
     "close": "⠀",
     "back": "⠀",
     "refresh": "⠀",
+    "refreshPrompt": "⠀",
     "unknown": "⠀",
     "noData": "⠀",
     "menu": "⠀",
@@ -92,6 +93,8 @@
     "systemAnnouncements": "⠀",
     "stopListFailed": "⠀",
     "lastUpdated": "⠀",
+    "gpsUpdated": "⠀",
+    "cacheUpdated": "⠀",
     "lagTitle": "⠀",
     "lagExplanationAria": "⠀",
     "systemAnnouncementType": "⠀",
@@ -106,7 +109,16 @@
     "mathMismatchWarningDesc": "⠀",
     "staleWarningDesc": "⠀",
     "directions": "⠀",
-    "heightAdjust": "⠀"
+    "heightAdjust": "⠀",
+    "moreActions": "⠀",
+    "showMap": "⠀",
+    "hideMap": "⠀",
+    "showList": "⠀",
+    "releaseToHideMap": "⠀",
+    "releaseToExpandMap": "⠀",
+    "addFavorite": "⠀",
+    "removeFavorite": "⠀",
+    "forceRefresh": "⠀"
   },
   "routes": {
     "title": "⠀",
@@ -220,7 +232,6 @@
     "apiBasePlaceholder": "⠀",
     "apiBaseHint": "⠀",
     "refreshInterval": "⠀",
-    "autoLocate": "⠀",
     "saved": "⠀",
     "locationEnabled": "⠀",
     "locationDisabled": "⠀",
@@ -253,7 +264,6 @@
     "requestGpsModal": "⠀",
     "revokeGpsModal": "⠀",
     "privacyPolicy": "⠀",
-    "autoLocateDesc": "⠀",
     "timestampMode": "⠀",
     "timestampBoth": "⠀",
     "timestampRelative": "⠀",
@@ -272,7 +282,26 @@
     "keepScreenAwakeNotSupported": "⠀",
     "hapticFeedback": "⠀",
     "hapticFeedbackDesc": "⠀",
-    "hapticFeedbackNotSupported": "⠀"
+    "hapticFeedbackNotSupported": "⠀",
+    "hideBottomBar": "⠀",
+    "hideBottomBarDesc": "⠀",
+    "showTimebar": "⠀",
+    "showTimebarDesc": "⠀",
+    "stopMapSplitMode": "⠀",
+    "stopMapSplitModeDesc": "⠀",
+    "splitAuto": "⠀",
+    "splitAlways": "⠀",
+    "splitListFirst": "⠀",
+    "arrivalListDensity": "⠀",
+    "arrivalListDensityDesc": "⠀",
+    "densityComfortable": "⠀",
+    "densityCompact": "⠀",
+    "pageTransitions": "⠀",
+    "pageTransitionsDesc": "⠀",
+    "mapColorFilter": "⠀",
+    "mapColorFilterDesc": "⠀",
+    "useSatellite": "⠀",
+    "useSatelliteDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
@@ -431,7 +460,8 @@
   },
   "orientation": {
     "title": "⠀",
-    "desc": "⠀"
+    "desc": "⠀",
+    "continueAnyway": "⠀"
   },
   "updateBanner": {
     "message": "⠀",
@@ -461,7 +491,10 @@
     "pwaTab": "⠀",
     "pwaEmpty": "⠀",
     "changelogTitle": "⠀",
-    "changelogDesc": "⠀"
+    "changelogDesc": "⠀",
+    "sectionServiceAlerts": "⠀",
+    "sectionRecentOfficial": "⠀",
+    "sectionResources": "⠀"
   },
   "changelog": {
     "title": "⠀",

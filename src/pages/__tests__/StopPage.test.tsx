@@ -236,4 +236,125 @@ describe('StopPage Announcements', () => {
       onlineManager.setOnline(true)
     }
   })
+
+  it('uses normal refresh for Yenile button and force=true only for Zorla Yenile', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers({ 'X-IETT-Updated-At': '2026-12-06T00:00:00Z' }),
+    })
+
+    renderPage('1234')
+
+    // Normal refresh inside actions menu must NOT send { force: true }
+    fireEvent.click(await screen.findByTestId('stop-actions-menu-btn'))
+    const refreshBtn = await screen.findByRole('menuitem', { name: /Yenile/i })
+    const initialCalls = vi.mocked(api.stops.arrivals).mock.calls.length
+    fireEvent.click(refreshBtn)
+    await waitFor(() => {
+      expect(vi.mocked(api.stops.arrivals).mock.calls.length).toBeGreaterThan(initialCalls)
+    })
+    const callsAfterNormal = vi.mocked(api.stops.arrivals).mock.calls
+    const normalCall = callsAfterNormal[callsAfterNormal.length - 1]
+    expect(normalCall?.[3]).toBeUndefined()
+
+    // Open timestamp info modal via actions menu and click "Zorla Yenile"
+    fireEvent.click(screen.getByTestId('stop-actions-menu-btn'))
+    const timestampsItem = await screen.findByRole('menuitem', { name: /Zaman Damgaları/i })
+    fireEvent.click(timestampsItem)
+    const forceBtn = await screen.findByRole('button', { name: /Zorla Yenile/i })
+    fireEvent.click(forceBtn)
+
+    await waitFor(() => {
+      const callsAfterForce = vi.mocked(api.stops.arrivals).mock.calls
+      const forcedCall = callsAfterForce[callsAfterForce.length - 1]
+      expect(forcedCall?.[3]).toEqual({ force: true })
+    })
+  })
+
+  it('keeps only Favorite, Pin, and actions menu inline in wide header while placing secondary actions inside menu', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers(),
+    })
+
+    renderPage('1234')
+
+    const menuBtn = await screen.findByTestId('stop-actions-menu-btn')
+    const headerActionGroup = menuBtn.parentElement?.parentElement
+    expect(headerActionGroup).toBeTruthy()
+    // Inline header buttons: Favori, Sabitle, and Menu trigger (3 buttons total)
+    const inlineButtons = Array.from(headerActionGroup?.querySelectorAll(':scope > button') ?? [])
+    expect(inlineButtons).toHaveLength(2) // Favori + Sabitle (Menu trigger is wrapped inside its ref div)
+    expect(screen.queryByRole('menuitem', { name: /Haritayı/i })).toBeNull()
+
+    fireEvent.click(menuBtn)
+    expect(await screen.findByRole('menuitem', { name: /Haritayı/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Yol Tarifi/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Bilgi/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Yenile/i })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Zaman Damgaları/i })).toBeTruthy()
+  })
+
+  it('renders the bottom timebar and route ribbon outside the split resize container', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.routes).mockResolvedValue(['14M', '15F'])
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers(),
+    })
+
+    const { container } = renderPage('1234')
+
+    const allChip = await screen.findByRole('button', { name: 'Tümü' })
+    const separator = container.querySelector('[role="separator"]')
+    const splitContainer = separator?.parentElement
+    expect(splitContainer).toBeTruthy()
+    expect(splitContainer?.contains(allChip)).toBe(false)
+  })
+
+  it('keeps BusDetailSheet bounded above AppBar with preserved bottom CTA padding', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '14M', eta_minutes: 5 })],
+      headers: new Headers(),
+    })
+
+    renderPage('1234')
+
+    const etaChip = await screen.findByText('5 dk')
+    const triggerBtn = etaChip.closest('button')
+    expect(triggerBtn).toBeTruthy()
+    fireEvent.click(triggerBtn!)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.className).toContain('max-h-[94%]')
+    expect(dialog.className).not.toContain('max-h-[92dvh]')
+
+    const openRouteLink = screen.getByRole('link', { name: /Hattı Aç/i })
+    const ctaWrapper = openRouteLink.parentElement?.parentElement
+    expect(ctaWrapper?.className).toContain('pb-6-safe')
+    expect(ctaWrapper?.className).not.toContain('safe-area-pb')
+  })
 })
