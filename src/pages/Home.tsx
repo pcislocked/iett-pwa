@@ -259,7 +259,7 @@ export default function Home() {
 
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
-      <div className="pb-4">
+      <div className="page-container pb-4">
 
       {/* ── Title bar ────────────────────────────────────────────────────────── */}
       <div className="px-4 safe-area-pt mt-8 pt-4 pb-3 flex items-center justify-between border-b border-surface-border">

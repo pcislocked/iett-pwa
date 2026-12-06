@@ -77,16 +77,18 @@ export default function AracQueryPage() {
 
   return (
     <div className="flex flex-col h-full bg-bg relative">
-      <div className="flex items-center gap-3 px-4 h-14 bg-surface-card border-b border-surface-border shrink-0">
-        <button onClick={() => navigate(-1)} className="p-2 -ml-2 text-brand-500 rounded-full active:bg-surface-muted transition-colors">
-          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-          </svg>
-        </button>
-        <h1 className="text-lg font-bold">{t('arac.queryTitle', { defaultValue: 'Kapı No Sorgulama' })}</h1>
+      <div className="bg-surface-card border-b border-surface-border shrink-0">
+        <div className="page-container flex items-center gap-3 px-4 h-14">
+          <button onClick={() => navigate(-1)} className="p-2 -ml-2 text-brand-500 rounded-full active:bg-surface-muted transition-colors">
+            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <h1 className="text-lg font-bold">{t('arac.queryTitle', { defaultValue: 'Kapı No Sorgulama' })}</h1>
+        </div>
       </div>
 
-      <div className="p-4 max-w-md mx-auto w-full mt-4 flex flex-col h-full">
+      <div className="page-container p-4 mt-4 flex flex-col flex-1 min-h-0">
         <p className="text-text-muted text-sm mb-6 text-center shrink-0">
           {t('arac.queryDesc', { defaultValue: 'arac.iett.gov.tr üzerinden araç kapı numarası ile detaylı bilgi alın.' })}
         </p>
