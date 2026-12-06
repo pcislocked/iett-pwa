@@ -447,7 +447,10 @@
     "pwaTab": "Geliştiriciden",
     "pwaEmpty": "Aktif bir bildirim bulunmuyor.",
     "changelogTitle": "Sürüm Geçmişi & Yenilikler",
-    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları"
+    "changelogDesc": "Uygulama güncellemeleri ve sürüm notları",
+    "sectionServiceAlerts": "Sefer Uyarıları",
+    "sectionRecentOfficial": "Son İETT Duyuruları",
+    "sectionResources": "Kaynaklar"
   },
   "pinned": {
     "remove": "Kaldır",
