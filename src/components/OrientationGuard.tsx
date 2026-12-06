@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useKioskMode } from '@/hooks/useKioskMode'
 
@@ -21,6 +21,11 @@ export default function OrientationGuard() {
     }
   })
   const [isHardwarePortrait, setIsHardwarePortrait] = useState<boolean>(readHardwarePortrait)
+  const [isViewportLandscape, setIsViewportLandscape] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+    return window.matchMedia('(min-aspect-ratio: 3/2) and (max-height: 450px)').matches
+  })
+  const continueBtnRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     const orient = typeof window !== 'undefined' && 'screen' in window ? window.screen?.orientation : undefined
@@ -32,6 +37,40 @@ export default function OrientationGuard() {
       orient.removeEventListener?.('change', syncOrient)
     }
   }, [])
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(min-aspect-ratio: 3/2) and (max-height: 450px)')
+    const syncMatch = () => setIsViewportLandscape(mq.matches)
+    syncMatch()
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', syncMatch)
+      return () => mq.removeEventListener('change', syncMatch)
+    }
+    mq.addListener?.(syncMatch)
+    return () => mq.removeListener?.(syncMatch)
+  }, [])
+
+  const isOverlayActive = !isKiosk && !dismissed && !isHardwarePortrait && isViewportLandscape
+
+  useEffect(() => {
+    if (!isOverlayActive) return
+    const prev = document.activeElement
+    continueBtnRef.current?.focus()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        continueBtnRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true)
+      if (prev instanceof HTMLElement && document.contains(prev)) {
+        prev.focus()
+      }
+    }
+  }, [isOverlayActive])
 
   useEffect(() => {
     // Kiosk / display ekranları kendi yönlendirmesine sahip olabilir; kilitlemiyoruz
@@ -98,6 +137,7 @@ export default function OrientationGuard() {
         {t('orientation.desc', 'Bu uygulama yalnızca dikey kullanım için optimize edilmiştir.')}
       </p>
       <button
+        ref={continueBtnRef}
         type="button"
         onClick={handleDismiss}
         className="mt-5 px-3.5 py-1.5 rounded-lg text-xs font-medium text-text-muted hover:text-text-primary border border-surface-border bg-surface-card/60 transition-colors"

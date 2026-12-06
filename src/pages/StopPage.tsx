@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-leaflet'
 import * as L from 'leaflet'
@@ -591,6 +591,7 @@ export default function StopPage() {
   const [stopInfoModalOpen, setStopInfoModalOpen] = useState(false)
   const [actionsMenuOpen, setActionsMenuOpen] = useState(false)
   const actionsMenuRef = useRef<HTMLDivElement | null>(null)
+  const actionsMenuBtnRef = useRef<HTMLButtonElement | null>(null)
   const [windowWidth, setWindowWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024,
   )
@@ -606,25 +607,52 @@ export default function StopPage() {
 
   useEffect(() => {
     if (!actionsMenuOpen) return
+    const rafId = requestAnimationFrame(() => {
+      const firstItem = actionsMenuRef.current?.querySelector<HTMLButtonElement>(
+        '[role="menuitem"]:not([disabled])',
+      )
+      firstItem?.focus()
+    })
     const onDocDown = (e: MouseEvent | TouchEvent) => {
       if (actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
         setActionsMenuOpen(false)
       }
     }
-    const onEsc = (e: KeyboardEvent) => {
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
         setActionsMenuOpen(false)
+        actionsMenuBtnRef.current?.focus()
+        return
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = Array.from(
+          actionsMenuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not([disabled])') ?? [],
+        )
+        if (items.length === 0) return
+        e.preventDefault()
+        e.stopPropagation()
+        const idx = items.indexOf(document.activeElement as HTMLButtonElement)
+        if (e.key === 'Home') {
+          items[0].focus()
+        } else if (e.key === 'End') {
+          items[items.length - 1].focus()
+        } else if (e.key === 'ArrowDown') {
+          items[idx === -1 ? 0 : (idx + 1) % items.length].focus()
+        } else {
+          items[idx === -1 ? items.length - 1 : (idx - 1 + items.length) % items.length].focus()
+        }
       }
     }
     document.addEventListener('mousedown', onDocDown)
     document.addEventListener('touchstart', onDocDown, { passive: true })
-    document.addEventListener('keydown', onEsc)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
+      cancelAnimationFrame(rafId)
       document.removeEventListener('mousedown', onDocDown)
       document.removeEventListener('touchstart', onDocDown)
-      document.removeEventListener('keydown', onEsc)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [actionsMenuOpen])
 
@@ -681,6 +709,42 @@ export default function StopPage() {
     return Math.min(maxMap, Math.max(SPLIT_MIN_MAP_PX, Math.round(containerH * 0.4)))
   }, [])
 
+  useLayoutEffect(() => {
+    const el = mapContainerRef.current
+    if (!el || activeTab !== 'gelis') return
+    if (isKiosk || effectivePaneMode !== 'split') {
+      el.style.height = ''
+      return
+    }
+    const containerH = splitContainerRef.current?.offsetHeight || splitContainerHeight
+    if (containerH <= 0) {
+      el.style.height = '40%'
+      return
+    }
+    const maxValid = Math.max(
+      SPLIT_MIN_MAP_PX,
+      containerH - SPLIT_MIN_LIST_PX - SPLIT_HANDLE_PX,
+    )
+    const raw = mapHeightPxRef.current ?? getDefaultMapPx(containerH)
+    const clamped = Math.max(SPLIT_MIN_MAP_PX, Math.min(maxValid, Math.round(raw)))
+    mapHeightPxRef.current = clamped
+    el.style.height = `${clamped}px`
+  }, [activeTab, effectivePaneMode, splitContainerHeight, isKiosk, getDefaultMapPx])
+
+  useEffect(() => {
+    if (activeTab !== 'gelis') return
+    const id = requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    return () => cancelAnimationFrame(id)
+  }, [activeTab, effectivePaneMode, splitContainerHeight])
+
+  useEffect(() => {
+    return () => {
+      if (dragRafId.current) cancelAnimationFrame(dragRafId.current)
+    }
+  }, [])
+
   const applyPaneModePreservingFocus = useCallback((nextMode: SplitPaneMode, restoreFocusToHandle = false) => {
     setUserPaneOverride(nextMode)
     if (nextMode === 'split' && splitContainerRef.current && splitContainerRef.current.offsetHeight > 0) {
@@ -692,7 +756,6 @@ export default function StopPage() {
         else paneToggleBtnRef.current?.focus()
       })
     }
-    window.dispatchEvent(new Event('resize'))
   }, [getDefaultMapPx])
 
   const toggleMapFromBarOrMenu = useCallback((restoreFocus = false) => {
@@ -707,13 +770,14 @@ export default function StopPage() {
 
   const onHandlePointerDown = useCallback((e: React.PointerEvent) => {
     if (!splitContainerRef.current || !mapContainerRef.current) return
-    e.currentTarget.setPointerCapture(e.pointerId)
-    const containerH = splitContainerRef.current.offsetHeight
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    const containerH = splitContainerRef.current.offsetHeight || splitContainerHeight
+    if (containerH <= 0) return
     const currentPx = mapContainerRef.current.offsetHeight || getDefaultMapPx(containerH)
     dragState.current = { startY: e.clientY, startPx: currentPx, containerH }
     pendingSnapRef.current = null
     setDragSnapHint(null)
-  }, [getDefaultMapPx])
+  }, [getDefaultMapPx, splitContainerHeight])
 
   const onHandlePointerMove = useCallback((e: React.PointerEvent) => {
     if (!dragState.current || !mapContainerRef.current) return
@@ -1106,10 +1170,12 @@ export default function StopPage() {
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           {!isKiosk && (
             <button
+              type="button"
+              aria-label={t('nav.back', { defaultValue: 'Geri' })}
               onClick={() => navigate(-1)}
               className="text-text-secondary hover:text-text-primary p-1 -ml-1 rounded-lg transition-colors"
             >
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
               </svg>
             </button>
@@ -1132,6 +1198,7 @@ export default function StopPage() {
             useHamburgerHeader ? (
               <div ref={actionsMenuRef} className="relative shrink-0">
                 <button
+                  ref={actionsMenuBtnRef}
                   type="button"
                   data-testid="stop-actions-menu-btn"
                   aria-haspopup="menu"
@@ -1168,6 +1235,8 @@ export default function StopPage() {
                         <span className="flex-1 truncate">
                           {effectivePaneMode === 'list-only'
                             ? t('stops.showMap', { defaultValue: 'Haritayı Göster' })
+                            : effectivePaneMode === 'map-only'
+                            ? t('stops.showList', { defaultValue: 'Listeyi Göster' })
                             : t('stops.hideMap', { defaultValue: 'Haritayı Gizle' })}
                         </span>
                       </button>
@@ -1198,6 +1267,7 @@ export default function StopPage() {
                       role="menuitem"
                       onClick={() => {
                         setActionsMenuOpen(false)
+                        actionsMenuBtnRef.current?.focus()
                         setStopInfoModalOpen(true)
                       }}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
@@ -1267,6 +1337,7 @@ export default function StopPage() {
                       role="menuitem"
                       onClick={() => {
                         setActionsMenuOpen(false)
+                        actionsMenuBtnRef.current?.focus()
                         setShowInfo(true)
                       }}
                       className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-text-primary hover:bg-surface-muted text-left transition-colors"
@@ -1453,20 +1524,10 @@ export default function StopPage() {
         {/* Map — visible in split and map-only; unmounted in list-only to save memory & space */}
         {effectivePaneMode !== 'list-only' && (
         <div
+          ref={mapContainerRef}
+          data-testid="stop-map-pane"
           className={`${effectivePaneMode === 'map-only' ? 'flex-1 min-h-0' : 'shrink-0'} border-b border-surface-muted relative ${isKiosk ? 'pointer-events-none select-none' : ''}`}
           style={effectivePaneMode === 'split' ? { height: '40%' } : undefined}
-          ref={(el) => {
-            mapContainerRef.current = el
-            if (!el) return
-            if (effectivePaneMode === 'map-only') {
-              el.style.height = ''
-              return
-            }
-            const containerH = splitContainerRef.current?.offsetHeight ?? splitContainerHeight
-            const px = mapHeightPxRef.current ?? (containerH > 0 ? getDefaultMapPx(containerH) : 220)
-            mapHeightPxRef.current = px
-            el.style.height = `${px}px`
-          }}
         >
           {stopDetail && stopDetail.latitude != null && stopDetail.longitude != null ? (
             <MapContainer
@@ -1567,6 +1628,7 @@ export default function StopPage() {
             <div
               ref={dragHandleRef}
               role="separator"
+              aria-orientation="horizontal"
               aria-label={t('stops.heightAdjust', 'Harita yüksekliğini ayarla')}
               tabIndex={0}
               className={`group shrink-0 flex items-center justify-center gap-2 h-7 cursor-row-resize select-none touch-none border-b border-surface-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${

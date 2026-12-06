@@ -36,24 +36,39 @@ export default function TimestampInfoModal({
 
   const [serverOffsetMs, setServerOffsetMs] = useState<number | null>(() => getServerOffsetMs())
   const [serverTimeLoading, setServerTimeLoading] = useState(() => getServerOffsetMs() === null)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   const fetchServerClock = useCallback(async () => {
     try {
       const offset = await syncServerTime()
+      if (!isMountedRef.current) return
       if (offset !== null) {
         setServerOffsetMs(offset)
       }
     } catch (err) {
-      console.warn('Failed to fetch server time:', err)
+      if (isMountedRef.current) {
+        console.warn('Failed to fetch server time:', err)
+      }
     } finally {
-      setServerTimeLoading(false)
+      if (isMountedRef.current) {
+        setServerTimeLoading(false)
+      }
     }
   }, [])
 
   useEffect(() => {
-    fetchServerClock()
+    void fetchServerClock()
     // Periodic synchronization while modal is open (every 10 seconds)
-    const interval = setInterval(fetchServerClock, 10000)
+    const interval = setInterval(() => {
+      void fetchServerClock()
+    }, 10000)
     return () => clearInterval(interval)
   }, [fetchServerClock])
 
@@ -98,7 +113,7 @@ export default function TimestampInfoModal({
     const previouslyFocused = document.activeElement
     btnRef.current?.focus()
     return () => {
-      if (previouslyFocused instanceof HTMLElement) {
+      if (previouslyFocused instanceof HTMLElement && document.contains(previouslyFocused)) {
         previouslyFocused.focus()
       }
     }
@@ -115,6 +130,12 @@ export default function TimestampInfoModal({
         if (focusable.length === 0) return
         const first = focusable[0]
         const last = focusable[focusable.length - 1]
+
+        if (!modalRef.current.contains(document.activeElement)) {
+          e.preventDefault()
+          first.focus()
+          return
+        }
 
         if (e.shiftKey) {
           if (document.activeElement === first) {
@@ -164,19 +185,19 @@ export default function TimestampInfoModal({
         <div className="px-2.5 py-2 mb-2.5 bg-surface-muted/30 border border-surface-border rounded-xl shrink-0">
           <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
             <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none">🚌</span>
+              <span className="text-base leading-none" aria-hidden="true">🚌</span>
               <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett.istanbul</span>
               <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.fieldNodeSub')}</span>
             </div>
             <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
             <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none">☁️</span>
+              <span className="text-base leading-none" aria-hidden="true">☁️</span>
               <span className="text-[10px] font-bold text-brand-400 font-mono truncate w-full mt-0.5">iett-middle</span>
               <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.serverNodeSub')}</span>
             </div>
             <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
             <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none">📱</span>
+              <span className="text-base leading-none" aria-hidden="true">📱</span>
               <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett-pwa</span>
               <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.clientNodeSub')}</span>
             </div>

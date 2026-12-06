@@ -1,6 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { renderHook, act } from '@testing-library/react'
+import { syncServerTime } from '@/utils/timeSync'
 import fs from 'node:fs'
 import path from 'node:path'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -71,6 +72,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.mocked(api.stops.announcements).mockResolvedValue([])
     vi.mocked(api.notices.global).mockResolvedValue([])
     vi.mocked(api.routes.buses).mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('defaults showTimebar to false on fresh installs but preserves true on upgrade (BUG-16)', () => {
@@ -181,5 +186,232 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(menu.className).toContain('z-[1200]')
     expect(screen.queryByRole('menuitem', { name: /Zorla Yenile/i })).toBeNull()
     expect(screen.getByRole('menuitem', { name: /Zaman Damgaları/i })).toBeTruthy()
+  })
+
+  it('collapses map in auto mode below 348px, toggles show-map/show-list bars, and shows Listeyi Göster in hamburger menu (BUG-18)', async () => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 360 })
+    let roCallback: ResizeObserverCallback | null = null
+    const measuredH = 300
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb
+      }
+      observe(target: Element) {
+        Object.defineProperty(target, 'offsetHeight', { configurable: true, get: () => measuredH })
+        roCallback?.([], this as unknown as ResizeObserver)
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/stops/220601']}>
+            <Routes>
+              <Route path="/stops/:dcode" element={<StopPage />} />
+            </Routes>
+          </MemoryRouter>
+        </BottomBarContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    // <348px auto mode collapses map to list-only bar
+    const showMapBar = await screen.findByTestId('show-map-bar-btn')
+    expect(screen.queryByTestId('stop-map-pane')).toBeNull()
+
+    // Click show-map bar -> enters map-only (since container < 348px cannot fit both)
+    fireEvent.click(showMapBar)
+    expect(await screen.findByTestId('stop-map-pane')).toBeTruthy()
+    const showListBar = await screen.findByTestId('show-list-bar-btn')
+
+    // Hamburger menu shows "Listeyi Göster" in map-only mode
+    fireEvent.click(screen.getByTestId('stop-actions-menu-btn'))
+    expect(await screen.findByRole('menuitem', { name: /Listeyi Göster/i })).toBeTruthy()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(document.activeElement).toBe(screen.getByTestId('stop-actions-menu-btn'))
+
+    // Click show-list bar -> returns to list-only
+    fireEvent.click(showListBar)
+    expect(await screen.findByTestId('show-map-bar-btn')).toBeTruthy()
+  })
+
+  it('does not latch 220px at height 0, clamps split height on ResizeObserver shrink, and supports D-pad + drag snap without trapping ArrowUp/Down (BUG-18)', async () => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 480 })
+    let roCallback: ResizeObserverCallback | null = null
+    let measuredH = 0
+    let observedTarget: Element | null = null
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        roCallback = cb
+      }
+      observe(target: Element) {
+        observedTarget = target
+        Object.defineProperty(target, 'offsetHeight', { configurable: true, get: () => measuredH })
+        roCallback?.([], this as unknown as ResizeObserver)
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/stops/220601']}>
+            <Routes>
+              <Route path="/stops/:dcode" element={<StopPage />} />
+            </Routes>
+          </MemoryRouter>
+        </BottomBarContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    const mapPane = await screen.findByTestId('stop-map-pane')
+    // Container initially 0: percentage fallback preserved, no 220px latch
+    expect(mapPane.style.height).toBe('40%')
+
+    // Layout settles at 600px -> 40% = 240px
+    act(() => {
+      measuredH = 600
+      roCallback?.([], {} as ResizeObserver)
+    })
+    await waitFor(() => expect(mapPane.style.height).toBe('240px'))
+
+    // Container shrinks to 360px -> maxValid = 360 - 180 - 28 = 152px
+    act(() => {
+      measuredH = 360
+      roCallback?.([], {} as ResizeObserver)
+    })
+    await waitFor(() => expect(mapPane.style.height).toBe('152px'))
+
+    // Re-expand to 500px -> resets/keeps clamped px within valid range
+    act(() => {
+      measuredH = 500
+      roCallback?.([], {} as ResizeObserver)
+    })
+
+    const separator = screen.getByRole('separator')
+    // ArrowUp / ArrowDown MUST NOT be defaultPrevented by separator
+    const arrowUpEv = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })
+    separator.dispatchEvent(arrowUpEv)
+    expect(arrowUpEv.defaultPrevented).toBe(false)
+
+    // ArrowLeft from 152px by 32px -> 120px < 140px -> collapses to list-only bar
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' })
+    const showMapBar = await screen.findByTestId('show-map-bar-btn')
+    // Enter on separator / click bar restores split when container >= 348px
+    fireEvent.click(showMapBar)
+    const sep2 = await screen.findByRole('separator')
+    expect(observedTarget).toBeTruthy()
+
+    // Pointer drag below 96px snaps to collapse-map -> list-only
+    const mapPane2 = screen.getByTestId('stop-map-pane')
+    Object.defineProperty(mapPane2, 'offsetHeight', { configurable: true, value: 200 })
+    fireEvent.pointerDown(sep2, { pointerId: 1, clientY: 200 })
+    fireEvent.pointerMove(sep2, { pointerId: 1, clientY: 50 })
+    expect(sep2.textContent).toContain('Haritayı gizlemek için bırak')
+    fireEvent.pointerUp(sep2, { pointerId: 1, clientY: 50 })
+    expect(await screen.findByTestId('show-map-bar-btn')).toBeTruthy()
+
+    // Toggle back to split and pointer drag down to <120px remaining -> map-only
+    fireEvent.click(screen.getByTestId('show-map-bar-btn'))
+    const sep3 = await screen.findByRole('separator')
+    const mapPane3 = screen.getByTestId('stop-map-pane')
+    Object.defineProperty(mapPane3, 'offsetHeight', { configurable: true, value: 200 })
+    fireEvent.pointerDown(sep3, { pointerId: 2, clientY: 200 })
+    fireEvent.pointerMove(sep3, { pointerId: 2, clientY: 420 })
+    expect(sep3.textContent).toContain('Tam ekran harita için bırak')
+    fireEvent.pointerUp(sep3, { pointerId: 2, clientY: 420 })
+    expect(await screen.findByTestId('show-list-bar-btn')).toBeTruthy()
+  })
+
+  it('supports keyboard cycling in hamburger menu and compact arrival row density (BUG-17, BUG-20)', async () => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 360 })
+    localStorage.setItem('iett-prefs', JSON.stringify({ arrivalListDensity: 'compact' }))
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        {
+          route_code: '41AT',
+          destination: 'AYAZAĞA - DAVUTPAŞA',
+          eta_minutes: 31,
+          eta_raw: '31 dk',
+          kapino: 'C-101',
+          plate: '34 HO 1001',
+          last_seen_ts: null,
+          lat: 41.08,
+          lon: 29.08,
+          speed_kmh: null,
+          amenities: null,
+        },
+      ],
+      headers: new Headers(),
+    })
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/stops/220601']}>
+            <Routes>
+              <Route path="/stops/:dcode" element={<StopPage />} />
+            </Routes>
+          </MemoryRouter>
+        </BottomBarContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    const routeBadge = await screen.findByText('41AT')
+    const linkEl = routeBadge.closest('a')
+    expect(linkEl?.className).toContain('py-1.5')
+    expect(linkEl?.className).toContain('px-2')
+
+    const menuBtn = screen.getByTestId('stop-actions-menu-btn')
+    fireEvent.click(menuBtn)
+    await screen.findByRole('menu')
+    const arrowDownEv = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    document.dispatchEvent(arrowDownEv)
+    expect(arrowDownEv.defaultPrevented).toBe(true)
+    expect(document.activeElement?.getAttribute('role')).toBe('menuitem')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(menuBtn)
+  })
+
+  it('handles Escape focus restoration and unmount safety in TimestampInfoModal (BUG-22)', async () => {
+    let resolveSync!: (v: number | null) => void
+    vi.mocked(syncServerTime).mockImplementationOnce(
+      () => new Promise<number | null>((r) => { resolveSync = r }),
+    )
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onClose = vi.fn()
+
+    const { unmount } = render(
+      <div>
+        <button data-testid="opener">Open</button>
+        <TimestampInfoModal
+          onClose={onClose}
+          onForceRefresh={vi.fn()}
+          clientTime="12:00:00"
+          serverTime="12:00:01"
+          gpsTime="12:00:02"
+        />
+      </div>,
+    )
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    unmount()
+    await act(async () => {
+      resolveSync(123)
+      await Promise.resolve()
+    })
+    expect(errSpy).not.toHaveBeenCalled()
+    errSpy.mockRestore()
   })
 })
