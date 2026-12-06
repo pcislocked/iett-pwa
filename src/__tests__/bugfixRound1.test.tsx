@@ -4,11 +4,13 @@ import { renderHook, act } from '@testing-library/react'
 import { syncServerTime } from '@/utils/timeSync'
 import fs from 'node:fs'
 import path from 'node:path'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BottomBarContext } from '@/hooks/useBottomBar'
 import { DEFAULT_PREFS, coercePrefs, prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
-import { getRecent } from '@/hooks/useRecentSearches'
+import { clearRecent, getRecent, scheduleAddRecent } from '@/hooks/useRecentSearches'
+import { AnimatedMain } from '@/App'
 import OrientationGuard from '@/components/OrientationGuard'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
@@ -494,11 +496,99 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
       expect(screen.getByTestId('dest-location').textContent).toBe('/routes/500T|fade')
       expect(getRecent().map((r) => r.code)).toEqual(['111111', '500T'])
 
-      // After transition duration (~260ms), recent order commits cleanly
+      // After transition duration (~270ms), recent order commits cleanly
       act(() => {
-        vi.advanceTimersByTime(260)
+        vi.advanceTimersByTime(270)
       })
       expect(getRecent().map((r) => r.code)).toEqual(['500T', '111111'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels pending scheduled recent-search save when clearRecent is called', () => {
+    vi.useFakeTimers()
+    try {
+      scheduleAddRecent({ kind: 'stop', code: '999999', name: 'TEST STOP' }, 270)
+      expect(getRecent()).toEqual([])
+      clearRecent()
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      expect(getRecent()).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('animates Home<->Search and Search->Stop with fade, Home<->Settings with slide, and disables all overlays when pageTransitions is off', () => {
+    vi.useFakeTimers()
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      let navFn!: ReturnType<typeof useNavigate>
+      function NavGrabber({ onNav }: { onNav: (n: ReturnType<typeof useNavigate>) => void }) {
+        const nav = useNavigate()
+        useEffect(() => { onNav(nav) }, [nav, onNav])
+        return null
+      }
+
+      const { container } = render(
+        <QueryClientProvider client={qc}>
+          <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+            <MemoryRouter initialEntries={['/']}>
+              <NavGrabber onNav={(n) => { navFn = n }} />
+              <AnimatedMain />
+            </MemoryRouter>
+          </BottomBarContext.Provider>
+        </QueryClientProvider>,
+      )
+
+      // Home -> /search (forward fade even without explicit state)
+      act(() => { navFn('/search') })
+      let enterEl = container.querySelector('[data-transition-mode]')!
+      expect(enterEl.getAttribute('data-transition-mode')).toBe('fade')
+      expect(enterEl.className).toContain('anim-fade-in')
+      expect(container.querySelector('[data-dpad-exiting="true"]')).toBeTruthy()
+      act(() => { vi.advanceTimersByTime(300) })
+
+      // /search -> /stops/220601 (forward fade)
+      act(() => { navFn('/stops/220601') })
+      enterEl = container.querySelector('[data-transition-mode]')!
+      expect(enterEl.getAttribute('data-transition-mode')).toBe('fade')
+      expect(enterEl.className).toContain('anim-fade-in')
+      act(() => { vi.advanceTimersByTime(300) })
+
+      // Back POP to /search (symmetric fade out on exit layer)
+      act(() => { navFn(-1) })
+      const exitEl = container.querySelector('[data-dpad-exiting="true"]')!
+      expect(exitEl.className).toContain('anim-fade-out')
+      act(() => { vi.advanceTimersByTime(300) })
+
+      // /search -> Home (symmetric fade out)
+      act(() => { navFn('/') })
+      expect(container.querySelector('[data-dpad-exiting="true"]')?.className).toContain('anim-fade-out')
+      act(() => { vi.advanceTimersByTime(300) })
+
+      // Home -> /settings (forward slide)
+      act(() => { navFn('/settings') })
+      enterEl = container.querySelector('[data-transition-mode]')!
+      expect(enterEl.getAttribute('data-transition-mode')).toBe('slide')
+      expect(enterEl.className).toContain('anim-slide-in-right')
+      act(() => { vi.advanceTimersByTime(320) })
+
+      // /settings -> Home (back slide returning home)
+      act(() => { navFn('/') })
+      expect(container.querySelector('[data-dpad-exiting="true"]')?.className).toContain('anim-slide-out-right')
+      expect(container.querySelector('[data-transition-mode]')?.className).toContain('anim-slide-in-left')
+      act(() => { vi.advanceTimersByTime(320) })
+
+      // Disable pageTransitions via localStorage + storage event -> zero exit overlay
+      act(() => {
+        localStorage.setItem('iett-prefs', JSON.stringify({ pageTransitions: false }))
+        window.dispatchEvent(new StorageEvent('storage', { key: 'iett-prefs', newValue: JSON.stringify({ pageTransitions: false }) }))
+      })
+      act(() => { navFn('/search') })
+      expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
     } finally {
       vi.useRealTimers()
     }

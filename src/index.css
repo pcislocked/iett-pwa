@@ -257,3 +257,44 @@
     animation: none !important;
   }
 }
+
+/* ── Route Transition Keyframes (GPU-composited on mount) ──────── */
+@keyframes iettFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes iettFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes iettSlideInRight {
+  from { transform: translate3d(100%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes iettSlideOutLeft {
+  from { transform: translate3d(0, 0, 0); opacity: 1; }
+  to { transform: translate3d(-24%, 0, 0); opacity: 0.72; }
+}
+@keyframes iettSlideInLeft {
+  from { transform: translate3d(-24%, 0, 0); opacity: 0.72; }
+  to { transform: translate3d(0, 0, 0); opacity: 1; }
+}
+@keyframes iettSlideOutRight {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(100%, 0, 0); }
+}
+
+.anim-fade-in { animation: iettFadeIn 240ms ease-out both; }
+.anim-fade-out { animation: iettFadeOut 240ms ease-out both; }
+.anim-slide-in-right { animation: iettSlideInRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-slide-out-left { animation: iettSlideOutLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-slide-in-left { animation: iettSlideInLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-slide-out-right { animation: iettSlideOutRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-in, .anim-fade-out,
+  .anim-slide-in-right, .anim-slide-out-left,
+  .anim-slide-in-left, .anim-slide-out-right {
+    animation: none !important;
+  }
+}

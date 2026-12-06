@@ -111,7 +111,7 @@ export default function AppBar() {
       <div className="flex items-end justify-around gap-1 px-1 py-2.5 min-[360px]:justify-center min-[360px]:gap-8 min-[360px]:px-6">
         <AppBtn icon={<IconBack />}     label={t('nav.back', { defaultValue: 'Geri' })}    dim={isHome}      onPress={() => navigate(-1)} />
         <AppBtn icon={<IconHome />}     label={t('nav.home', { defaultValue: 'Ana' })}     active={isHome}   onPress={() => { if (location.pathname !== '/') navigate('/') }} />
-        <AppBtn icon={<IconSearch />}   label={t('nav.search', { defaultValue: 'Ara' })}     active={isSearch} onPress={() => { if (!isSearch) navigate('/search') }} />
+        <AppBtn icon={<IconSearch />}   label={t('nav.search', { defaultValue: 'Ara' })}     active={isSearch} onPress={() => { if (!isSearch) navigate('/search', { state: { transition: 'fade' } }) }} />
         <AppBtn icon={<IconSettings />} label={t('nav.settings', { defaultValue: 'Ayarlar' })} active={isSettings} onPress={() => { if (!isSettings) navigate('/settings') }} />
       </div>
     </div>

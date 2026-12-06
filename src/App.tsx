@@ -12,7 +12,6 @@ import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
-import { MAIN_PATHS } from '@/routes'
 import { syncServerTime } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
@@ -33,14 +32,6 @@ const AnnouncementsPage = lazyWithRetry(() => import('@/pages/AnnouncementsPage'
 const ChangelogPage = lazyWithRetry(() => import('@/pages/ChangelogPage'))
 const TileDemoPage = lazyWithRetry(() => import('@/pages/TileDemoPage'))
 
-// Set by swipe commit before navigate() so useLayoutEffect skips CSS transition
-let _swipeNav = false
-
-/** Build a minimal Location object for static strip slots */
-function makeLoc(pathname: string) {
-  return { pathname, search: '', hash: '', state: null, key: `strip-${pathname}` }
-}
-
 function RouteFallback() {
   return (
     <div className="flex-1 min-h-0 flex items-center justify-center bg-[var(--color-bg)] text-text-secondary text-sm">
@@ -59,7 +50,7 @@ function LazyRoute({ children }: { children: ReactNode }) {
 }
 
 /** Route definitions shared between exit and enter renderers. */
-function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> | ReturnType<typeof makeLoc> }) {
+function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
   return (
     <Routes location={loc}>
       <Route path="/search"          element={<LazyRoute><SearchPage /></LazyRoute>} />
@@ -82,245 +73,111 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> | ReturnType<
 }
 
 /**
- * Finger-following swipe between main tabs (strip model) +
- * CSS-transition slide for programmatic navigations (back, AppBar, links).
+ * Unified GPU-composited route transitions across all screens:
+ *  - Symmetric 240ms fade for Home <-> /search and /search <-> Stop/Route
+ *  - Smooth 260ms iOS-style parallax slide for all other push & back transitions
  */
-function AnimatedMain() {
-  const location  = useLocation()
-  const navigate  = useNavigate()
-  const navType   = useNavigationType()
+export function AnimatedMain() {
+  const location = useLocation()
+  const navType = useNavigationType()
   const { prefs } = useUserPrefs()
   const prevLocRef = useRef(location)
-  const stripRef   = useRef<HTMLDivElement>(null)
+  const pageTransitionsRef = useRef(prefs.pageTransitions)
 
-  // Programmatic-transition state (non-swipe navigations)
-  const [exitLoc, setExitLoc]  = useState<ReturnType<typeof useLocation> | null>(null)
-  const [navDir,  setNavDir]   = useState<'left' | 'right'>('left')
-  const [navMode, setNavMode]  = useState<'slide' | 'fade'>('slide')
-  const [active,  setActive]   = useState(false)
+  useEffect(() => {
+    pageTransitionsRef.current = prefs.pageTransitions
+  }, [prefs.pageTransitions])
 
-  const currentIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
-  const onMainPath = currentIdx !== -1
-  // Number of pages * 100% = strip width expressed as percentage of itself
-  const N = MAIN_PATHS.length  // 1
+  const [exitLoc, setExitLoc] = useState<ReturnType<typeof useLocation> | null>(null)
+  const [navDir, setNavDir] = useState<'left' | 'right'>('left')
+  const [navMode, setNavMode] = useState<'slide' | 'fade'>('slide')
 
-  /* Programmatic transition (back button or AppBar taps) */
   useLayoutEffect(() => {
     if (location.key === prevLocRef.current.key) return
-    if (_swipeNav) {
-      // Swipe already handled the visual; just sync state
-      _swipeNav = false
-      prevLocRef.current = location
-      return
-    }
     const oldLoc = prevLocRef.current
     prevLocRef.current = location
 
-    const newIdx = (MAIN_PATHS as readonly string[]).indexOf(location.pathname)
-    const oldIdx = (MAIN_PATHS as readonly string[]).indexOf(oldLoc.pathname)
-
-    const locTransition = (location.state as { transition?: string } | null)?.transition
-    const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
-    const isSearchTarget = (p: string) => p.startsWith('/stops/') || p.startsWith('/routes/')
-    // Crossfade on direct Home <-> Search AND Search <-> Stop/Route transitions
-    const isFade =
-      (oldIdx !== -1 && location.pathname === '/search' && navType !== 'POP' && locTransition === 'fade') ||
-      (oldLoc.pathname === '/search' && newIdx !== -1 && oldTransition === 'fade') ||
-      (oldLoc.pathname === '/search' && isSearchTarget(location.pathname) && locTransition === 'fade') ||
-      (isSearchTarget(oldLoc.pathname) && location.pathname === '/search' && oldTransition === 'fade')
-
-    const animationsDisabled = !prefs.pageTransitions || prefersReducedMotionFromBrowser()
-
-    // On navigation onto any main tab path, the strip branch renders; skip exit/enter overlay
-    // unless fading back out of a fade-entered /search overlay.
-    if ((newIdx !== -1 && !isFade) || animationsDisabled) {
+    const animationsDisabled = !pageTransitionsRef.current || prefersReducedMotionFromBrowser()
+    if (animationsDisabled) {
       setExitLoc(null)
       setNavMode('slide')
-      setActive(false)
       return
     }
 
-    let d: 'left' | 'right'
-    if (navType === 'POP') {
-      d = 'right'
-    } else {
-      d = (newIdx !== -1 && oldIdx !== -1) ? (newIdx > oldIdx ? 'left' : 'right') : 'left'
-    }
+    const isReturningHome = location.pathname === '/' && oldLoc.pathname !== '/'
+    const dir: 'left' | 'right' = navType === 'POP' || isReturningHome ? 'right' : 'left'
+
+    const locTransition = (location.state as { transition?: string } | null)?.transition
+    const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
+    const isDetailRoute = (p: string) => p.startsWith('/stops/') || p.startsWith('/routes/')
+    const isHomeSearchPair =
+      (oldLoc.pathname === '/' && location.pathname === '/search') ||
+      (oldLoc.pathname === '/search' && location.pathname === '/')
+    const isSearchDetailPair =
+      (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
+      (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
+
+    const isFade =
+      isHomeSearchPair ||
+      isSearchDetailPair ||
+      locTransition === 'fade' ||
+      (dir === 'right' && oldTransition === 'fade')
 
     setExitLoc(oldLoc)
-    setNavDir(d)
+    setNavDir(dir)
     setNavMode(isFade ? 'fade' : 'slide')
-    setActive(false)
-    let raf2 = 0
-    const raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        setActive(true)
-      })
-    })
-    const durationMs = 240
-    const t = window.setTimeout(() => { setExitLoc(null); setActive(false) }, durationMs)
+
+    const cleanupMs = isFade ? 270 : 290
+    const t = window.setTimeout(() => {
+      setExitLoc(null)
+    }, cleanupMs)
     return () => {
-      cancelAnimationFrame(raf1)
-      cancelAnimationFrame(raf2)
       window.clearTimeout(t)
     }
-  }, [location, navType, prefs.pageTransitions])
+  }, [location, navType])
 
-  /* Live-swipe touch handler (main-path strip only) */
-  useEffect(() => {
-    if (!onMainPath) return
-
-    let swipeTimer: number | null = null
-    // touchRef holds live drag state; written/read without React state to avoid re-renders
-    // startX is null when the touch started on an interactive element and should be ignored
-    const touchRef = { startX: null as number | null, startY: 0, locked: false, canceled: false, committed: false }
-
-    function stripX(dx = 0, withTransition = false) {
-      const el = stripRef.current
-      if (!el) return
-      el.style.transition = withTransition
-        ? 'transform 280ms cubic-bezier(0.25,0.46,0.45,0.94)'
-        : 'none'
-      // Each page occupies (100/N)% of the strip; strip is N*100vw wide
-      // Normal position: -currentIdx * (100/N)% -- same as -currentIdx * 100vw
-      el.style.transform = `translateX(calc(${-currentIdx} * ${100 / N}% + ${dx}px))`
-    }
-
-    function onTouchStart(e: TouchEvent) {
-      const target = e.target as Element
-      if (target.closest('input, textarea, select, [contenteditable]')) {
-        touchRef.startX = null   // mark as ignored so touchend skips it
-        return
-      }
-      Object.assign(touchRef, {
-        startX: e.touches[0].clientX,
-        startY: e.touches[0].clientY,
-        locked: false, canceled: false, committed: false,
-      })
-    }
-
-    function onTouchMove(e: TouchEvent) {
-      if (touchRef.canceled || touchRef.committed || touchRef.startX === null) return
-      const dx = e.touches[0].clientX - touchRef.startX
-      const dy = e.touches[0].clientY - touchRef.startY
-
-      if (!touchRef.locked) {
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return         // dead zone
-        if (Math.abs(dy) > Math.abs(dx) * 1.2) { touchRef.canceled = true; return }
-        // Check edge bounds
-        if (dx > 0 && currentIdx === 0) { touchRef.canceled = true; return }
-        if (dx < 0 && currentIdx === N - 1) { touchRef.canceled = true; return }
-        touchRef.locked = true
-      }
-
-      e.preventDefault()   // prevent scroll while swiping horizontally
-      stripX(dx)
-    }
-
-    function onTouchEnd(e: TouchEvent) {
-      if (!touchRef.locked || touchRef.startX === null) return
-      const dx = e.changedTouches[0].clientX - touchRef.startX
-      const threshold = window.innerWidth * 0.28
-
-      if (Math.abs(dx) > threshold) {
-        touchRef.committed = true
-        const dir: 'left' | 'right' = dx < 0 ? 'left' : 'right'
-        const targetIdx = dir === 'left' ? currentIdx + 1 : currentIdx - 1
-        const commitDx  = dir === 'left' ? -window.innerWidth : window.innerWidth
-        const animateSwipe = prefs.pageTransitions && !prefersReducedMotionFromBrowser()
-        stripX(commitDx, animateSwipe)
-        _swipeNav      = true
-        if (swipeTimer !== null) window.clearTimeout(swipeTimer)
-        if (animateSwipe) {
-          swipeTimer = window.setTimeout(() => navigate(MAIN_PATHS[targetIdx]), 280)
-        } else {
-          navigate(MAIN_PATHS[targetIdx])
-        }
-      } else {
-        // Snap back
-        stripX(0, prefs.pageTransitions && !prefersReducedMotionFromBrowser())
-      }
-    }
-
-    document.addEventListener('touchstart',  onTouchStart, { passive: true })
-    document.addEventListener('touchmove',   onTouchMove,  { passive: false })
-    document.addEventListener('touchend',    onTouchEnd,   { passive: true })
-    return () => {
-      document.removeEventListener('touchstart',  onTouchStart)
-      document.removeEventListener('touchmove',   onTouchMove)
-      document.removeEventListener('touchend',    onTouchEnd)
-      if (swipeTimer !== null) window.clearTimeout(swipeTimer)
-    }
-  }, [onMainPath, currentIdx, N, navigate, prefs.pageTransitions])
-
-  /* Render: strip on main paths, overlay slide/fade elsewhere */
-  if (onMainPath) {
-    return (
-      <div className="flex-1 min-h-0 relative overflow-hidden">
-        <div
-          ref={stripRef}
-          className="absolute inset-y-0 left-0 flex"
-          style={{
-            width: `${N * 100}%`,
-            transform: `translateX(calc(${-currentIdx} * ${100 / N}%))`,
-            willChange: 'transform',
-          }}
-        >
-          {(MAIN_PATHS as readonly string[]).map(path => (
-            <div
-              key={path}
-              className="h-full overflow-y-auto overscroll-none bg-[var(--color-bg)] flex flex-col"
-              style={{ width: `${100 / N}%` }}
-            >
-              <MainRoutes loc={makeLoc(path)} />
-            </div>
-          ))}
-        </div>
-        {exitLoc && navMode === 'fade' && (
-          <div
-            data-dpad-exiting="true"
-            aria-hidden="true"
-            className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none transition-opacity motion-reduce:transition-none duration-[220ms] ease-out ${
-              active ? 'opacity-0' : 'opacity-100'
-            }`}
-            style={{ willChange: 'opacity' }}
-          >
-            <MainRoutes loc={exitLoc} />
-          </div>
-        )}
-      </div>
-    )
-  }
-
-  // Off main paths -- classic exit/enter overlay transition (slide or fade)
-  const enterInit = navDir === 'left' ? 'translate-x-full' : '-translate-x-full'
-  const exitFinal = navDir === 'left' ? '-translate-x-full' : 'translate-x-full'
   const isFadeTransition = navMode === 'fade'
+  const isForward = navDir === 'left'
+
+  let exitAnimClass = ''
+  let enterAnimClass = ''
+  if (exitLoc) {
+    if (isFadeTransition) {
+      // Forward fade keeps exiting screen solid behind while entering fades 0 -> 1 on top;
+      // Back fade keeps entering screen solid behind while exiting fades 1 -> 0 on top.
+      exitAnimClass = isForward ? 'z-0 pointer-events-none' : 'z-20 pointer-events-none anim-fade-out'
+      enterAnimClass = isForward ? 'z-10 anim-fade-in' : 'z-10'
+    } else {
+      exitAnimClass = isForward
+        ? 'z-0 pointer-events-none anim-slide-out-left'
+        : 'z-20 pointer-events-none anim-slide-out-right shadow-[-8px_0_24px_rgba(0,0,0,0.35)]'
+      enterAnimClass = isForward
+        ? 'z-10 anim-slide-in-right shadow-[-8px_0_24px_rgba(0,0,0,0.35)]'
+        : 'z-10 anim-slide-in-left'
+    }
+  }
 
   return (
     <div className="flex-1 min-h-0 relative overflow-hidden flex flex-col">
       {exitLoc && (
         <div
+          key={`exit-${exitLoc.key}`}
+          ref={(el) => {
+            if (el) (el as HTMLElement & { inert: boolean }).inert = true
+          }}
           data-dpad-exiting="true"
           aria-hidden="true"
-          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col pointer-events-none motion-reduce:transition-none ${
-            isFadeTransition
-              ? `transition-opacity duration-[220ms] ease-out ${active ? 'opacity-0' : 'opacity-100'}`
-              : `transition-transform duration-[220ms] ease-out ${active ? exitFinal : 'translate-x-0'}`
-          }`}
+          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${exitAnimClass}`}
           style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
         >
           <MainRoutes loc={exitLoc} />
         </div>
       )}
       <div
+        key={location.key}
         data-transition-mode={navMode}
-        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col motion-reduce:transition-none ${
-          isFadeTransition
-            ? `transition-opacity duration-[220ms] ease-out ${(!exitLoc || active) ? 'opacity-100' : 'opacity-0'}`
-            : `transition-transform duration-[220ms] ease-out ${(!exitLoc || active) ? 'translate-x-0' : enterInit}`
-        }`}
-        style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
+        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${enterAnimClass}`}
+        style={exitLoc ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
       >
         <MainRoutes loc={location} />
       </div>
@@ -388,6 +245,31 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = i18n.language
   }, [i18n.language])
+
+  useEffect(() => {
+    if (import.meta.env.MODE === 'test') return
+    const warm = () => {
+      void import('@/pages/StopPage')
+      void import('@/pages/RoutePage')
+      void import('@/pages/SettingsPage')
+      void import('@/pages/NearbyPage')
+      void import('@/pages/FavoritesPage')
+      void import('@/pages/AnnouncementsPage')
+      void import('@/pages/PinnedManagePage')
+      void import('@/pages/MapPage')
+      void import('@/pages/AracQueryPage')
+    }
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof w.requestIdleCallback === 'function') {
+      const id = w.requestIdleCallback(warm, { timeout: 1500 })
+      return () => w.cancelIdleCallback?.(id)
+    }
+    const id = window.setTimeout(warm, 800)
+    return () => window.clearTimeout(id)
+  }, [])
 
   useEffect(() => {
     syncServerTime()

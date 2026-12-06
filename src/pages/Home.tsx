@@ -28,6 +28,7 @@ import pkg from '../../package.json'
 // ── Quick-access item ──────────────────────────────────────────────────────────
 function QuickRow({
   to,
+  state,
   href,
   onPress,
   icon,
@@ -36,6 +37,7 @@ function QuickRow({
   external,
 }: {
   to?: string
+  state?: unknown
   href?: string
   onPress?: () => void
   icon: React.ReactNode
@@ -72,7 +74,7 @@ function QuickRow({
       </a>
     )
   }
-  if (to) return <Link to={to} className="metro-row">{inner}</Link>
+  if (to) return <Link to={to} state={state} className="metro-row">{inner}</Link>
   return <button onClick={onPress} className="metro-row w-full text-left">{inner}</button>
 }
 
@@ -213,8 +215,7 @@ export default function Home() {
   const { favorites } = useFavorites()
 
   // ── Recent searches ───────────────────────────────────────────────────────
-  const [recents, setRecents] = useState<RecentSearch[]>([])
-  useEffect(() => { setRecents(getRecent()) }, [])
+  const [recents] = useState<RecentSearch[]>(() => getRecent())
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
@@ -417,7 +418,7 @@ export default function Home() {
             )}
             {pinnedStops.length < PINNED_STOPS_MAX && (
               <button
-                onClick={() => navigate('/search')}
+                onClick={() => navigate('/search', { state: { transition: 'fade' } })}
                 className="text-[11px] metro-tilt"
                 style={{ color: 'var(--wp-accent)' }}
               >
@@ -435,7 +436,7 @@ export default function Home() {
           </div>
         ) : (
           <button
-            onClick={() => navigate('/search')}
+            onClick={() => navigate('/search', { state: { transition: 'fade' } })}
             className="mx-4 w-[calc(100%-2rem)] py-6 flex flex-col items-center gap-2 metro-tilt border border-dashed border-surface-border text-text-secondary hover:text-text-primary transition-colors"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="w-7 h-7">
@@ -532,7 +533,7 @@ export default function Home() {
           <div className="flex items-center justify-between px-4 pt-2 pb-1">
             <span className="metro-section p-0">{t('home.recentSearches', { defaultValue: 'Son Aramalar' })}</span>
             <button
-              onClick={() => navigate('/search')}
+              onClick={() => navigate('/search', { state: { transition: 'fade' } })}
               className="text-[11px] metro-tilt"
               style={{ color: 'var(--wp-accent)' }}
             >
@@ -601,6 +602,7 @@ export default function Home() {
           />
           <QuickRow
             to="/search"
+            state={{ transition: 'fade' }}
             label={t('nav.search', { defaultValue: 'Arama' })}
             sub={t('home.searchDesc', { defaultValue: 'Hat veya durak ara' })}
             icon={

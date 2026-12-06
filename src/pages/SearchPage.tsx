@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type StopSearchResult, type RouteSearchResult } from '@/api/client'
-import { addRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
+import { scheduleAddRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
@@ -29,23 +29,12 @@ export default function SearchPage() {
   const { favorites } = useFavorites()
   const favStops = favorites.filter((f) => f.kind === 'stop')
   const favRoutes = favorites.filter((f) => f.kind === 'route')
-  const pendingRecentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Delay persisting clicked items past the exit transition (~260ms) so neither the live view
+  // Delay persisting clicked items past the exit transition (~270ms) so neither the live view
   // nor App's exiting snapshot reorders a clicked recent search to position 0 on the final frame.
-  const scheduleAddRecent = (item: RecentSearch) => {
-    if (pendingRecentTimerRef.current !== null) {
-      clearTimeout(pendingRecentTimerRef.current)
-    }
+  const saveRecentForExit = (item: RecentSearch) => {
     const shouldDelay = prefs.pageTransitions && !prefersReducedMotionFromBrowser()
-    if (!shouldDelay) {
-      addRecent(item)
-      return
-    }
-    pendingRecentTimerRef.current = setTimeout(() => {
-      pendingRecentTimerRef.current = null
-      addRecent(item)
-    }, 260)
+    scheduleAddRecent(item, shouldDelay ? 270 : 0)
   }
 
   useEffect(() => {
@@ -157,13 +146,13 @@ export default function SearchPage() {
   function handleSelect(r: SearchResult) {
     const fadeState = { transition: 'fade' }
     if (r.kind === 'stop-direct') {
-      scheduleAddRecent({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
+      saveRecentForExit({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
       navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else if (r.kind === 'stop') {
-      scheduleAddRecent({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
+      saveRecentForExit({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
       navigate(`/stops/${r.dcode}`, { state: fadeState })
     } else {
-      scheduleAddRecent({ kind: 'route', code: r.hat_kodu, name: r.name })
+      saveRecentForExit({ kind: 'route', code: r.hat_kodu, name: r.name })
       navigate(`/routes/${r.hat_kodu}`, { state: fadeState })
     }
   }
@@ -227,11 +216,11 @@ export default function SearchPage() {
                   const resolved = parseIettShare(pasted)
                   if (resolved?.kind === 'route') {
                     e.preventDefault()
-                    scheduleAddRecent({ kind: 'route', code: resolved.code, name: resolved.code })
+                    saveRecentForExit({ kind: 'route', code: resolved.code, name: resolved.code })
                     navigate(`/routes/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
                   } else if (resolved?.kind === 'stop') {
                     e.preventDefault()
-                    scheduleAddRecent({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
+                    saveRecentForExit({ kind: 'stop', code: resolved.code, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: resolved.code }) })
                     navigate(`/stops/${encodeURIComponent(resolved.code)}`, { state: { transition: 'fade' } })
                   }
                 }
@@ -346,7 +335,7 @@ export default function SearchPage() {
                     <button
                       key={`${r.kind}-${r.code}`}
                       onClick={() => {
-                        scheduleAddRecent(r)
+                        saveRecentForExit(r)
                         navigate(r.kind === 'stop' ? `/stops/${r.code}` : `/routes/${r.code}`, {
                           state: { transition: 'fade' },
                         })
