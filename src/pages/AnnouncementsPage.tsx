@@ -7,6 +7,7 @@ import { useGlobalNotices } from '@/hooks/useGlobalNotices'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import AnnouncementCard from '@/components/AnnouncementCard'
 import PullToRefresh from '@/components/PullToRefresh'
+import CompactBackButton from '@/components/CompactBackButton'
 
 const SECTION_HEADING_CLASS =
   'text-[11px] font-semibold uppercase tracking-wider text-text-secondary'
@@ -224,13 +225,16 @@ export default function AnnouncementsPage() {
     <div className="flex-1 flex flex-col min-h-0 bg-surface-base text-text-primary">
       {/* Top Header */}
       <div className="shrink-0 bg-surface-card/90 backdrop-blur border-b border-surface-border">
-        <div className="page-container px-4 py-3">
-          <h1 className="text-base font-bold truncate">
-            {t('announcements.title', { defaultValue: 'İETT Duyuruları & Uyarılar' })}
-          </h1>
-          <p className="text-xs text-text-muted truncate">
-            {t('announcements.subtitle', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
-          </p>
+        <div className="page-container px-4 py-3 flex items-center gap-3">
+          <CompactBackButton testId="announcements-back-btn" />
+          <div className="min-w-0">
+            <h1 className="text-base font-bold truncate">
+              {t('announcements.title', { defaultValue: 'İETT Duyuruları & Uyarılar' })}
+            </h1>
+            <p className="text-xs text-text-muted truncate">
+              {t('announcements.subtitle', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
+            </p>
+          </div>
         </div>
       </div>
 
