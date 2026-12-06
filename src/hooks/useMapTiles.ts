@@ -2,22 +2,38 @@ import { useState, useCallback, useEffect } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 export const TILE_URLS = {
-<<<<<<< HEAD
   light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-=======
-  light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
->>>>>>> origin/feat/carto-runtime-key-and-locale-loader
   dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
 }
 
 export const TILE_ATTRIBUTION = {
   carto: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
-<<<<<<< HEAD
   satellite: 'Tiles &copy; Esri',
 }
 
 export const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd']
+
+export function getCartoApiKey(): string {
+  if (typeof window !== 'undefined') {
+    const runtimeKey = window.__RUNTIME_CONFIG__?.cartoApiKey
+    if (typeof runtimeKey === 'string' && runtimeKey.trim()) {
+      return runtimeKey.trim()
+    }
+  }
+  const viteKey = import.meta.env.VITE_CARTO_API_KEY
+  return typeof viteKey === 'string' ? viteKey.trim() : ''
+}
+
+export type CartoTileStyle = 'voyager' | 'light_all' | 'dark_all'
+
+export function buildCartoTileUrl(style: CartoTileStyle, apiKey: string): string {
+  const cleanKey = apiKey.trim()
+  if (cleanKey) {
+    return `https://basemaps.cartocdn.com/rastertiles/${style}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cleanKey)}`
+  }
+  return style === 'voyager' || style === 'light_all' ? TILE_URLS.light : TILE_URLS.dark
+}
 
 const SATELLITE_STORAGE_KEY = 'map-satellite'
 const LEGACY_SATELLITE_KEY = 'iett_satellite'
@@ -45,30 +61,6 @@ export function applySatelliteMode(enabled: boolean): void {
       // Ignore subscriber errors
     }
   })
-=======
-  satellite: 'Tiles &copy; Esri &mdash; Source: Esri',
->>>>>>> origin/feat/carto-runtime-key-and-locale-loader
-}
-
-export const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd']
-
-export function getCartoApiKey(): string {
-  if (typeof window !== 'undefined') {
-    const runtimeKey = window.__RUNTIME_CONFIG__?.cartoApiKey
-    if (typeof runtimeKey === 'string' && runtimeKey.trim()) {
-      return runtimeKey.trim()
-    }
-  }
-  const viteKey = import.meta.env.VITE_CARTO_API_KEY
-  return typeof viteKey === 'string' ? viteKey.trim() : ''
-}
-
-export function buildCartoTileUrl(style: 'light_all' | 'dark_all', apiKey: string): string {
-  const cleanKey = apiKey.trim()
-  if (cleanKey) {
-    return `https://basemaps.cartocdn.com/rastertiles/${style}/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(cleanKey)}`
-  }
-  return style === 'light_all' ? TILE_URLS.light : TILE_URLS.dark
 }
 
 export function useMapTiles() {
@@ -106,17 +98,13 @@ export function useMapTiles() {
   }, [])
 
   const cartoKey = getCartoApiKey()
-  const cartoStyle: 'light_all' | 'dark_all' = theme === 'light' ? 'light_all' : 'dark_all'
+  const cartoStyle: CartoTileStyle = theme === 'light' ? 'voyager' : 'dark_all'
   const currentUrl = satellite
     ? TILE_URLS.satellite
     : buildCartoTileUrl(cartoStyle, cartoKey)
 
   const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.carto
-<<<<<<< HEAD
-  const currentSubdomains = satellite ? undefined : CARTO_SUBDOMAINS
-=======
   const currentSubdomains: string | string[] = satellite || cartoKey ? 'abc' : CARTO_SUBDOMAINS
->>>>>>> origin/feat/carto-runtime-key-and-locale-loader
 
   const mapClassName = satellite ? 'map-satellite' : 'map-base'
   const tileClassName = satellite ? 'leaflet-tiles-satellite' : 'leaflet-tiles-base'
@@ -127,10 +115,7 @@ export function useMapTiles() {
     currentSubdomains,
     satellite,
     toggleSatellite,
-<<<<<<< HEAD
     setSatelliteMode,
-=======
->>>>>>> origin/feat/carto-runtime-key-and-locale-loader
     mapClassName,
     tileClassName,
   }
