@@ -106,10 +106,12 @@ function findVerticalScroller(
   dir: 'up' | 'down',
 ): HTMLElement | null {
   let node: HTMLElement | null = active?.parentElement ?? null
+  const scopeEl = scope instanceof Element ? scope : null
   while (node && node !== document.body && node !== document.documentElement) {
     if (!node.closest(BAR_SELECTOR) && isScrollableElement(node) && canScrollInDir(node, dir)) {
       return node
     }
+    if (scopeEl && node === scopeEl) break
     node = node.parentElement
   }
 
@@ -348,6 +350,7 @@ export function useDpadNavigation(options?: DpadNavigationOptions): void {
     const onKey = (e: KeyboardEvent) => {
       if (handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)) {
         e.stopPropagation()
+        e.stopImmediatePropagation?.()
       }
     }
     if (controller) {
