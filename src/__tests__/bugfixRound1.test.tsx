@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BottomBarContext } from '@/hooks/useBottomBar'
 import { DEFAULT_PREFS, coercePrefs, prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import { clearRecent, getRecent, scheduleAddRecent } from '@/hooks/useRecentSearches'
-import { AnimatedMain } from '@/App'
+import App, { AnimatedMain } from '@/App'
 import OrientationGuard from '@/components/OrientationGuard'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
@@ -653,5 +653,32 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(localStorage.getItem('map-satellite')).toBe('1')
     expect(localStorage.getItem('iett_satellite')).toBe('true')
     expect(screen.queryByText(/Otomatik Konum/i)).toBeNull()
+  })
+
+  it('opens external links without target=_blank (e.g. Leaflet attribution) in a new tab even outside standalone PWA mode', () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    vi.stubGlobal('matchMedia', vi.fn().mockImplementation(() => ({
+      matches: false,
+      media: '',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })))
+
+    const { container, unmount } = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App />
+      </QueryClientProvider>,
+    )
+    const link = document.createElement('a')
+    link.href = 'https://leafletjs.com'
+    link.textContent = 'Leaflet'
+    container.appendChild(link)
+
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+    link.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    expect(openSpy).toHaveBeenCalledWith('https://leafletjs.com', '_blank', 'noopener,noreferrer')
+    unmount()
+    openSpy.mockRestore()
   })
 })

@@ -247,14 +247,18 @@ export function handleDpadKey(
   const dir = KEY_DIR[e.key]
   if (!dir) return false
 
-  // Allow ArrowDown from single-line search/text inputs to jump into results below
-  const allowDownFromSingleLineInput =
-    dir === 'down' &&
-    targetEl instanceof HTMLInputElement &&
-    (targetEl.type === 'search' || targetEl.type === 'text')
+  // Allow vertical D-pad movement from:
+  // - ArrowDown from single-line search/text/url inputs (keeps ArrowUp/Left/Right native)
+  // - ArrowUp/ArrowDown from <input type="number"> and closed <select> controls so keys
+  //   navigate Settings rows instead of spinning numbers or silently changing options.
+  const allowVerticalNavFromControl =
+    (targetEl instanceof HTMLSelectElement && (dir === 'down' || dir === 'up')) ||
+    (targetEl instanceof HTMLInputElement &&
+      ((targetEl.type === 'number' && (dir === 'down' || dir === 'up')) ||
+        ((targetEl.type === 'search' || targetEl.type === 'text' || targetEl.type === 'url') &&
+          dir === 'down')))
 
-  const isBareLeafletCanvas = Boolean(targetEl && targetEl.classList.contains('leaflet-container'))
-  if (!allowDownFromSingleLineInput && targetEl && (isBareLeafletCanvas || targetEl.closest(IGNORE_ARROW_TARGET))) {
+  if (!allowVerticalNavFromControl && targetEl && targetEl.closest(IGNORE_ARROW_TARGET)) {
     return false
   }
 
@@ -271,7 +275,7 @@ export function handleDpadKey(
   let contentNext: HTMLElement | null = null
 
   if (els.length > 0) {
-    if (!active || active === doc.body || !els.includes(active)) {
+    if (!active || active === doc.body || (!els.includes(active) && !active.classList.contains('leaflet-container'))) {
       next = els[0]
       contentNext = next
     } else {
@@ -307,7 +311,17 @@ export function handleDpadKey(
     }
   }
 
-  if (!next) return false
+  if (!next) {
+    const pullHost = active?.closest('[data-dpad-pull-refresh="true"]') as HTMLElement | null
+    if (dir === 'up' && !activeInBar && pullHost && pullHost.scrollTop <= 2) {
+      const pullEvent = new CustomEvent('iett:dpad-pull-refresh', { cancelable: true })
+      if (!pullHost.dispatchEvent(pullEvent)) {
+        e.preventDefault()
+        return true
+      }
+    }
+    return false
+  }
 
   e.preventDefault()
   next.focus()
@@ -328,17 +342,19 @@ export function useDpadNavigation(options?: DpadNavigationOptions): void {
   useEffect(() => {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
     const onKey = (e: KeyboardEvent) => {
-      handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)
+      if (handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)) {
+        e.stopPropagation()
+      }
     }
     if (controller) {
-      document.addEventListener('keydown', onKey, { signal: controller.signal })
+      document.addEventListener('keydown', onKey, { capture: true, signal: controller.signal })
     } else {
-      document.addEventListener('keydown', onKey)
+      document.addEventListener('keydown', onKey, { capture: true })
     }
     return () => {
       controller?.abort()
       // Always remove explicitly as fallback for legacy Android WebViews (Chromium < 90)
-      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('keydown', onKey, { capture: true })
     }
   }, [])
 }

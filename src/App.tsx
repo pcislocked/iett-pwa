@@ -298,9 +298,9 @@ export default function App() {
         ('standalone' in window.navigator && (window.navigator as unknown as { standalone: boolean }).standalone)
 
       if (
-        isStandalone &&
         (href.startsWith('http://') || href.startsWith('https://')) &&
-        anchor.origin !== window.location.origin
+        anchor.origin !== window.location.origin &&
+        (isStandalone || anchor.getAttribute('target') !== '_blank')
       ) {
         e.preventDefault()
         window.open(href, '_blank', 'noopener,noreferrer')
