@@ -1,3 +1,6 @@
+﻿> **⚠️ API & Erişim Politikası:**
+> Kötüye kullanım ve İETT ile olan trafiğin olumsuz etkilenmesi sebebiyle ekiplerle yapılan görüşmeler sonucunda; an itibarıyla iett-pwa uç noktalarına otomatik botlar yoluyla geldiği ve kötü niyetli olduğu değerlendirilen istekler önceden uyarı olmaksızın engellenecektir. Hayır hizmeti yapıyoruz, bokunu çıkarmayın. Normal tarayıcı kullanımı etkilenmeyecektir. Kendi projeniz için iett-middle'ı makul limitler içinde kullanabilir veya self-host edebilirsiniz.
+
 # iett-pwa
 
 [![Tests](https://img.shields.io/badge/tests-393%20passed-brightgreen)](#-geliştirme-development)
@@ -240,3 +243,4 @@ docker run --rm -p 8080:80 iett-pwa:latest
   > **Contains public sector information licensed under CC BY 4.0.**
 - **Privacy Policy & KVKK:** Zero accounts, zero user database. Full data & privacy policy:  
   [https://pcislocked.net/kvkk/#iett-pwa](https://pcislocked.net/kvkk/#iett-pwa)
+

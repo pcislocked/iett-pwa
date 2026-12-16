@@ -1,5 +1,5 @@
 {
-   "announcements": [
+  "announcements": [
     {
       "id": 4,
       "date": "2026-12-07",
@@ -9,6 +9,16 @@
       "isIgnorable": true,
       "isSingleShow": true,
       "content": "Filo haritası ekranının çalışmaması İETT tarafındaki geçici bir sorundan kaynaklıdır ve servis düzeldiğinde burada da düzelecektir."
+    },
+    {
+      "id": 20261216,
+      "isSingleShow": false,
+      "title": "API & Erişim Politikası",
+      "endDate": "2027-01-16T23:59:59+03:00",
+      "startDate": "2026-12-16T00:00:00+03:00",
+      "content": "Kötüye kullanım ve İETT ile olan trafiğin olumsuz etkilenmesi sebebiyle ekiplerle yapılan görüşmeler sonucunda; an itibarıyla iett-pwa uç noktalarına otomatik botlar yoluyla geldiği ve kötü niyetli olduğu değerlendirilen istekler önceden uyarı olmaksızın engellenecektir. Hayır hizmeti yapıyoruz, bokunu çıkarmayın. Normal tarayıcı kullanımı etkilenmeyecektir. Kendi projeniz için iett-middle'ı makul limitler içinde kullanabilir veya self-host edebilirsiniz.",
+      "date": "2026-12-16",
+      "isIgnorable": true
     }
   ]
 }
