@@ -7,6 +7,7 @@ import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAn
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import {
   bumpConsentGeneration,
+  getConfirmedPrefsErasedGeneration,
   getConsentGeneration,
   getResetGeneration,
   subscribeAppReset,
@@ -284,14 +285,14 @@ export function coercePrefs(raw: unknown): UserPrefs {
 
 // Module-level revocation floor: if persisting gpsConsent='denied' fails (e.g. quota exceeded),
 // keep effective denial enforced across ALL hook mounts and ALL persisted consent states
-// ('granted', 'pending', or missing) within this reset generation until either an explicit
-// non-denied write succeeds or a confirmed factory reset occurs.
-let inMemoryRevocationFloorResetGen: number | null = null
+// ('granted', 'pending', or missing) until either an explicit non-denied write succeeds or
+// persisted preferences are confirmed erased (a failed factory reset does NOT clear it).
+let inMemoryRevocationFloorErasedGen: number | null = null
 
 function isInMemoryRevocationFloorActive(): boolean {
   return (
-    inMemoryRevocationFloorResetGen !== null &&
-    inMemoryRevocationFloorResetGen === getResetGeneration()
+    inMemoryRevocationFloorErasedGen !== null &&
+    inMemoryRevocationFloorErasedGen === getConfirmedPrefsErasedGeneration()
   )
 }
 
@@ -499,26 +500,27 @@ export function reconcileRemoteResetIfNeeded(): boolean {
   return reconcileRemoteResetState() === 'reset'
 }
 
+export type ConsentReconciliationStatus = 'authorized' | 'stale' | 'storage_error'
+
 /**
  * Synchronously reconcile live persisted GPS consent against the state observed when
- * a geolocation request began. Fail-closed: if storage cannot be read or parsed, OR
- * another tab revoked consent or reset storage before its StorageEvent arrived,
- * immediately returns false.
+ * a geolocation request began, distinguishing authorized state, stale/revoked state,
+ * and transient storage read errors.
  */
-export function reconcileLiveConsentForGeolocation(
+export function reconcileLiveConsentStatus(
   expectedConsent: UserPrefs['gpsConsent'],
   startedWithStoredKey: boolean,
-): boolean {
+): ConsentReconciliationStatus {
   const res = readPersistedPrefsStrict()
   if (res.status === 'error') {
-    return false
+    return 'storage_error'
   }
 
   if (res.status === 'missing') {
     if (startedWithStoredKey || activePersistedKeyKnown) {
       activePersistedKeyKnown = false
       triggerAppResetSync()
-      return false
+      return 'stale'
     }
     const effectiveMissingConsent = isInMemoryRevocationFloorActive() ? 'denied' : 'pending'
     if (expectedConsent !== effectiveMissingConsent) {
@@ -529,9 +531,9 @@ export function reconcileLiveConsentForGeolocation(
         consentGeneration: getConsentGeneration(),
         hasPersistedKey: false,
       })
-      return false
+      return 'stale'
     }
-    return true
+    return 'authorized'
   }
 
   const livePrefs = res.prefs
@@ -544,9 +546,20 @@ export function reconcileLiveConsentForGeolocation(
       consentGeneration: getConsentGeneration(),
       hasPersistedKey: true,
     })
-    return false
+    return 'stale'
   }
-  return true
+  return 'authorized'
+}
+
+/**
+ * Boolean wrapper over reconcileLiveConsentStatus: fail-closed on both stale state
+ * and storage read errors.
+ */
+export function reconcileLiveConsentForGeolocation(
+  expectedConsent: UserPrefs['gpsConsent'],
+  startedWithStoredKey: boolean,
+): boolean {
+  return reconcileLiveConsentStatus(expectedConsent, startedWithStoredKey) === 'authorized'
 }
 
 /**
@@ -575,14 +588,36 @@ function ensureGlobalPrefsSubscriptions(): void {
   if (unsubGlobalReset || unsubGlobalStorage) return
 
   unsubGlobalReset = subscribeAppReset(() => {
-    inMemoryRevocationFloorResetGen = null
-    activePersistedKeyKnown = false
-    const fresh = createDefaultPrefs()
+    const keyState = getPersistedPrefsKeyState()
+    const confirmedErased =
+      keyState === 'missing' &&
+      (inMemoryRevocationFloorErasedGen === null ||
+        inMemoryRevocationFloorErasedGen !== getConfirmedPrefsErasedGeneration())
+    if (confirmedErased) {
+      inMemoryRevocationFloorErasedGen = null
+      activePersistedKeyKnown = false
+      const fresh = createDefaultPrefs()
+      broadcastSnapshot({
+        prefs: fresh,
+        resetGeneration: getResetGeneration(),
+        consentGeneration: getConsentGeneration(),
+        hasPersistedKey: false,
+      })
+      return
+    }
+    // Factory reset failed to erase iett-prefs (or storage threw): preserve any active
+    // in-memory revocation floor and never restore a stale persisted GPS grant.
+    const strictLive = readPersistedPrefsStrict()
+    const nextPrefs =
+      strictLive.status === 'ok'
+        ? applyInMemoryRevocationFloor(strictLive.prefs)
+        : applyInMemoryRevocationFloor(createDefaultPrefs())
+    activePersistedKeyKnown = keyState === 'present'
     broadcastSnapshot({
-      prefs: fresh,
+      prefs: nextPrefs,
       resetGeneration: getResetGeneration(),
       consentGeneration: getConsentGeneration(),
-      hasPersistedKey: false,
+      hasPersistedKey: keyState === 'present',
     })
   })
 
@@ -716,7 +751,7 @@ export function useUserPrefs() {
         const tentative = fn(prefsRef.current)
         if (tentative.gpsConsent === 'denied' && prefsRef.current.gpsConsent !== 'denied') {
           bumpConsentGeneration()
-          inMemoryRevocationFloorResetGen = getResetGeneration()
+          inMemoryRevocationFloorErasedGen = getConfirmedPrefsErasedGeneration()
           const deniedSnap: PrefsSnapshot = {
             prefs: { ...prefsRef.current, gpsConsent: 'denied' },
             resetGeneration: getResetGeneration(),
@@ -779,11 +814,11 @@ export function useUserPrefs() {
         hadStoredKeyRef.current = true
         activePersistedKeyKnown = true
         if (next.gpsConsent !== 'denied') {
-          inMemoryRevocationFloorResetGen = null
+          inMemoryRevocationFloorErasedGen = null
         }
       } else if (next.gpsConsent === 'denied') {
         // Keep denial active in memory across all hook mounts even when storage rejects the write.
-        inMemoryRevocationFloorResetGen = getResetGeneration()
+        inMemoryRevocationFloorErasedGen = getConfirmedPrefsErasedGeneration()
       }
 
       const nextSnap: PrefsSnapshot = {
@@ -1232,7 +1267,7 @@ export function useUserPrefs() {
           hadStoredKeyRef.current = true
           activePersistedKeyKnown = true
           if (coerced.gpsConsent !== 'denied') {
-            inMemoryRevocationFloorResetGen = null
+            inMemoryRevocationFloorErasedGen = null
           }
           if (coerced.gpsConsent !== mergeBasePrefs.gpsConsent) {
             bumpConsentGeneration()
@@ -1329,7 +1364,7 @@ export function useUserPrefs() {
           hadStoredKeyRef.current = true
           activePersistedKeyKnown = true
           if (coerced.gpsConsent !== 'denied') {
-            inMemoryRevocationFloorResetGen = null
+            inMemoryRevocationFloorErasedGen = null
           }
           if (coerced.gpsConsent !== mergeBasePrefs.gpsConsent) {
             bumpConsentGeneration()

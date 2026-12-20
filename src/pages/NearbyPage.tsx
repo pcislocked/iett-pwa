@@ -496,7 +496,11 @@ export default function NearbyPage() {
           })),
       )
     } catch (err) {
-      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) return
+      if (signal?.aborted) return
+      const isGuardRejected = Boolean(
+        err && typeof err === 'object' && (err as { dispatchGuardRejected?: boolean }).dispatchGuardRejected,
+      )
+      if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
       setPhase('error')
       setErrorMsg(t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' }))
     }
@@ -769,7 +773,7 @@ export default function NearbyPage() {
                     {/* Stop info */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
-                        <p className={`${isCompact ? 'text-xs' : 'text-sm'} font-semibold truncate flex-1 ${isSel ? 'text-orange-300' : 'text-text-primary'}`}>
+                        <p className={`${isCompact ? 'text-xs' : 'text-sm'} font-semibold truncate flex-1 ${isSel ? 'text-[var(--color-selected-stop)]' : 'text-text-primary'}`}>
                           {stop.stop_name}
                         </p>
                         {isCompact && (

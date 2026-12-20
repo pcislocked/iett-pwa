@@ -6,6 +6,7 @@ import {
   isValidApiBaseInput,
   isValidRefreshInterval,
   loadSettingsStrict,
+  resolveEffectiveApiOrigin,
   sanitizeApiBase,
   type Settings,
 } from '@/utils/settings'
@@ -574,21 +575,9 @@ export function validateV2BackupPayload(
             : existingSettings.refreshInterval,
         autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : existingSettings.autoLocate,
       }
-      const normalizeOrigin = (base: string): string => {
-        const clean = sanitizeApiBase(base)
-        if (!clean || clean.startsWith('/')) {
-          return typeof window !== 'undefined' && window.location?.origin
-            ? window.location.origin
-            : 'same-origin'
-        }
-        try {
-          return new URL(clean).origin
-        } catch {
-          return clean
-        }
-      }
       apiOriginChanged =
-        normalizeOrigin(nextApiBase) !== normalizeOrigin(existingSettings.apiBase)
+        resolveEffectiveApiOrigin(nextApiBase) !==
+        resolveEffectiveApiOrigin(existingSettings.apiBase)
     }
   }
 

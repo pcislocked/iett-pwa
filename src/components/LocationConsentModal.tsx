@@ -15,6 +15,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const { t } = useTranslation()
   const { consentGeneration } = useUserPrefs()
   const confirmRef = useRef<HTMLButtonElement>(null)
+  const ackRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const isMountedRef = useRef(true)
   const reqIdRef = useRef(0)
@@ -60,7 +61,8 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   }, [cancelPendingGeolocation, onDismiss])
 
   useModalFocusTrap(dialogRef, true, {
-    initialFocusRef: confirmRef,
+    initialFocusRef: deniedState ? ackRef : confirmRef,
+    focusKey: deniedState ? 'denied' : 'prompt',
     onEscape: handleDismiss,
   })
 
@@ -170,6 +172,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
             </div>
             <div className="flex flex-col gap-2">
               <button
+                ref={ackRef}
                 type="button"
                 onClick={handleDismiss}
                 className="w-full bg-amber-600 hover:bg-amber-500 text-white font-semibold py-3 rounded-xl text-sm transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus:outline-none"

@@ -478,6 +478,9 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
         { route_code: '500T', route_variant: '500T_G_D0', route_name: 'TUZLA', direction: 'G', day_type: 'H', service_type: 'N', departure_time: '08:00' },
         { route_code: '500T', route_variant: '500T_D_D0', route_name: 'CEVİZLİBAĞ', direction: 'D', day_type: 'H', service_type: 'N', departure_time: '08:15' },
         { route_code: '500T', route_variant: '500T_G_D0', route_name: 'TUZLA', direction: 'G', day_type: 'C', service_type: 'N', departure_time: '09:00' },
+        { route_code: '500T', route_variant: '500T_D_D0', route_name: 'CEVİZLİBAĞ', direction: 'D', day_type: 'C', service_type: 'N', departure_time: '09:15' },
+        { route_code: '500T', route_variant: '500T_G_D0', route_name: 'TUZLA', direction: 'G', day_type: 'P', service_type: 'N', departure_time: '10:00' },
+        { route_code: '500T', route_variant: '500T_D_D0', route_name: 'CEVİZLİBAĞ', direction: 'D', day_type: 'P', service_type: 'N', departure_time: '10:15' },
       ])
       vi.spyOn(api.routes, 'announcements').mockResolvedValue([])
       vi.spyOn(api.routes, 'buses').mockResolvedValue([])

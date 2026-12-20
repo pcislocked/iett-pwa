@@ -226,11 +226,12 @@ const CRITICAL_NUKE_KEYS = [
   'iett-onboarding-pending',
 ] as const
 
-function broadcastAppReset(resetId: string): void {
+function broadcastAppReset(resetId: string, options?: { prefsErased?: boolean }): void {
+  const prefsErased = options?.prefsErased ?? true
   resetPreBootstrapFootprint()
   if (typeof window !== 'undefined') {
     try {
-      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT, { detail: { id: resetId } }))
+      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT, { detail: { id: resetId, prefsErased } }))
     } catch {
       // ignore
     }
@@ -238,7 +239,7 @@ function broadcastAppReset(resetId: string): void {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel(APP_RESET_CHANNEL)
-      channel.postMessage({ type: 'reset', id: resetId, ts: Date.now() })
+      channel.postMessage({ type: 'reset', id: resetId, prefsErased, ts: Date.now() })
       channel.close()
     } catch {
       // ignore
@@ -327,8 +328,11 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
   }
 
   const resetId = `rst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-  // Notify in-memory hooks in this tab and other tabs immediately after storage wipe
-  broadcastAppReset(resetId)
+  const prefsErased = !failedKeys.has('iett-prefs') && !failedKeys.has('localStorage')
+  // Notify in-memory hooks in this tab and other tabs immediately after storage wipe.
+  // Report whether persisted preferences were verified erased so unsaved in-memory
+  // privacy denials survive failed factory resets.
+  broadcastAppReset(resetId, { prefsErased })
 
   try {
     queryClient?.clear()

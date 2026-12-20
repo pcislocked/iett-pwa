@@ -390,6 +390,8 @@ export default function SettingsPage() {
     }, 2500)
   }
 
+  const isMounted = useRef(true)
+
   const handleNukeEverything = async () => {
     if (busyOpRef.current === 'nuke') return
     busyOpRef.current = 'nuke'
@@ -411,6 +413,7 @@ export default function SettingsPage() {
     } catch {
       nukeResult = { ok: false, remainingKeys: ['unexpected'] }
     }
+    if (!isMounted.current) return
     if (!nukeResult.ok) {
       busyOpRef.current = 'idle'
       setNukeError(
@@ -427,7 +430,6 @@ export default function SettingsPage() {
   const isWakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator
   const isHapticsSupported = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function'
 
-  const isMounted = useRef(true)
   const lastSavedRef = useRef<string>(JSON.stringify(settings))
   const apiBaseDirtyRef = useRef(false)
   const refreshDirtyRef = useRef(false)

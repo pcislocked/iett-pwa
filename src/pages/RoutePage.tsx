@@ -12,6 +12,7 @@ import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
+import { getIstanbulServiceDayType, type ServiceDayType } from '@/utils/serviceDay'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import {
@@ -245,9 +246,43 @@ function TimetableView({
   interactive?: boolean
 }) {
   const { t } = useTranslation()
-  const [dayType, setDayType] = useState('H')
+  const [liveServiceDay, setLiveServiceDay] = useState<ServiceDayType>(() =>
+    getIstanbulServiceDayType(),
+  )
+  const [manualDayType, setManualDayType] = useState<string | null>(null)
   const [direction, setDirection] = useState('')
   const [showNightNotice, setShowNightNotice] = useState(false)
+
+  // Continuously keep locked displays aligned with Istanbul service day across 05:00 rollovers.
+  useEffect(() => {
+    const syncServiceDay = () => {
+      const nextDay = getIstanbulServiceDayType()
+      setLiveServiceDay((prev) => (prev === nextDay ? prev : nextDay))
+    }
+    syncServiceDay()
+    if (interactive) return
+    const intervalId = window.setInterval(syncServiceDay, 30_000)
+    const onVis = () => {
+      if (document.visibilityState === 'visible') syncServiceDay()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [interactive])
+
+  const availableDays = useMemo(() => {
+    if (!schedule) return new Set<string>()
+    return new Set(schedule.map((d) => d.day_type))
+  }, [schedule])
+
+  const dayType = !interactive
+    ? liveServiceDay
+    : (manualDayType ??
+      (availableDays.size > 0 && !availableDays.has(liveServiceDay)
+        ? (DAY_TYPES.find((d) => availableDays.has(d.key))?.key ?? liveServiceDay)
+        : liveServiceDay))
 
   const hasNightServices = useMemo(() => {
     if (!schedule) return false
@@ -406,17 +441,12 @@ function TimetableView({
 
   const hours = Array.from(hourMap.keys()).sort((a, b) => a - b)
 
-  const availableDays = useMemo(() => {
-    if (!schedule) return new Set<string>()
-    return new Set(schedule.map((d) => d.day_type))
-  }, [schedule])
-
   return (
     <div className="flex flex-col gap-4 relative">
       <div className="-mx-4 px-4">
         <div role="tablist" aria-label={t('routes.daySelect', 'Gün seçimi')} className="flex border-b border-surface-border">
           {DAY_TYPES.map(({ key, label }) => (
-            <button role="tab" aria-selected={dayType === key} key={key} onClick={() => { if (!interactive) return; setDayType(key); setDirection('') }}
+            <button role="tab" aria-selected={dayType === key} key={key} onClick={() => { if (!interactive) return; setManualDayType(key); setDirection('') }}
               disabled={!interactive || !availableDays.has(key)}
               className={`flex-1 text-sm py-2.5 font-medium transition-colors disabled:opacity-25 border-b-2 -mb-px ${
                 dayType === key ? 'border-text-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-secondary'

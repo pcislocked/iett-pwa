@@ -106,11 +106,22 @@ function GpsButton({ onClick, loading, consent }: { onClick: () => void; loading
   )
 }
 
-function GpsMarker({ location }: { location: [number, number] | null }) {
+function GpsMarker({
+  location,
+  onRecenter,
+}: {
+  location: [number, number] | null
+  onRecenter?: (coords: [number, number]) => void
+}) {
   const map = useMap()
   const { t } = useTranslation()
+  const onRecenterRef = useRef(onRecenter)
+  useEffect(() => {
+    onRecenterRef.current = onRecenter
+  }, [onRecenter])
   useEffect(() => {
     if (!location) return
+    onRecenterRef.current?.(location)
     const reduced = prefersReducedMotionFromBrowser()
     map.flyTo(location, 15, { animate: !reduced, duration: reduced ? 0 : 1.5 })
   }, [location, map])
@@ -237,12 +248,12 @@ export default function MapPage() {
   const [stopPins, setStopPins] = useState<Record<string, { lat: number; lon: number }>>({})
   const [mapZoom, setMapZoom] = useState(11)
   const [mapCenter, setMapCenter] = useState<L.LatLng | null>(null)
-  const [lastSearchedCenter, setLastSearchedCenter] = useState<{
-    lat: number
-    lon: number
-    source: 'gps' | 'manual'
-  } | null>(null)
-  const [areaStops, setAreaStops] = useState<NearbyStop[]>([])
+  const [areaSearch, setAreaSearch] = useState<{
+    stops: NearbyStop[]
+    center: { lat: number; lon: number; source: 'gps' | 'manual' } | null
+  }>({ stops: [], center: null })
+  const areaStops = areaSearch.stops
+  const lastSearchedCenter = areaSearch.center
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
 
@@ -313,8 +324,7 @@ export default function MapPage() {
         areaAbortRef.current?.abort()
         areaAbortRef.current = null
         activeAreaSourceRef.current = null
-        setAreaStops([])
-        setLastSearchedCenter(null)
+        setAreaSearch({ stops: [], center: null })
         resetViewportToSafeCenter()
         return
       }
@@ -337,11 +347,13 @@ export default function MapPage() {
           : {}),
       })
       if (!controller.signal.aborted) {
-        setAreaStops(stops)
-        setLastSearchedCenter({
-          lat: center.lat,
-          lon: center.lng,
-          source: isGpsCentered ? 'gps' : 'manual',
+        setAreaSearch({
+          stops,
+          center: {
+            lat: center.lat,
+            lon: center.lng,
+            source: isGpsCentered ? 'gps' : 'manual',
+          },
         })
       }
     } catch (err: unknown) {
@@ -442,8 +454,7 @@ export default function MapPage() {
       setAreaStopsLoading(false)
       setShowLocationConsent(false)
       setNearbyStops([])
-      setAreaStops([])
-      setLastSearchedCenter(null)
+      setAreaSearch({ stops: [], center: null })
       setSelectedStop(null)
       setSelectedKapino(null)
       setPickerEntities(null)
@@ -480,9 +491,6 @@ export default function MapPage() {
   useEffect(() => {
     latestGpsLocationRef.current = prefs.gpsConsent === 'granted' ? location : null
     latestGpsConsentRef.current = prefs.gpsConsent
-    if (prefs.gpsConsent !== 'granted') {
-      setLastSearchedCenter((prev) => (prev?.source === 'gps' ? null : prev))
-    }
   }, [location, prefs.gpsConsent])
 
   // Compute Display Buses
@@ -664,13 +672,24 @@ export default function MapPage() {
   const locLon = location ? location[1] : null
   const [mockNearbyRetrySeq, setMockNearbyRetrySeq] = useState(0)
 
-  // Track GPS viewport provenance when GpsMarker centers the map on real GPS, and
-  // invalidate GPS-derived area requests/results/viewport immediately on revocation.
+  const handleGpsRecenter = useCallback((coords: [number, number]) => {
+    if (latestGpsConsentRef.current !== 'granted') return
+    viewportGpsOriginRef.current = {
+      lat: coords[0],
+      lon: coords[1],
+      resetGen: getResetGeneration(),
+      consentGen: getConsentGeneration(),
+    }
+  }, [])
+
+  // Track GPS viewport provenance whenever GPS centers the map (including repeated
+  // identical-coordinate refreshes after manual pan) and atomically invalidate
+  // GPS-derived area requests, completed results, and viewport immediately on revocation.
   useEffect(() => {
-    if (prefs.gpsConsent === 'granted' && locLat != null && locLon != null) {
+    if (prefs.gpsConsent === 'granted' && location !== null) {
       viewportGpsOriginRef.current = {
-        lat: locLat,
-        lon: locLon,
+        lat: location[0],
+        lon: location[1],
         resetGen: getResetGeneration(),
         consentGen: getConsentGeneration(),
       }
@@ -683,13 +702,7 @@ export default function MapPage() {
         activeAreaSourceRef.current = null
         setAreaStopsLoading(false)
       }
-      setLastSearchedCenter((prev) => {
-        if (prev?.source === 'gps') {
-          setAreaStops([])
-          return null
-        }
-        return prev
-      })
+      setAreaSearch((prev) => (prev.center?.source === 'gps' ? { stops: [], center: null } : prev))
       if (viewportGpsOriginRef.current !== null) {
         const safeCenter =
           prefs.gpsConsent === 'denied' && prefs.mockLocation
@@ -701,7 +714,7 @@ export default function MapPage() {
         )
       }
     }
-  }, [prefs.gpsConsent, prefs.mockLocation, locLat, locLon, resetViewportToSafeCenter])
+  }, [prefs.gpsConsent, prefs.mockLocation, location, fixRevision, resetViewportToSafeCenter])
 
   const handleGpsClick = () => {
     if (prefs.gpsConsent === 'pending') {
@@ -959,7 +972,7 @@ export default function MapPage() {
         <MapClickHandler onClick={handleMapClick} />
 
         {/* User GPS Location */}
-        <GpsMarker location={location} />
+        <GpsMarker location={location} onRecenter={handleGpsRecenter} />
 
         {/* Unified Stop Markers (24px Unified Hit-Test, No Popups) */}
         {unifiedStops.map(s => {
@@ -1193,8 +1206,7 @@ export default function MapPage() {
                       lastSearchedCenter.source === 'gps' &&
                       !authorizeGpsDispatch(hasActivePersistedPrefsKey())
                     ) {
-                      setLastSearchedCenter(null)
-                      setAreaStops([])
+                      setAreaSearch({ stops: [], center: null })
                       return
                     }
                     const mapAreaToken = registerEphemeralMapCoords(
@@ -1235,8 +1247,7 @@ export default function MapPage() {
             {areaStops.length > 0 && (
               <button
                 onClick={() => {
-                  setAreaStops([])
-                  setLastSearchedCenter(null)
+                  setAreaSearch({ stops: [], center: null })
                   setSelectedStop(null)
                   setPickerEntities(null)
                 }}

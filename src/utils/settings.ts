@@ -106,6 +106,44 @@ export function sanitizeApiBase(url: string): string {
   return ''
 }
 
+export function normalizeApiBaseForDispatch(base: string | null | undefined): string {
+  const trimmed = (base ?? '').trim()
+  if (!trimmed) return ''
+  return trimmed.replace(/\/+$/, '')
+}
+
+export function getBuildConfiguredApiBase(): string {
+  return normalizeApiBaseForDispatch(import.meta.env.VITE_API_BASE_URL ?? '')
+}
+
+export function resolveEffectiveApiBase(
+  runtimeApiBase: string | null | undefined,
+  buildApiBase: string = getBuildConfiguredApiBase(),
+): string {
+  return normalizeApiBaseForDispatch(runtimeApiBase) || normalizeApiBaseForDispatch(buildApiBase)
+}
+
+export function resolveEffectiveApiOrigin(
+  runtimeApiBase: string | null | undefined,
+  buildApiBase: string = getBuildConfiguredApiBase(),
+  pageOrigin?: string,
+): string {
+  const effective = resolveEffectiveApiBase(runtimeApiBase, buildApiBase)
+  const fallbackOrigin =
+    pageOrigin ??
+    (typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'same-origin')
+  if (!effective || effective.startsWith('/')) {
+    return fallbackOrigin
+  }
+  try {
+    return new URL(effective, fallbackOrigin === 'same-origin' ? undefined : fallbackOrigin).origin
+  } catch {
+    return effective
+  }
+}
+
 export function saveSettings(settings: Settings): boolean {
   try {
     const sanitized: Settings = {

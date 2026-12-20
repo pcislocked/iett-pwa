@@ -3,6 +3,7 @@ import {
   hasActivePersistedPrefsKey,
   readPersistedPrefsStrict,
   reconcileLiveConsentForGeolocation,
+  reconcileLiveConsentStatus,
   useUserPrefs,
 } from '@/hooks/useUserPrefs'
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
@@ -107,14 +108,20 @@ export function useLocationManager() {
             name: 'geolocation' as PermissionName,
           })
           if (!isLifecycleCurrent()) return
-          const postRead = readPersistedPrefsStrict()
-          if (postRead.status === 'error') {
+          const reconcile = reconcileLiveConsentStatus(
+            startPersistedConsent,
+            startHadPersistedKey,
+          )
+          if (reconcile === 'storage_error') {
             migrationSettled = true
             setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
             return
           }
-          if (!reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)) {
+          if (reconcile === 'stale') {
             migrationSettled = true
+            if (isLifecycleCurrent() && consentRef.current === 'pending') {
+              setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+            }
             return
           }
           if (status.state === 'granted') {
@@ -136,16 +143,13 @@ export function useLocationManager() {
         // Permissions API unsupported (e.g. Safari)
       }
       if (!isLifecycleCurrent()) return
-      const postRead = readPersistedPrefsStrict()
-      if (postRead.status === 'error') {
+      const reconcile = reconcileLiveConsentStatus(startPersistedConsent, startHadPersistedKey)
+      if (reconcile === 'storage_error') {
         migrationSettled = true
         setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
         return
       }
-      if (
-        reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey) &&
-        consentRef.current === 'pending'
-      ) {
+      if (reconcile === 'authorized' && consentRef.current === 'pending') {
         migrationSettled = true
         const ok = setGpsConsent('denied', {
           expectedResetGen: startResetGen,
@@ -155,6 +159,9 @@ export function useLocationManager() {
         if (!ok && isMountedRef.current) {
           setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
         }
+      } else if (isLifecycleCurrent() && consentRef.current === 'pending') {
+        migrationSettled = true
+        setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
       }
     }
     void resolveLegacyConsent()

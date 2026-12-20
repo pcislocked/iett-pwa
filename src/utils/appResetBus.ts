@@ -15,6 +15,7 @@ const MAX_SEEN_RESET_IDS = 32
 
 let resetGeneration = 0
 let consentGeneration = 0
+let confirmedPrefsErasedGeneration = 0
 let initialized = false
 let channel: BroadcastChannel | null = null
 
@@ -30,7 +31,15 @@ export function markLocalResetBroadcastId(resetId: string): void {
   }
 }
 
-function hydrateCoreStorageListenersFromLive(): boolean {
+function isPersistedPrefsConfirmedMissing(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem('iett-prefs') === null
+  } catch {
+    return false
+  }
+}
+
+function hydrateCoreStorageListenersFromLive(confirmedPrefsErased: boolean): boolean {
   let sawAnyPersisted = false
   const liveEntries: Array<[string, string | null]> = []
   for (const key of CORE_PERSISTED_KEYS) {
@@ -48,7 +57,7 @@ function hydrateCoreStorageListenersFromLive(): boolean {
 
   // Separate pre-reset transient invalidation from persisted-state hydration:
   // 1) Invalidate all pre-reset tokens, pending timers, session storage, URL coords, and generations.
-  notifyReset()
+  notifyReset(confirmedPrefsErased)
 
   // 2) Reconcile ALL core persisted keys from live storage, including explicit null for absent keys.
   for (const [key, val] of liveEntries) {
@@ -79,9 +88,12 @@ function stripUrlLocationParams(): void {
   }
 }
 
-function notifyReset(): void {
+function notifyReset(confirmedPrefsErased: boolean): void {
   resetGeneration += 1
   consentGeneration += 1
+  if (confirmedPrefsErased) {
+    confirmedPrefsErasedGeneration += 1
+  }
   // Every receiving tab must clear its own tab-local app sessionStorage (e.g. arac-session-*)
   clearAppOwnedSessionStorage()
   resetPreBootstrapFootprint()
@@ -96,7 +108,7 @@ function notifyReset(): void {
 }
 
 export function triggerAppResetSync(): void {
-  notifyReset()
+  notifyReset(isPersistedPrefsConfirmedMissing())
 }
 
 function handleWindowStorage(e: StorageEvent): void {
@@ -104,7 +116,7 @@ function handleWindowStorage(e: StorageEvent): void {
   // If newer persisted writes already exist in live localStorage (superseded deletion event),
   // immediately re-hydrate all core keys from live storage after invalidation.
   if (e.key === null || (e.key === 'iett-prefs' && e.newValue === null)) {
-    if (hydrateCoreStorageListenersFromLive()) {
+    if (hydrateCoreStorageListenersFromLive(true)) {
       return
     }
     for (const listener of Array.from(storageListeners)) {
@@ -114,7 +126,7 @@ function handleWindowStorage(e: StorageEvent): void {
         // ignore subscriber errors
       }
     }
-    notifyReset()
+    notifyReset(true)
     return
   }
 
@@ -128,48 +140,59 @@ function handleWindowStorage(e: StorageEvent): void {
 }
 
 function handleWindowReset(e?: Event): void {
-  const detailId = (e as CustomEvent<{ id?: string }> | undefined)?.detail?.id
+  const detail = (e as CustomEvent<{ id?: string; prefsErased?: boolean }> | undefined)?.detail
+  const detailId = detail?.id
   if (typeof detailId === 'string' && detailId) {
     markLocalResetBroadcastId(detailId)
   }
-  notifyReset()
+  const confirmedPrefsErased =
+    detail?.prefsErased === false ? false : isPersistedPrefsConfirmedMissing()
+  notifyReset(confirmedPrefsErased)
+}
+
+function ensureChannelAttached(): void {
+  if (channel || typeof BroadcastChannel === 'undefined') return
+  try {
+    channel = new BroadcastChannel(APP_RESET_CHANNEL)
+    channel.onmessage = (ev) => {
+      if (ev.data?.type === 'reset') {
+        const resetId = typeof ev.data?.id === 'string' ? ev.data.id : ''
+        if (resetId) {
+          if (seenBroadcastResetIds.has(resetId)) return
+          markLocalResetBroadcastId(resetId)
+        }
+        const prefsErasedFlag = ev.data?.prefsErased
+        if (prefsErasedFlag === false) {
+          notifyReset(false)
+          return
+        }
+        if (hydrateCoreStorageListenersFromLive(true)) {
+          return
+        }
+        notifyReset(isPersistedPrefsConfirmedMissing())
+      }
+    }
+  } catch {
+    channel = null
+  }
 }
 
 function ensureAttached(): void {
-  if (initialized || typeof window === 'undefined') return
-  initialized = true
-  window.addEventListener('storage', handleWindowStorage)
-  window.addEventListener(APP_RESET_EVENT, handleWindowReset)
-
-  if (typeof BroadcastChannel !== 'undefined') {
-    try {
-      channel = new BroadcastChannel(APP_RESET_CHANNEL)
-      channel.onmessage = (ev) => {
-        if (ev.data?.type === 'reset') {
-          const resetId = typeof ev.data?.id === 'string' ? ev.data.id : ''
-          if (resetId) {
-            if (seenBroadcastResetIds.has(resetId)) return
-            markLocalResetBroadcastId(resetId)
-          }
-          if (hydrateCoreStorageListenersFromLive()) {
-            return
-          }
-          notifyReset()
-        }
-      }
-    } catch {
-      channel = null
-    }
+  if (typeof window === 'undefined') return
+  if (!initialized) {
+    initialized = true
+    window.addEventListener('storage', handleWindowStorage)
+    window.addEventListener(APP_RESET_EVENT, handleWindowReset)
   }
+  ensureChannelAttached()
 }
 
+// Eagerly attach module-level listeners so reset/erasure generations stay accurate
+// even when factory reset runs while zero preference hooks are currently mounted.
+ensureAttached()
+
 function detachIfUnused(): void {
-  if (!initialized || resetListeners.size > 0 || storageListeners.size > 0) return
-  initialized = false
-  if (typeof window !== 'undefined') {
-    window.removeEventListener('storage', handleWindowStorage)
-    window.removeEventListener(APP_RESET_EVENT, handleWindowReset)
-  }
+  if (resetListeners.size > 0 || storageListeners.size > 0) return
   try {
     channel?.close()
   } catch {
@@ -180,6 +203,10 @@ function detachIfUnused(): void {
 
 export function getResetGeneration(): number {
   return resetGeneration
+}
+
+export function getConfirmedPrefsErasedGeneration(): number {
+  return confirmedPrefsErasedGeneration
 }
 
 export function getConsentGeneration(): number {

@@ -4,28 +4,21 @@
  * then same origin as a final fallback.
  */
 
-import { loadSettings } from '@/utils/settings'
+import { loadSettings, resolveEffectiveApiBase } from '@/utils/settings'
 
-const STATIC_BASE = normalizeBase(import.meta.env.VITE_API_BASE_URL ?? '')
 const REQUEST_TIMEOUT_MS = 30_000
 const NETWORK_ERROR_TEXT = 'Sunucuya baglanilamadi. Ayarlar > iett-middle Sunucu Adresi bolumunu kontrol edin.'
 
-function normalizeBase(base: string | null | undefined): string {
-  const trimmed = (base ?? '').trim()
-  if (!trimmed) return ''
-  return trimmed.replace(/\/+$/, '')
-}
-
 function readRuntimeBase(): string {
   try {
-    return normalizeBase(loadSettings().apiBase)
+    return loadSettings().apiBase
   } catch {
     return ''
   }
 }
 
 function getConfiguredBase(): string {
-  return readRuntimeBase() || STATIC_BASE
+  return resolveEffectiveApiBase(readRuntimeBase())
 }
 
 function isAbortError(error: unknown): boolean {
@@ -140,9 +133,15 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
 
   const execute = async (url: string): Promise<{ data: T; headers: Headers }> => {
     if (init?.beforeDispatch && !init.beforeDispatch()) {
-      throw typeof DOMException !== 'undefined'
-        ? new DOMException('Dispatch cancelled by guard', 'AbortError')
-        : Object.assign(new Error('Dispatch cancelled by guard'), { name: 'AbortError' })
+      const guardErr =
+        typeof DOMException !== 'undefined'
+          ? new DOMException('Dispatch cancelled by guard', 'AbortError')
+          : Object.assign(new Error('Dispatch cancelled by guard'), { name: 'AbortError' })
+      Object.defineProperty(guardErr, 'dispatchGuardRejected', {
+        value: true,
+        enumerable: false,
+      })
+      throw guardErr
     }
     const { beforeDispatch: _ignoredGuard, ...fetchInit } = init ?? {}
     const userSignal = fetchInit.signal ?? undefined
@@ -153,7 +152,8 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
       if (!res.ok) {
         const text = await res.text().catch(() => '')
         if (res.status === 429) {
-          console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + path + ':', text)
+          const safePath = path.split('?')[0]
+          console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + safePath + ':', text)
         }
         throw new ApiHttpError(path, res.status, text)
       }
