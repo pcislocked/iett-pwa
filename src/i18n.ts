@@ -21,6 +21,7 @@ function readStoredLanguage(): string | null {
 }
 
 if (!i18n.isInitialized) {
+  suppressStoragePersist = true
   void i18n
     .use(LanguageDetector)
     .use(initReactI18next)
@@ -42,6 +43,9 @@ if (!i18n.isInitialized) {
         escapeValue: false, // React escapes by default
       },
       debug: Boolean(import.meta.env.DEV && !(typeof process !== 'undefined' && process.env?.VITEST)),
+    })
+    .finally(() => {
+      suppressStoragePersist = false
     })
 }
 

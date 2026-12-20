@@ -1,3 +1,6 @@
+import { useState, useEffect } from 'react'
+import { subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
+
 const KEY = 'iett_recent'
 const MAX = 25
 
@@ -9,13 +12,14 @@ export interface RecentSearch {
 }
 
 function isValidRecent(item: unknown): item is RecentSearch {
-  if (!item || typeof item !== 'object') return false
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false
   const rec = item as Record<string, unknown>
   return (
     (rec.kind === 'stop' || rec.kind === 'route') &&
     typeof rec.code === 'string' &&
     rec.code.length > 0 &&
-    typeof rec.name === 'string'
+    typeof rec.name === 'string' &&
+    (rec.direction === undefined || rec.direction === null || typeof rec.direction === 'string')
   )
 }
 
@@ -29,6 +33,17 @@ export function getRecent(): RecentSearch[] {
 }
 
 let pendingRecentTimer: ReturnType<typeof setTimeout> | null = null
+const recentListeners = new Set<(items: RecentSearch[]) => void>()
+
+function broadcastRecents(items: RecentSearch[]): void {
+  recentListeners.forEach((listener) => {
+    try {
+      listener(items)
+    } catch {
+      // ignore
+    }
+  })
+}
 
 export function addRecent(item: RecentSearch) {
   if (pendingRecentTimer !== null) {
@@ -39,6 +54,7 @@ export function addRecent(item: RecentSearch) {
     const prev = getRecent().filter((r) => !(r.kind === item.kind && r.code === item.code))
     const next = [item, ...prev].slice(0, MAX)
     localStorage.setItem(KEY, JSON.stringify(next))
+    broadcastRecents(next)
   } catch {
     // Ignore storage quota or security errors
   }
@@ -67,7 +83,52 @@ export function clearRecent() {
   }
   try {
     localStorage.removeItem(KEY)
+    broadcastRecents([])
   } catch {
     // Ignore storage security errors
   }
+}
+
+/**
+ * Reactive recent searches hook that synchronizes across same-tab updates,
+ * cross-tab storage changes, and factory reset events.
+ */
+export function useRecentSearches(): [RecentSearch[], React.Dispatch<React.SetStateAction<RecentSearch[]>>] {
+  const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+
+  useEffect(() => {
+    const sync = (next: RecentSearch[]) => setRecents(next)
+    recentListeners.add(sync)
+
+    const unsubReset = subscribeAppReset(() => {
+      if (pendingRecentTimer !== null) {
+        clearTimeout(pendingRecentTimer)
+        pendingRecentTimer = null
+      }
+      setRecents([])
+    })
+
+    const unsubStorage = subscribeStorageChange((e) => {
+      if (e.key === null || e.key === KEY) {
+        if (!e.newValue) {
+          setRecents([])
+        } else {
+          try {
+            const parsed: unknown = JSON.parse(e.newValue)
+            setRecents(Array.isArray(parsed) ? parsed.filter(isValidRecent) : [])
+          } catch {
+            setRecents([])
+          }
+        }
+      }
+    })
+
+    return () => {
+      recentListeners.delete(sync)
+      unsubReset()
+      unsubStorage()
+    }
+  }, [])
+
+  return [recents, setRecents]
 }

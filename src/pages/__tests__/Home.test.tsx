@@ -18,7 +18,8 @@ vi.mock('@/hooks/useFavorites', () => ({
   useFavorites: () => ({ favorites: [{ kind: 'stop', id: '1234', title: 'Fav Stop' }] })
 }))
 vi.mock('@/hooks/useRecentSearches', () => ({
-  getRecent: () => [{ type: 'route', id: '15TY', label: '15TY', timestamp: 1234 }]
+  getRecent: () => [{ kind: 'route', code: '15TY', name: '15TY' }],
+  useRecentSearches: () => [[{ kind: 'route', code: '15TY', name: '15TY' }], vi.fn()],
 }))
 vi.mock('@/api/client', () => ({
   api: {

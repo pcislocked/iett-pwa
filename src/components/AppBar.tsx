@@ -135,7 +135,9 @@ export default function AppBar() {
           onPress={() => {
             if (!isSettings) {
               navigate('/settings')
-            } else if (inSettingsSubmenu || location.search) {
+            } else if (inSettingsSubmenu) {
+              navigateBackFromSettingsSubmenu(navigate, location)
+            } else if (location.search) {
               navigate('/settings', { replace: true })
             }
           }}

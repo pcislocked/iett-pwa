@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { APP_RESET_CHANNEL, APP_RESET_EVENT } from '@/utils/nukeAppData'
+import { subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
 
 export interface FavoriteStop {
   kind: 'stop'
@@ -82,7 +82,7 @@ export function useFavorites() {
     }
     favoritesListeners.add(sync)
 
-    const onStorage = (e: StorageEvent) => {
+    const unsubStorage = subscribeStorageChange((e) => {
       if (e.key === null || e.key === KEY) {
         if (!e.newValue) {
           sync([])
@@ -95,38 +95,16 @@ export function useFavorites() {
           }
         }
       }
-    }
+    })
 
-    const onAppReset = () => {
+    const unsubReset = subscribeAppReset(() => {
       sync([])
-    }
-
-    window.addEventListener('storage', onStorage)
-    window.addEventListener(APP_RESET_EVENT, onAppReset)
-
-    let channel: BroadcastChannel | null = null
-    if (typeof BroadcastChannel !== 'undefined') {
-      try {
-        channel = new BroadcastChannel(APP_RESET_CHANNEL)
-        channel.onmessage = (ev) => {
-          if (ev.data?.type === 'reset') {
-            sync([])
-          }
-        }
-      } catch {
-        channel = null
-      }
-    }
+    })
 
     return () => {
       favoritesListeners.delete(sync)
-      window.removeEventListener('storage', onStorage)
-      window.removeEventListener(APP_RESET_EVENT, onAppReset)
-      try {
-        channel?.close()
-      } catch {
-        // ignore
-      }
+      unsubStorage()
+      unsubReset()
     }
   }, [])
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { subscribeAppReset } from '@/utils/appResetBus'
 
 export type Theme = 'dark' | 'amoled' | 'light'
 const STORAGE_KEY = 'iett-pwa-theme'
@@ -27,6 +28,15 @@ export function getInitialTheme(): Theme {
 
 export function getEffectiveTheme(): Theme {
   return sessionThemeOverride ?? getInitialTheme()
+}
+
+/**
+ * Apply the stored or system-inferred theme to the DOM during startup WITHOUT
+ * writing an inferred default to localStorage (so cold direct visits to /embed
+ * or /stops never create a false returning-user footprint).
+ */
+export function initThemeFromStorage(): void {
+  applyThemeToDom(getEffectiveTheme())
 }
 
 export function applyTheme(theme: Theme): void {
@@ -85,10 +95,16 @@ export function useTheme() {
       }
     }
     window.addEventListener('storage', onStorage)
+    const unsubReset = subscribeAppReset(() => {
+      const effective = getEffectiveTheme()
+      setThemeState(effective)
+      applyThemeToDom(effective)
+    })
 
     return () => {
       listeners.delete(onChange)
       window.removeEventListener('storage', onStorage)
+      unsubReset()
     }
   }, [])
 

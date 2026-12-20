@@ -14,9 +14,10 @@ import { api, type NearbyStop as ApiNearbyStop } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -187,28 +188,39 @@ function NearbyLocationModal({
 }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<[number, number]>([currentLat, currentLon])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: headingRef,
+    onEscape: onClose,
+  })
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div
+      data-dpad-escape-trap="true"
+      className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+    >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="nearby-modal-title"
-        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 max-h-[90vh] overflow-y-auto"
+        data-testid="nearby-location-modal"
+        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 max-h-[90vh] overflow-y-auto focus:outline-none"
       >
         <div className="flex items-center justify-between">
-          <h2 id="nearby-modal-title" className="text-sm font-bold text-text-primary">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            id="nearby-modal-title"
+            className="text-sm font-bold text-text-primary focus:outline-none"
+          >
             📍 {t('nearby.pickFromMap', 'Haritadan Konum Seç')}
           </h2>
           <button
+            type="button"
             onClick={onClose}
             aria-label={t('common.close', 'Kapat')}
             className="text-text-muted hover:text-text-primary text-lg font-bold p-1 leading-none"
@@ -230,12 +242,14 @@ function NearbyLocationModal({
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <button
+            type="button"
             onClick={onClose}
             className="px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary rounded-lg border border-surface-border"
           >
             {t('nearby.closeModal', 'İptal')}
           </button>
           <button
+            type="button"
             onClick={() => {
               onSelect(picked[0], picked[1])
               onClose()
@@ -315,7 +329,10 @@ export default function NearbyPage() {
     if (!selectedCode || !listRef.current) return
     const el = itemRefs.current.get(selectedCode)
     if (!el) return
-    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    el.scrollIntoView({
+      behavior: prefersReducedMotionFromBrowser() ? 'auto' : 'smooth',
+      block: 'nearest',
+    })
     // Reset flag after smooth-scroll animation settles (~400ms)
     const t = window.setTimeout(() => { isProgrammaticScrollRef.current = false }, 400)
     return () => clearTimeout(t)
@@ -404,7 +421,13 @@ export default function NearbyPage() {
 
   // ── React to LocationManager ─────────────────────────────────────────────
   useEffect(() => {
-    if (effectiveLat == null || effectiveLon == null) return
+    if (effectiveLat == null || effectiveLon == null) {
+      nearbyAbortRef.current?.abort()
+      setAllStops([])
+      setSelectedCode(null)
+      setPhase('idle')
+      return
+    }
     nearbyAbortRef.current?.abort()
     const controller = new AbortController()
     nearbyAbortRef.current = controller

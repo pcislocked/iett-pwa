@@ -1,11 +1,22 @@
-import { useState, useEffect, useRef, useContext } from 'react'
+import { useState, useEffect, useRef, useContext, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { QueryClientContext } from '@tanstack/react-query'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
-import { type Settings, clampRefreshInterval, loadSettings, sanitizeApiBase, saveSettings } from '@/utils/settings'
+import {
+  type Settings,
+  SETTINGS_KEY,
+  REFRESH_INTERVAL_MIN,
+  REFRESH_INTERVAL_MAX,
+  clampRefreshInterval,
+  isValidApiBaseInput,
+  loadSettings,
+  sanitizeApiBase,
+  saveSettings,
+} from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import MockLocationPicker from '@/components/MockLocationPicker'
@@ -18,6 +29,8 @@ import AppLogo from '@/components/AppLogo'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { triggerHaptic } from '@/utils/haptics'
 import { nukeAllAppData } from '@/utils/nukeAppData'
+import { subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
+import { useIsExitingRoute } from '@/utils/routeTransitionContext'
 import {
   SETTINGS_RETURN_SECTION_KEY,
   SETTINGS_SCROLL_Y_KEY,
@@ -32,14 +45,16 @@ const NEARBY_RADIUS_MAX = 3000
 const NEARBY_MAX_MIN = 5
 const NEARBY_MAX_MAX = 50
 
-function isValidApiBaseDraft(raw: string): boolean {
-  if (raw.trim() === '') return true
-  return sanitizeApiBase(raw) !== ''
-}
-
 function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
   let node = el?.parentElement ?? null
   while (node && node !== document.body && node !== document.documentElement) {
+    if (
+      node.hasAttribute('data-route-scroller') ||
+      node.classList.contains('overflow-y-auto') ||
+      node.classList.contains('overflow-y-scroll')
+    ) {
+      return node
+    }
     const oy = window.getComputedStyle(node).overflowY
     if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return node
     node = node.parentElement
@@ -99,50 +114,26 @@ function NukeConfirmModal({
   const cancelBtnRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const prev = document.activeElement
-    cancelBtnRef.current?.focus()
-    return () => {
-      if (prev instanceof HTMLElement && document.contains(prev)) prev.focus()
-    }
-  }, [])
-
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onCancel()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'),
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onCancel])
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: cancelBtnRef,
+    onEscape: onCancel,
+  })
 
   const modal = (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+    <div
+      data-dpad-escape-trap="true"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4"
+    >
       <div
         ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="nuke-confirm-title"
         data-testid="nuke-confirm-modal"
-        className="bg-surface-card border border-red-500/40 rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4 shadow-2xl"
+        className="bg-surface-card border border-red-500/40 rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4 shadow-2xl focus:outline-none"
       >
-        <div className="flex items-center gap-2.5 text-red-400">
+        <div className="flex items-center gap-2.5 text-red-700 dark:text-red-400">
           <span className="text-xl" aria-hidden="true">⚠️</span>
           <h2 id="nuke-confirm-title" className="text-base font-bold">
             {t('settings.nukeConfirmTitle')}
@@ -241,6 +232,7 @@ export default function SettingsPage() {
   const location = useLocation()
   const [searchParams] = useSearchParams()
   const activeSection = parseSettingsSection(searchParams.get('section'))
+  const isExitingRoute = useIsExitingRoute()
   const queryClient = useContext(QueryClientContext)
   const { theme } = useTheme()
 
@@ -249,6 +241,8 @@ export default function SettingsPage() {
   const [apiBaseError, setApiBaseError] = useState(false)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
+  const savedBadgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const langRadioRefs = useRef<Array<HTMLInputElement | null>>([])
   const {
     prefs,
     setNearbySettings,
@@ -306,8 +300,10 @@ export default function SettingsPage() {
     })
   }, [prefs.nearbyMax])
 
-  // Manage focus & scroll position when entering/leaving Settings sub-menus
+  // Manage focus & scroll position when entering/leaving Settings sub-menus.
+  // Never consume return context inside an exiting animated route subtree.
   useEffect(() => {
+    if (isExitingRoute || pageRef.current?.closest('[data-dpad-exiting="true"]')) return
     if (activeSection) {
       subHeadingRef.current?.focus()
       return
@@ -335,7 +331,7 @@ export default function SettingsPage() {
     } catch {
       // Ignore storage errors
     }
-  }, [activeSection])
+  }, [activeSection, isExitingRoute])
 
   useEffect(() => {
     return () => {
@@ -377,6 +373,55 @@ export default function SettingsPage() {
   const isMounted = useRef(true)
   const lastSavedRef = useRef<string>(JSON.stringify(settings))
 
+  const syncFromStorageWithoutPersist = useCallback((isFullReset: boolean) => {
+    const fresh = loadSettings()
+    lastSavedRef.current = JSON.stringify(fresh)
+    setSettings(fresh)
+    setApiBaseDraft(fresh.apiBase)
+    setApiBaseError(false)
+    setRefreshDraft(String(fresh.refreshInterval))
+    setSaved(false)
+    if (savedBadgeTimer.current) {
+      clearTimeout(savedBadgeTimer.current)
+      savedBadgeTimer.current = null
+    }
+    if (isFullReset) {
+      importAbortRef.current?.abort()
+      importAbortRef.current = null
+      if (reloadTimer.current) {
+        clearTimeout(reloadTimer.current)
+        reloadTimer.current = null
+      }
+      if (statusTimer.current) {
+        clearTimeout(statusTimer.current)
+        statusTimer.current = null
+      }
+      setNearbyRadiusError(false)
+      setNearbyMaxError(false)
+      setShowConsentModal(false)
+      setShowWelcomeModal(false)
+      setShowNukeConfirm(false)
+    }
+  }, [])
+
+  // Synchronize settings & drafts across cross-tab resets and storage edits without persisting back
+  useEffect(() => {
+    const unsubReset = subscribeAppReset(() => {
+      syncFromStorageWithoutPersist(true)
+    })
+    const unsubStorage = subscribeStorageChange((e) => {
+      if (e.key === null) {
+        syncFromStorageWithoutPersist(true)
+      } else if (e.key === SETTINGS_KEY) {
+        syncFromStorageWithoutPersist(false)
+      }
+    })
+    return () => {
+      unsubReset()
+      unsubStorage()
+    }
+  }, [syncFromStorageWithoutPersist])
+
   // Clean up timers & abort pending imports on unmount so stale updates never fire after navigation
   useEffect(() => {
     ensureCurrentVersionStored()
@@ -387,18 +432,73 @@ export default function SettingsPage() {
       importAbortRef.current = null
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
       if (statusTimer.current) clearTimeout(statusTimer.current)
+      if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
     }
   }, [])
 
-  useEffect(() => {
-    const serialized = JSON.stringify(settings)
-    if (serialized === lastSavedRef.current) return
+  // Merge single-field commits onto fresh loadSettings() so another tab's deleted
+  // API endpoint can never be resurrected by an unrelated edit in this tab.
+  const commitSettingsPatch = useCallback((partial: Partial<Settings>) => {
+    const base = loadSettings()
+    const next: Settings = {
+      ...base,
+      ...partial,
+      apiBase: sanitizeApiBase(partial.apiBase !== undefined ? partial.apiBase : base.apiBase),
+      refreshInterval: clampRefreshInterval(
+        partial.refreshInterval !== undefined ? partial.refreshInterval : base.refreshInterval,
+      ),
+      autoLocate: partial.autoLocate !== undefined ? Boolean(partial.autoLocate) : base.autoLocate,
+    }
+    const serialized = JSON.stringify(next)
+    if (serialized === lastSavedRef.current && serialized === JSON.stringify(base)) {
+      setSettings(next)
+      return
+    }
+    saveSettings(next)
     lastSavedRef.current = serialized
-    saveSettings(settings)
+    setSettings(next)
     setSaved(true)
-    const timer = setTimeout(() => setSaved(false), 1500)
-    return () => clearTimeout(timer)
-  }, [settings])
+    if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
+    savedBadgeTimer.current = setTimeout(() => {
+      savedBadgeTimer.current = null
+      setSaved(false)
+    }, 1500)
+  }, [])
+
+  const commitApiBaseDraft = useCallback(() => {
+    if (!isValidApiBaseInput(apiBaseDraft)) {
+      setApiBaseError(true)
+      setSaved(false)
+      return
+    }
+    const sanitized = sanitizeApiBase(apiBaseDraft)
+    setApiBaseError(false)
+    setApiBaseDraft(sanitized)
+    const currentCommitted = loadSettings().apiBase
+    if (sanitized !== currentCommitted) {
+      commitSettingsPatch({ apiBase: sanitized })
+    }
+  }, [apiBaseDraft, commitSettingsPatch])
+
+  const commitRefreshDraft = useCallback(() => {
+    const base = loadSettings()
+    const clamped = clampRefreshInterval(
+      refreshDraft.trim() === '' ? base.refreshInterval : refreshDraft,
+    )
+    setRefreshDraft(String(clamped))
+    if (clamped !== base.refreshInterval) {
+      commitSettingsPatch({ refreshInterval: clamped })
+    }
+  }, [refreshDraft, commitSettingsPatch])
+
+  const selectLanguage = useCallback(
+    (code: (typeof LANGUAGES)[number]['code']) => {
+      triggerHaptic('selection', prefs.hapticFeedback)
+      void i18n.changeLanguage(code)
+      document.documentElement.lang = code
+    },
+    [i18n, prefs.hapticFeedback],
+  )
 
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -639,7 +739,7 @@ export default function SettingsPage() {
                 href="https://pcislocked.net/kvkk#iett-pwa"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-brand-400 hover:text-brand-300 transition-colors underline decoration-brand-500/40 underline-offset-2"
+                className="inline-flex items-center gap-1 text-brand-700 hover:text-brand-800 dark:text-brand-400 dark:hover:text-brand-300 transition-colors underline decoration-brand-500/40 underline-offset-2"
               >
                 🔒 {t('settings.privacyPolicy')}
               </a>
@@ -647,7 +747,7 @@ export default function SettingsPage() {
                 href="https://github.com/pcislocked/iett-pwa"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-brand-400 hover:text-brand-300 transition-colors"
+                className="inline-flex items-center gap-1.5 text-brand-700 hover:text-brand-800 dark:text-brand-400 dark:hover:text-brand-300 transition-colors"
               >
                 <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
                   <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38
@@ -664,7 +764,7 @@ export default function SettingsPage() {
               <Link
                 to="/changelog"
                 data-testid="settings-changelog-link"
-                className="inline-flex items-center gap-1 text-brand-400 hover:text-brand-300 transition-colors"
+                className="inline-flex items-center gap-1 text-brand-700 hover:text-brand-800 dark:text-brand-400 dark:hover:text-brand-300 transition-colors"
               >
                 📋 {t('settings.changelog', { defaultValue: 'Sürüm Geçmişi' })}
               </Link>
@@ -683,7 +783,7 @@ export default function SettingsPage() {
           <legend className="sr-only">
             {t('settings.language', { defaultValue: 'Dil / Language' })}
           </legend>
-          {LANGUAGES.map((lang) => {
+          {LANGUAGES.map((lang, idx) => {
             const active = activeLangCode === lang.code
             return (
               <label
@@ -692,18 +792,33 @@ export default function SettingsPage() {
                 className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-surface-muted/50 transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400"
               >
                 <input
+                  ref={(el) => {
+                    langRadioRefs.current[idx] = el
+                  }}
                   type="radio"
                   name="iett-app-language"
                   value={lang.code}
                   checked={active}
-                  onChange={() => {
-                    triggerHaptic('selection', prefs.hapticFeedback)
-                    void i18n.changeLanguage(lang.code)
-                    document.documentElement.lang = lang.code
+                  onChange={() => selectLanguage(lang.code)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                      e.preventDefault()
+                      const nextIdx = (idx + 1) % LANGUAGES.length
+                      selectLanguage(LANGUAGES[nextIdx].code)
+                      langRadioRefs.current[nextIdx]?.focus()
+                    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+                      e.preventDefault()
+                      const prevIdx = (idx - 1 + LANGUAGES.length) % LANGUAGES.length
+                      selectLanguage(LANGUAGES[prevIdx].code)
+                      langRadioRefs.current[prevIdx]?.focus()
+                    } else if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      selectLanguage(lang.code)
+                    }
                   }}
                   className="sr-only"
                 />
-                <span className={`text-sm ${active ? 'font-semibold text-brand-400' : 'text-text-primary'}`}>
+                <span className={`text-sm ${active ? 'font-semibold text-brand-700 dark:text-brand-400' : 'text-text-primary'}`}>
                   {lang.native}
                 </span>
                 {active && (
@@ -712,7 +827,7 @@ export default function SettingsPage() {
                     fill="none"
                     stroke="currentColor"
                     strokeWidth={2.5}
-                    className="w-4 h-4 text-brand-400 shrink-0"
+                    className="w-4 h-4 text-brand-700 dark:text-brand-400 shrink-0"
                     aria-hidden="true"
                   >
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
@@ -921,7 +1036,7 @@ export default function SettingsPage() {
                   <span>{t('settings.resetHiddenAnnouncements', { defaultValue: 'Gizlenen Duyuruları Sıfırla' })}</span>
                 </span>
                 {resetAnnouncementsOk && (
-                  <span className="text-xs font-semibold text-emerald-400">
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     {t('settings.resetOk', { defaultValue: '✓ Sıfırlandı' })}
                   </span>
                 )}
@@ -1323,7 +1438,7 @@ export default function SettingsPage() {
                 <p
                   id="settings-nearby-radius-error"
                   role="alert"
-                  className="text-xs text-red-400 mt-1"
+                  className="text-xs text-red-700 dark:text-red-400 mt-1"
                 >
                   {t('settings.nearbyRadiusRange')}
                 </p>
@@ -1389,7 +1504,7 @@ export default function SettingsPage() {
                 <p
                   id="settings-nearby-max-error"
                   role="alert"
-                  className="text-xs text-red-400 mt-1"
+                  className="text-xs text-red-700 dark:text-red-400 mt-1"
                 >
                   {t('settings.nearbyMaxRange')}
                 </p>
@@ -1442,7 +1557,7 @@ export default function SettingsPage() {
                   if (reloadTimer.current) clearTimeout(reloadTimer.current)
                   reloadTimer.current = setTimeout(() => window.location.reload(), 100)
                 }}
-                className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors w-full"
+                className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60 transition-colors w-full"
               >
                 {t('settings.revokeGpsModal', 'İzni İptal Et (Sahte Konuma Dön)')}
               </button>
@@ -1476,11 +1591,14 @@ export default function SettingsPage() {
                 onChange={(e) => {
                   const raw = e.target.value
                   setApiBaseDraft(raw)
-                  if (isValidApiBaseDraft(raw)) {
-                    setApiBaseError(false)
-                    setSettings((s) => ({ ...s, apiBase: sanitizeApiBase(raw) }))
-                  } else {
-                    setApiBaseError(true)
+                  setApiBaseError(!isValidApiBaseInput(raw))
+                  setSaved(false)
+                }}
+                onBlur={commitApiBaseDraft}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitApiBaseDraft()
                   }
                 }}
                 placeholder={t('settings.apiBasePlaceholder', { defaultValue: 'https://iett-middle.yourdomain.com (boş = aynı origin)' })}
@@ -1496,7 +1614,7 @@ export default function SettingsPage() {
                   id="settings-api-base-error"
                   role="alert"
                   data-testid="settings-api-base-error"
-                  className="text-xs text-red-400 mt-1"
+                  className="text-xs text-red-700 dark:text-red-400 mt-1"
                 >
                   {t('settings.apiBaseInvalid')}
                 </p>
@@ -1510,24 +1628,20 @@ export default function SettingsPage() {
               <input
                 id="settings-refresh-interval"
                 type="number"
-                min={5}
-                max={300}
+                min={REFRESH_INTERVAL_MIN}
+                max={REFRESH_INTERVAL_MAX}
                 value={refreshDraft}
                 onChange={(e) => {
                   const raw = e.target.value
                   setRefreshDraft(raw)
-                  if (raw.trim() === '') return
-                  const parsed = Number(raw)
-                  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 300) {
-                    setSettings((s) => ({ ...s, refreshInterval: clampRefreshInterval(parsed) }))
-                  }
+                  setSaved(false)
                 }}
-                onBlur={() => {
-                  const clamped = clampRefreshInterval(
-                    refreshDraft.trim() === '' ? settings.refreshInterval : refreshDraft,
-                  )
-                  setRefreshDraft(String(clamped))
-                  setSettings((s) => ({ ...s, refreshInterval: clamped }))
+                onBlur={commitRefreshDraft}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    commitRefreshDraft()
+                  }
                 }}
                 className="w-32 bg-surface border border-surface-muted rounded-lg
                            px-3 py-2 text-sm text-text-primary
@@ -1537,7 +1651,7 @@ export default function SettingsPage() {
 
             <div role="status" aria-live="polite" className="min-h-[1rem]">
               {saved && (
-                <p className="text-xs font-medium text-emerald-400">
+                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                   {t('settings.saved', { defaultValue: '✓ Ayarlar kaydedildi' })}
                 </p>
               )}
@@ -1564,8 +1678,8 @@ export default function SettingsPage() {
               type="button"
               onClick={() => fileRef.current?.click()}
               className={`flex items-center gap-3 py-2.5 px-3 rounded-xl text-sm transition-colors w-full text-left ${
-                importStatus === 'ok'  ? 'bg-emerald-900/50 text-emerald-300' :
-                importStatus === 'err' ? 'bg-red-900/50 text-red-300' :
+                importStatus === 'ok'  ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-300' :
+                importStatus === 'err' ? 'bg-red-100 text-red-900 dark:bg-red-900/50 dark:text-red-300' :
                 'bg-surface-muted hover:bg-surface-border text-text-primary'
               }`}
             >
@@ -1577,15 +1691,15 @@ export default function SettingsPage() {
                   : t('settings.importData', { defaultValue: 'Ayarları İçe Aktar' })}
             </button>
             {importNotice && (
-              <p className={`text-xs px-2.5 py-1.5 rounded-lg leading-relaxed ${importStatus === 'err' ? 'bg-red-950/40 text-red-300 border border-red-800/40' : 'bg-brand-950/40 text-brand-300 border border-brand-800/40'}`}>
+              <p className={`text-xs px-2.5 py-1.5 rounded-lg leading-relaxed ${importStatus === 'err' ? 'bg-red-50 text-red-800 border border-red-300 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/40' : 'bg-brand-50 text-brand-800 border border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800/40'}`}>
                 {importNotice}
               </p>
             )}
             <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </section>
 
-          <section className="card rounded-2xl border-red-900/40 flex flex-col gap-2.5" aria-labelledby="sub-advanced-danger">
-            <h2 id="sub-advanced-danger" className="text-xs font-bold uppercase tracking-wider text-red-400">
+          <section className="card rounded-2xl border-red-500/30 dark:border-red-900/40 flex flex-col gap-2.5" aria-labelledby="sub-advanced-danger">
+            <h2 id="sub-advanced-danger" className="text-xs font-bold uppercase tracking-wider text-red-700 dark:text-red-400">
               {t('settings.categoryDanger')}
             </h2>
             <p className="text-xs text-text-muted leading-relaxed">
@@ -1598,8 +1712,8 @@ export default function SettingsPage() {
                 triggerHaptic('warning', prefs.hapticFeedback)
                 setShowNukeConfirm(true)
               }}
-              className="flex items-center gap-3 py-2.5 px-3 bg-red-950/50 hover:bg-red-900/60 border border-red-800/50
-                         rounded-xl text-sm font-semibold text-red-300 transition-colors w-full text-left cursor-pointer"
+              className="flex items-center gap-3 py-2.5 px-3 bg-red-50 hover:bg-red-100 border border-red-300 text-red-800 dark:bg-red-950/50 dark:hover:bg-red-900/60 dark:border-red-800/50
+                         rounded-xl text-sm font-semibold dark:text-red-300 transition-colors w-full text-left cursor-pointer"
             >
               <span className="text-base" aria-hidden="true">🗑️</span>
               <span>{t('settings.nukeAll')}</span>

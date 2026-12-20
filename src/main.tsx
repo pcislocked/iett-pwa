@@ -8,12 +8,13 @@ import App from './App'
 import 'leaflet/dist/leaflet.css'
 import './index.css'
 import { setupAppUpdateChecks } from '@/utils/appUpdate'
-import { applyTheme, getInitialTheme } from '@/hooks/useTheme'
+import { initThemeFromStorage } from '@/hooks/useTheme'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { tryGuardedChunkReload } from '@/utils/lazyWithRetry'
 
 // Must run synchronously BEFORE React renders — prevents flash of wrong theme
-applyTheme(getInitialTheme())
+// without writing inferred defaults to localStorage on clean first visits.
+initThemeFromStorage()
 
 window.addEventListener('vite:preloadError', (event) => {
   if (tryGuardedChunkReload()) {

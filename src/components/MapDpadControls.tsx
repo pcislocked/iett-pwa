@@ -62,6 +62,8 @@ function getSafeBounds(map: L.Map | null): L.LatLngBounds | null {
   return null
 }
 
+const BACK_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack', 'XF86Back'])
+
 /**
  * D-pad / keyboard map navigation shell rendered OUTSIDE `.leaflet-container`
  * so `useDpadNavigation` can reach it, enter pan mode or arrow-accessible command
@@ -79,7 +81,6 @@ export default function MapDpadControls({
   const [mode, setMode] = useState<'idle' | 'pan' | 'toolbar'>('idle')
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null)
   const [currentPin, setCurrentPin] = useState<DpadMapPin | null>(null)
-  const [surfaceFocused, setSurfaceFocused] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const captureRef = useRef<HTMLDivElement>(null)
   const triggerBtnRef = useRef<HTMLButtonElement>(null)
@@ -185,7 +186,6 @@ export default function MapDpadControls({
     setMode('idle')
     setFocusedPinId(null)
     setCurrentPin(null)
-    setSurfaceFocused(false)
     if (restoreFocus) {
       requestAnimationFrame(() => triggerBtnRef.current?.focus())
     }
@@ -307,6 +307,9 @@ export default function MapDpadControls({
       }
       case 'Escape':
       case 'Backspace':
+      case 'GoBack':
+      case 'BrowserBack':
+      case 'XF86Back':
         e.preventDefault()
         e.stopPropagation()
         exitMode(true)
@@ -321,13 +324,9 @@ export default function MapDpadControls({
       ref={containerRef}
       className={`flex flex-wrap items-center gap-1.5 ${className}`}
       data-testid="map-dpad-controls"
-      onBlur={(e) => {
-        if (active && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
-          setSurfaceFocused(false)
-        }
-      }}
+      data-dpad-escape-trap={active ? 'true' : undefined}
       onKeyDown={(e) => {
-        if (active && (e.key === 'Escape' || e.key === 'Backspace')) {
+        if (active && BACK_KEYS.has(e.key)) {
           e.preventDefault()
           e.stopPropagation()
           exitMode(true)
@@ -429,10 +428,7 @@ export default function MapDpadControls({
               role="application"
               aria-label={t('map.dpadHint')}
               data-dpad-ignore="true"
-              data-dpad-escape-trap={surfaceFocused ? 'true' : undefined}
               data-testid="map-dpad-surface"
-              onFocus={() => setSurfaceFocused(true)}
-              onBlur={() => setSurfaceFocused(false)}
               onKeyDown={handleKeyDown}
               className="w-full px-2 py-1 rounded-lg bg-brand-600/90 text-white text-[10px] font-medium shadow focus:outline-none focus:ring-2 focus:ring-white"
             >

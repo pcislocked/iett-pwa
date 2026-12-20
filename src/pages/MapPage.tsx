@@ -22,6 +22,9 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
+import LocationConsentModal from '@/components/LocationConsentModal'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
+import { subscribeAppReset } from '@/utils/appResetBus'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -196,7 +199,14 @@ export default function MapPage() {
   const mapRef = useRef<L.Map | null>(null)
   const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
-  const { prefs } = useUserPrefs()
+  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const [showLocationConsent, setShowLocationConsent] = useState(false)
+
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      setShowLocationConsent(false)
+    })
+  }, [])
 
   // State
 
@@ -519,6 +529,10 @@ export default function MapPage() {
   }, [selectedKapino])
 
   const handleGpsClick = () => {
+    if (prefs.gpsConsent === 'pending') {
+      setShowLocationConsent(true)
+      return
+    }
     requestLocation?.()
     if (location) {
       gpsNearbyAbortRef.current?.abort()
@@ -534,7 +548,12 @@ export default function MapPage() {
 
   // Effect to handle GPS nearby fetch once location is acquired
   useEffect(() => {
-    if (!location || nearbyStops.length > 0) return
+    if (!location) {
+      gpsNearbyAbortRef.current?.abort()
+      setNearbyStops([])
+      return
+    }
+    if (nearbyStops.length > 0) return
     const controller = new AbortController()
     api.stops.nearby(location[0], location[1], 15, 500, { signal: controller.signal })
       .then((stops) => {
@@ -884,7 +903,11 @@ export default function MapPage() {
         {/* Floating Controls Row (GPS, Center Action Button, & Tile Toggle) */}
         <div className="flex justify-between items-center w-full gap-2">
           <div className="pointer-events-auto shrink-0">
-            <GpsButton onClick={handleGpsClick} loading={gpsLoading} consent={prefs.gpsConsent} />
+            <GpsButton
+              onClick={handleGpsClick}
+              loading={prefs.gpsConsent === 'granted' && gpsLoading}
+              consent={prefs.gpsConsent}
+            />
           </div>
 
           {/* ── Area Stop Search / List Button in Bottom Center ── */}
@@ -978,6 +1001,33 @@ export default function MapPage() {
         />
       </div>
 
+      {showLocationConsent &&
+        (!prefs.onboardingCompleted ? (
+          <WelcomeOnboardingModal
+            onDismiss={() => setShowLocationConsent(false)}
+            onGrantGps={() => {
+              setOnboardingCompleted(true)
+              setGpsConsent('granted')
+              setShowLocationConsent(false)
+            }}
+            onUseMockLocation={() => {
+              setOnboardingCompleted(true)
+              setGpsConsent('denied')
+              setShowLocationConsent(false)
+            }}
+          />
+        ) : (
+          <LocationConsentModal
+            onConfirm={() => {
+              setGpsConsent('granted')
+              setShowLocationConsent(false)
+            }}
+            onDismiss={() => {
+              setGpsConsent('denied')
+              setShowLocationConsent(false)
+            }}
+          />
+        ))}
     </div>
   )
 }

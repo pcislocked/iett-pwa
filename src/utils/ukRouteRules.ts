@@ -242,9 +242,30 @@ export function buildUnifiedUkStops(
   return classified[0]?.list ?? []
 }
 
+function classifyUkTextOnly(rawText: string | null | undefined): UkTripKind | null {
+  const combinedText = foldTr(rawText)
+  if (!combinedText) return null
+  if (combinedText.includes('RING')) return 'full_ring'
+  const parts = combinedText
+    .split(/\s*(?:->|→|>|-)\s*/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+  if (parts.length >= 2) {
+    const start = parts[0]
+    const end = parts[parts.length - 1]
+    if (mentionsKadikoy(start) && mentionsKadikoy(end)) return 'full_ring'
+    if (mentionsUzuncayir(start) && mentionsKadikoy(end)) return 'uzuncayir_to_kadikoy'
+    if (mentionsKadikoy(start) && mentionsUzuncayir(end)) return 'kadikoy_to_uzuncayir'
+  }
+  if (mentionsUzuncayir(combinedText) && !mentionsKadikoy(combinedText)) return 'kadikoy_to_uzuncayir'
+  if (mentionsKadikoy(combinedText) && !mentionsUzuncayir(combinedText)) return 'uzuncayir_to_kadikoy'
+  return null
+}
+
 /**
  * Classify a live UK vehicle into one of the 3 canonical UK trip kinds,
- * using variant metadata & sorted variant stops when available.
+ * using explicit variant metadata/stops first, then explicit text, then
+ * uniquely matching direction metadata/stop groups when YBS returns bare `UK` + `G`/`D`.
  */
 export function classifyUkBus(
   bus: BusPosition,
@@ -253,19 +274,82 @@ export function classifyUkBus(
 ): UkTripKind {
   const variantCode = bus.route_code?.trim()
   const hasExplicitVariant = Boolean(variantCode && variantCode.includes('_'))
-  const meta = hasExplicitVariant
-    ? metadata?.find((m) => m.variant_code === variantCode)
-    : undefined
-  const variantStops = hasExplicitVariant
-    ? stops?.filter((s) => s.route_code === variantCode)
-    : undefined
+  if (hasExplicitVariant) {
+    const meta = metadata?.find((m) => m.variant_code === variantCode)
+    const variantStops = stops?.filter((s) => s.route_code === variantCode)
+    return classifyUkTrip({
+      direction: bus.direction_letter,
+      variantCode,
+      directionName: meta?.direction_name ?? bus.route_name,
+      destination: bus.direction,
+      stops: variantStops && variantStops.length >= 2 ? variantStops : undefined,
+    })
+  }
+
+  // If the bus's own route_name / direction text already names a specific UK leg or ring, honor it
+  const fromBusText = classifyUkTextOnly(bus.route_name) ?? classifyUkTextOnly(bus.direction)
+  if (fromBusText) return fromBusText
+
+  // When YBS returns bare `UK` with direction_letter (`G` or `D`), infer from supplied
+  // route metadata or stop groups ONLY when they unambiguously yield a single UK trip kind.
+  const dirUpper = foldTr(bus.direction_letter)
+  if (dirUpper === 'G' || dirUpper === 'D') {
+    const dirNum = dirUpper === 'G' ? 0 : 1
+    if (metadata && metadata.length > 0) {
+      const matchingMeta = metadata.filter((m) => m.direction === dirNum)
+      if (matchingMeta.length > 0) {
+        const kinds = new Set<UkTripKind>()
+        for (const m of matchingMeta) {
+          const mStops = stops?.filter((s) => s.route_code === m.variant_code)
+          kinds.add(
+            classifyUkTrip({
+              direction: m.direction,
+              variantCode: m.variant_code,
+              directionName: m.direction_name,
+              stops: mStops && mStops.length >= 2 ? mStops : undefined,
+            }),
+          )
+        }
+        if (kinds.size === 1) {
+          return Array.from(kinds)[0]
+        }
+      }
+    }
+
+    if (stops && stops.length >= 2) {
+      const matchingStops = stops.filter((s) => foldTr(s.direction) === dirUpper)
+      if (matchingStops.length >= 2) {
+        const groups = new Map<string, RouteStop[]>()
+        for (const s of matchingStops) {
+          const key = s.route_code && s.route_code.includes('_') ? s.route_code : `${s.route_code}_${dirUpper}`
+          const arr = groups.get(key) ?? []
+          arr.push(s)
+          groups.set(key, arr)
+        }
+        const kinds = new Set<UkTripKind>()
+        for (const [key, list] of groups.entries()) {
+          if (list.length < 2) continue
+          const meta = metadata?.find((m) => m.variant_code === key)
+          kinds.add(
+            classifyUkTrip({
+              direction: dirUpper,
+              variantCode: key,
+              directionName: meta?.direction_name,
+              stops: list,
+            }),
+          )
+        }
+        if (kinds.size === 1) {
+          return Array.from(kinds)[0]
+        }
+      }
+    }
+  }
 
   return classifyUkTrip({
     direction: bus.direction_letter,
-    variantCode: hasExplicitVariant ? variantCode : undefined,
-    directionName: meta?.direction_name ?? bus.route_name,
+    directionName: bus.route_name,
     destination: bus.direction,
-    stops: variantStops && variantStops.length >= 2 ? variantStops : undefined,
   })
 }
 

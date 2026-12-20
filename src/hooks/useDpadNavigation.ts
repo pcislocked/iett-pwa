@@ -34,7 +34,7 @@ const EDITABLE_TARGET =
   'textarea, select, [contenteditable=""], [contenteditable="true"]'
 
 const IGNORE_ARROW_TARGET =
-  `${EDITABLE_TARGET}, [role="slider"], [data-dpad-ignore]`
+  `${EDITABLE_TARGET}, input[type="radio"], [role="slider"], [data-dpad-ignore]`
 
 const CUSTOM_ACTIVATABLE = '[role="button"], [role="tab"], [role="switch"]'
 const NATIVE_ACTIVATABLE = 'button, a[href], input, select, textarea'
@@ -75,10 +75,20 @@ function findOpenPopup(doc: Document): HTMLElement | null {
   return null
 }
 
-function hasVisibleEscapeTrap(doc: Document): boolean {
+function hasVisibleEscapeTrap(doc: Document, targetEl: Element | null): boolean {
+  const activeEl = doc.activeElement instanceof Element ? doc.activeElement : null
+  if (
+    targetEl?.closest('[data-dpad-escape-trap="true"]') ||
+    activeEl?.closest('[data-dpad-escape-trap="true"]')
+  ) {
+    return true
+  }
   const traps = doc.querySelectorAll<HTMLElement>('[data-dpad-escape-trap="true"]')
   for (let i = traps.length - 1; i >= 0; i--) {
-    if (isVisible(traps[i])) return true
+    const trap = traps[i]
+    if (trap.closest('[inert], [aria-hidden="true"], [data-dpad-exiting="true"]')) continue
+    const cs = window.getComputedStyle(trap)
+    if (cs.visibility !== 'hidden' && cs.display !== 'none') return true
   }
   return false
 }
@@ -202,13 +212,17 @@ export function handleDpadKey(
   const targetEl = target instanceof Element ? target : null
   const isEditable = Boolean(targetEl && targetEl.closest(EDITABLE_TARGET))
 
-  // 1. Back navigation: Escape / GoBack / BrowserBack / non-input Backspace
+  // 1. Back navigation: Escape / GoBack / BrowserBack / XF86Back / non-input Backspace
   if (
     options?.onBack &&
-    (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack' || e.key === 'Backspace')
+    (e.key === 'Escape' ||
+      e.key === 'GoBack' ||
+      e.key === 'BrowserBack' ||
+      e.key === 'XF86Back' ||
+      e.key === 'Backspace')
   ) {
-    // Let open modal dialogs or dismissible overlays (e.g. MapStopCard) handle Escape/Back themselves
-    if (findOpenModal(doc) !== null || hasVisibleEscapeTrap(doc)) return false
+    // Let open modal dialogs or dismissible overlays (e.g. MapStopCard, MapDpadControls) handle Escape/Back themselves
+    if (findOpenModal(doc) !== null || hasVisibleEscapeTrap(doc, targetEl)) return false
 
     // Never hijack Backspace inside editable controls
     if (e.key === 'Backspace' && isEditable) return false
@@ -231,8 +245,17 @@ export function handleDpadKey(
     return true
   }
 
-  // 2. Enter (OK) on non-native custom ARIA interactive elements
+  // 2. Enter (OK) on native radios (hardware OK key) and non-native custom ARIA interactive elements
   if (e.key === 'Enter' && targetEl instanceof HTMLElement) {
+    if (
+      targetEl instanceof HTMLInputElement &&
+      targetEl.type === 'radio' &&
+      !targetEl.disabled
+    ) {
+      e.preventDefault()
+      targetEl.click()
+      return true
+    }
     if (
       !targetEl.matches(NATIVE_ACTIVATABLE) &&
       targetEl.matches(CUSTOM_ACTIVATABLE) &&

@@ -60,6 +60,11 @@ const busIconUnknown = L.divIcon({
  * Fits the route map once per route when the first valid stop or bus coordinates arrive
  * so cold `map=only` / delayed data loads do not stay stuck at generic Istanbul center.
  */
+/**
+ * Fits the route map provisionally when filtered buses arrive before stops,
+ * then performs the final fit once route stops resolve — unless the user has
+ * deliberately panned or zoomed the map.
+ */
 function RouteMapAutoFit({
   hatKodu,
   stops,
@@ -70,24 +75,66 @@ function RouteMapAutoFit({
   buses: { latitude: number; longitude: number }[]
 }) {
   const map = useMap()
-  const fittedRouteRef = useRef<string | null>(null)
+  const routeRef = useRef<string | null>(null)
+  const fitPhaseRef = useRef<'none' | 'provisional' | 'stops'>('none')
+  const userInteractedRef = useRef(false)
+  const programmaticFitRef = useRef(false)
+
+  // Track deliberate user panning/zooming so auto-fit never hijacks manual exploration
+  useEffect(() => {
+    if (typeof map.on !== 'function' || typeof map.off !== 'function') return
+    const markUserInteraction = () => {
+      if (!programmaticFitRef.current) {
+        userInteractedRef.current = true
+      }
+    }
+    map.on('dragstart', markUserInteraction)
+    map.on('zoomstart', markUserInteraction)
+    return () => {
+      map.off('dragstart', markUserInteraction)
+      map.off('zoomstart', markUserInteraction)
+    }
+  }, [map])
 
   useEffect(() => {
-    if (fittedRouteRef.current === hatKodu) return
+    if (routeRef.current !== hatKodu) {
+      routeRef.current = hatKodu
+      fitPhaseRef.current = 'none'
+      userInteractedRef.current = false
+    }
+    if (userInteractedRef.current || fitPhaseRef.current === 'stops') return
+
     const stopPoints: [number, number][] = stops
       .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude) && (s.latitude !== 0 || s.longitude !== 0))
       .map((s) => [s.latitude, s.longitude])
-    const busPoints: [number, number][] = buses
-      .filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0))
-      .map((b) => [b.latitude, b.longitude])
-    const pts = stopPoints.length > 0 ? stopPoints : busPoints
-    if (pts.length === 0) return
 
-    fittedRouteRef.current = hatKodu
-    if (pts.length === 1) {
-      map.setView(pts[0], 14, { animate: false })
-    } else {
-      map.fitBounds(pts, { padding: [24, 24], maxZoom: 15, animate: false })
+    const applyPoints = (pts: [number, number][]) => {
+      programmaticFitRef.current = true
+      try {
+        if (pts.length === 1) {
+          map.setView(pts[0], 14, { animate: false })
+        } else {
+          map.fitBounds(pts, { padding: [24, 24], maxZoom: 15, animate: false })
+        }
+      } finally {
+        programmaticFitRef.current = false
+      }
+    }
+
+    if (stopPoints.length > 0) {
+      applyPoints(stopPoints)
+      fitPhaseRef.current = 'stops'
+      return
+    }
+
+    if (fitPhaseRef.current === 'none') {
+      const busPoints: [number, number][] = buses
+        .filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0))
+        .map((b) => [b.latitude, b.longitude])
+      if (busPoints.length > 0) {
+        applyPoints(busPoints)
+        fitPhaseRef.current = 'provisional'
+      }
     }
   }, [hatKodu, stops, buses, map])
 
@@ -575,9 +622,9 @@ export default function RoutePage() {
     ? activeDir
     : (stopsDirections[0] ?? '')
 
-  // Get available variants for the effectiveDir
+  // Get available variants for the effectiveDir (wait until effectiveDir is resolved)
   const availableVariants = useMemo(() => {
-    if (!metadata) return []
+    if (!metadata || !effectiveDir) return []
     const dirNum = effectiveDir === 'G' ? 0 : 1
     return metadata.filter((m) => m.direction === dirNum).map((m) => m.variant_code)
   }, [metadata, effectiveDir])
@@ -707,11 +754,13 @@ export default function RoutePage() {
   }
 
   const headerActiveBusCount = isUk && ukTripFilter !== 'all' ? filteredBuses.length : (buses?.length ?? 0)
+  const isLockedMapOnly = isKiosk && embedConfig.mapMode === 'only'
+  const plainAttribution = `${currentAttribution.replace(/<[^>]*>/g, '').trim()} · Leaflet`
 
-  const center: [number, number] = buses?.[0]
-    ? [buses[0].latitude, buses[0].longitude]
-    : stopsForMap[0]
-      ? [stopsForMap[0].latitude, stopsForMap[0].longitude]
+  const center: [number, number] = stopsForMap[0]
+    ? [stopsForMap[0].latitude, stopsForMap[0].longitude]
+    : filteredBuses[0]
+      ? [filteredBuses[0].latitude, filteredBuses[0].longitude]
       : [41.015, 28.98]
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
@@ -804,8 +853,8 @@ export default function RoutePage() {
       )}
 
       {/* Body */}
-      <div className={`flex-1 min-h-0 ${isInteractive ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden pointer-events-none select-none'}`}>
-      <div className="max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
+      <div className={`flex-1 min-h-0 flex flex-col ${isInteractive ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden pointer-events-none select-none'}`}>
+      <div className={`max-w-2xl w-full mx-auto px-4 ${isLockedMapOnly ? 'flex-1 min-h-0 flex flex-col pb-3 pt-2' : 'pb-6 pt-2'}`}>
 
         {/* Timetable tab */}
         {tab === 'schedule' && (
@@ -825,7 +874,7 @@ export default function RoutePage() {
 
         {/* Map tab */}
         {tab === 'map' && (
-          <div className="flex flex-col gap-2">
+          <div className={`flex flex-col gap-2 ${isLockedMapOnly ? 'flex-1 min-h-0' : ''}`}>
             {/* Variant Select OR Unified UK Ring Trip Filter */}
             {isUk ? (
               <div className="px-1 mt-2">
@@ -864,7 +913,17 @@ export default function RoutePage() {
                 ))}
               </div>
             )}
-            <div className="relative rounded-2xl overflow-hidden border border-surface-muted" style={{ height: 420 }}>
+            <div
+              data-testid="route-map-wrapper"
+              className={`relative rounded-2xl overflow-hidden border border-surface-muted ${isLockedMapOnly ? 'flex-1 min-h-[260px]' : ''}`}
+              style={isLockedMapOnly ? undefined : { height: 420 }}
+            >
+              <div
+                className="w-full h-full"
+                ref={(el) => {
+                  if (el) (el as HTMLElement & { inert: boolean }).inert = !isInteractive
+                }}
+              >
               <MapContainer
                 center={center}
                 zoom={13}
@@ -874,6 +933,7 @@ export default function RoutePage() {
                 maxBoundsViscosity={1.0}
                 style={{ height: '100%', width: '100%' }}
                 className={mapClassName}
+                attributionControl={isInteractive}
                 zoomControl={isInteractive}
                 dragging={isInteractive}
                 touchZoom={isInteractive}
@@ -883,7 +943,7 @@ export default function RoutePage() {
                 keyboard={isInteractive}
               >
                 <MapInstanceBridge mapRef={routeMapRef} />
-                <RouteMapAutoFit hatKodu={hatKodu} stops={stopsForMap} buses={buses ?? []} />
+                <RouteMapAutoFit hatKodu={hatKodu} stops={stopsForMap} buses={filteredBuses} />
                 <TileLayer
                   key={currentUrl}
                   className={tileClassName}
@@ -937,6 +997,15 @@ export default function RoutePage() {
                   </Marker>
                 ))}
               </MapContainer>
+              </div>
+              {!isInteractive && (
+                <div
+                  data-testid="locked-map-attribution"
+                  className="pointer-events-none select-none absolute bottom-1 right-1 z-[1000] px-1.5 py-0.5 rounded bg-surface-card/80 text-[10px] text-text-muted"
+                >
+                  {plainAttribution}
+                </div>
+              )}
               {isInteractive && (
                 <>
                   <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">

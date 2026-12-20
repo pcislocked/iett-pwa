@@ -1,26 +1,36 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 
 export const DEFAULT_MOCK_LOCATION: [number, number] = [41.019553, 29.00823] // Üsküdar (Salacak / Polat Alemdar'ın Bankı)
 
+interface GpsFixState {
+  coords: [number, number]
+  resetGen: number
+  consentGen: number
+}
+
 export function useLocationManager() {
-  const { prefs, setGpsConsent } = useUserPrefs()
-  const [location, setLocation] = useState<[number, number] | null>(() => {
-    return prefs.gpsConsent === 'denied' ? (prefs.mockLocation ?? DEFAULT_MOCK_LOCATION) : null
-  })
-  // loading is true while we don't have a location AND we are either pending consent or actively requesting GPS
-  const [loading, setLoading] = useState(() => prefs.gpsConsent !== 'denied')
+  const { prefs, resetGeneration, consentGeneration, setGpsConsent } = useUserPrefs()
+  const [gpsFix, setGpsFix] = useState<GpsFixState | null>(null)
+  const [gpsFallbackUsed, setGpsFallbackUsed] = useState<{
+    resetGen: number
+    consentGen: number
+  } | null>(null)
   const isRequesting = useRef(false)
   const requestSeqRef = useRef(0)
+  const activeGeoRef = useRef<GuardedGeolocationHandle | null>(null)
   const watchdogRef = useRef<number | null>(null)
   const isMountedRef = useRef(true)
   const consentRef = useRef(prefs.gpsConsent)
-  const mockLocationRef = useRef(prefs.mockLocation)
+  const resetGenRef = useRef(resetGeneration)
+  const consentGenRef = useRef(consentGeneration)
 
   useEffect(() => {
     consentRef.current = prefs.gpsConsent
-    mockLocationRef.current = prefs.mockLocation
-  }, [prefs.gpsConsent, prefs.mockLocation])
+    resetGenRef.current = resetGeneration
+    consentGenRef.current = consentGeneration
+  }, [prefs.gpsConsent, resetGeneration, consentGeneration])
 
   const clearWatchdog = useCallback(() => {
     if (watchdogRef.current !== null) {
@@ -29,28 +39,43 @@ export function useLocationManager() {
     }
   }, [])
 
+  const cancelActiveRequest = useCallback(() => {
+    requestSeqRef.current += 1
+    activeGeoRef.current?.cancel()
+    activeGeoRef.current = null
+    isRequesting.current = false
+    clearWatchdog()
+  }, [clearWatchdog])
+
   useEffect(() => {
     isMountedRef.current = true
     return () => {
       isMountedRef.current = false
-      requestSeqRef.current += 1
-      isRequesting.current = false
-      clearWatchdog()
+      cancelActiveRequest()
     }
-  }, [clearWatchdog])
+  }, [cancelActiveRequest])
 
   // Centrally resolve legacy returning users who completed onboarding (inferred from footprint)
   // with gpsConsent still 'pending', so direct /nearby or /map visits never stall indefinitely.
   useEffect(() => {
     if (!prefs.onboardingCompleted || prefs.gpsConsent !== 'pending') return
     let cancelled = false
+    const startResetGen = resetGeneration
+    const startConsentGen = consentGeneration
     const resolveLegacyConsent = async () => {
       try {
         if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
           const status = await navigator.permissions.query({
             name: 'geolocation' as PermissionName,
           })
-          if (cancelled || !isMountedRef.current) return
+          if (
+            cancelled ||
+            !isMountedRef.current ||
+            resetGenRef.current !== startResetGen ||
+            consentGenRef.current !== startConsentGen
+          ) {
+            return
+          }
           if (status.state === 'granted') {
             setGpsConsent('granted')
             return
@@ -59,7 +84,13 @@ export function useLocationManager() {
       } catch {
         // Permissions API unsupported (e.g. Safari)
       }
-      if (!cancelled && isMountedRef.current && consentRef.current === 'pending') {
+      if (
+        !cancelled &&
+        isMountedRef.current &&
+        resetGenRef.current === startResetGen &&
+        consentGenRef.current === startConsentGen &&
+        consentRef.current === 'pending'
+      ) {
         setGpsConsent('denied')
       }
     }
@@ -67,83 +98,115 @@ export function useLocationManager() {
     return () => {
       cancelled = true
     }
-  }, [prefs.onboardingCompleted, prefs.gpsConsent, setGpsConsent])
+  }, [prefs.onboardingCompleted, prefs.gpsConsent, resetGeneration, consentGeneration, setGpsConsent])
 
   const requestLocation = useCallback(() => {
     const currentConsent = consentRef.current
 
     // Invalidate any in-flight geolocation callback whenever consent transitions away from 'granted'
     if (currentConsent === 'pending') {
-      requestSeqRef.current += 1
-      isRequesting.current = false
-      clearWatchdog()
-      setLocation(null)
-      setLoading(true)
+      cancelActiveRequest()
+      setGpsFix(null)
+      setGpsFallbackUsed(null)
       return
     }
 
     if (currentConsent === 'denied') {
-      requestSeqRef.current += 1
-      isRequesting.current = false
-      clearWatchdog()
-      setLocation(mockLocationRef.current ?? DEFAULT_MOCK_LOCATION)
-      setLoading(false)
+      cancelActiveRequest()
+      setGpsFix(null)
+      setGpsFallbackUsed(null)
       return
     }
 
     if (isRequesting.current) return
     const seq = ++requestSeqRef.current
+    const startResetGen = resetGenRef.current
+    const startConsentGen = consentGenRef.current
     isRequesting.current = true
-    setLoading(true)
 
     const fallbackToMock = (explicitDenied = false) => {
-      if (!isMountedRef.current || requestSeqRef.current !== seq) return
+      if (
+        !isMountedRef.current ||
+        requestSeqRef.current !== seq ||
+        resetGenRef.current !== startResetGen ||
+        consentGenRef.current !== startConsentGen
+      ) {
+        return
+      }
       clearWatchdog()
-      setLocation(mockLocationRef.current ?? DEFAULT_MOCK_LOCATION)
-      setLoading(false)
+      activeGeoRef.current = null
       isRequesting.current = false
-      if (explicitDenied && consentRef.current !== 'denied') setGpsConsent('denied')
-    }
-
-    if (!navigator.geolocation) {
-      fallbackToMock()
-      return
+      setGpsFallbackUsed({ resetGen: startResetGen, consentGen: startConsentGen })
+      if (explicitDenied && consentRef.current !== 'denied') {
+        setGpsConsent('denied')
+      }
     }
 
     clearWatchdog()
 
     // PWA bug workaround: Native callbacks might never fire on some devices.
     watchdogRef.current = window.setTimeout(() => {
-      fallbackToMock()
+      fallbackToMock(false)
     }, 12000)
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        // Drop late coordinates if unmounted, superseded, or consent was revoked/reset mid-flight
-        if (!isMountedRef.current || requestSeqRef.current !== seq || consentRef.current !== 'granted') {
-          return
-        }
+    activeGeoRef.current = startGuardedGeolocation({
+      isStillValid: () =>
+        isMountedRef.current &&
+        requestSeqRef.current === seq &&
+        consentRef.current === 'granted',
+      onSuccess: (pos) => {
         clearWatchdog()
-        setLocation([pos.coords.latitude, pos.coords.longitude])
-        setLoading(false)
+        activeGeoRef.current = null
         isRequesting.current = false
+        setGpsFallbackUsed(null)
+        setGpsFix({
+          coords: [pos.coords.latitude, pos.coords.longitude],
+          resetGen: startResetGen,
+          consentGen: startConsentGen,
+        })
       },
-      (err) => {
-        if (!isMountedRef.current || requestSeqRef.current !== seq) return
+      onError: (err) => {
         clearWatchdog()
-        fallbackToMock(err.code === err.PERMISSION_DENIED)
+        fallbackToMock(err?.code === 1)
       },
-      {
-        enableHighAccuracy: false,
-        timeout: 10000,
-        maximumAge: 60000,
-      },
-    )
-  }, [clearWatchdog, setGpsConsent])
+    })
+  }, [cancelActiveRequest, clearWatchdog, setGpsConsent])
 
   useEffect(() => {
     requestLocation()
-  }, [prefs.gpsConsent, prefs.mockLocation, requestLocation])
+  }, [prefs.gpsConsent, prefs.mockLocation, resetGeneration, consentGeneration, requestLocation])
+
+  // Derive exposed location SYNCHRONOUSLY from current consent & reset/consent generations
+  // so a reset/revocation render NEVER leaks the previous real GPS fix into downstream effects.
+  const currentMock = prefs.mockLocation ?? DEFAULT_MOCK_LOCATION
+  const hasCurrentGpsFix =
+    prefs.gpsConsent === 'granted' &&
+    gpsFix !== null &&
+    gpsFix.resetGen === resetGeneration &&
+    gpsFix.consentGen === consentGeneration
+  const hasCurrentFallback =
+    prefs.gpsConsent === 'granted' &&
+    gpsFallbackUsed !== null &&
+    gpsFallbackUsed.resetGen === resetGeneration &&
+    gpsFallbackUsed.consentGen === consentGeneration
+
+  const location: [number, number] | null =
+    prefs.gpsConsent === 'pending'
+      ? null
+      : prefs.gpsConsent === 'denied'
+        ? currentMock
+        : hasCurrentGpsFix
+          ? gpsFix.coords
+          : hasCurrentFallback
+            ? currentMock
+            : null
+
+  const loading =
+    prefs.gpsConsent === 'pending'
+      ? true
+      : prefs.gpsConsent === 'denied'
+        ? false
+        : !hasCurrentGpsFix && !hasCurrentFallback
 
   return { location, loading, requestLocation }
 }

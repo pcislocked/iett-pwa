@@ -52,7 +52,9 @@ export default function PinnedStopRow({
     }
   }, [dcode, directionProp])
 
-  const resolvedDirection = directionProp ?? stopDetail?.direction
+  const rawDirection = directionProp ?? stopDetail?.direction
+  const resolvedDirection =
+    typeof rawDirection === 'string' && rawDirection.trim().length > 0 ? rawDirection : null
   const top4 = arrivals?.slice(0, 4) ?? []
 
   return (

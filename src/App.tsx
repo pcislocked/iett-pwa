@@ -1,8 +1,11 @@
 import { BrowserRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { QueryClientContext } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { applySessionLanguageOverride } from '@/i18n'
 import { applySessionThemeOverride } from '@/hooks/useTheme'
+import { subscribeAppReset } from '@/utils/appResetBus'
+import { RouteTransitionContext } from '@/utils/routeTransitionContext'
 import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
@@ -182,20 +185,26 @@ export function AnimatedMain() {
             if (el) (el as HTMLElement & { inert: boolean }).inert = true
           }}
           data-dpad-exiting="true"
+          data-route-scroller="true"
           aria-hidden="true"
           className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${exitAnimClass}`}
           style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
         >
-          <MainRoutes loc={exitLoc} />
+          <RouteTransitionContext.Provider value={true}>
+            <MainRoutes loc={exitLoc} />
+          </RouteTransitionContext.Provider>
         </div>
       )}
       <div
         key={location.key}
         data-transition-mode={navMode}
+        data-route-scroller="true"
         className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${enterAnimClass}`}
         style={exitLoc ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
       >
-        <MainRoutes loc={location} />
+        <RouteTransitionContext.Provider value={false}>
+          <MainRoutes loc={location} />
+        </RouteTransitionContext.Provider>
       </div>
     </div>
   )
@@ -276,6 +285,17 @@ function AppShell() {
 export default function App() {
   const bottomBarState = useBottomBarState()
   const { i18n } = useTranslation()
+  const queryClient = useContext(QueryClientContext)
+
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      try {
+        queryClient?.clear()
+      } catch {
+        // ignore
+      }
+    })
+  }, [queryClient])
 
   useEffect(() => {
     document.documentElement.lang = i18n.language

@@ -14,6 +14,7 @@ const MOCK_MARKER_ICON = L.divIcon({
 
 const PAN_STEP_PX = 48
 const MOVEEND_DEBOUNCE_MS = 120
+const BACK_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack', 'XF86Back'])
 
 function MapController({
   mapRef,
@@ -78,7 +79,6 @@ export default function MockLocationPicker({
   const [pos, setPos] = useState<[number, number]>([initialLat, initialLon])
   const [centerPos, setCenterPos] = useState<[number, number]>([initialLat, initialLon])
   const [dpadActive, setDpadActive] = useState(false)
-  const [surfaceFocused, setSurfaceFocused] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const padCaptureRef = useRef<HTMLDivElement>(null)
@@ -166,6 +166,9 @@ export default function MockLocationPicker({
         break
       case 'Escape':
       case 'Backspace':
+      case 'GoBack':
+      case 'BrowserBack':
+      case 'XF86Back':
         e.preventDefault()
         e.stopPropagation()
         exitDpadMode()
@@ -180,10 +183,17 @@ export default function MockLocationPicker({
       ref={containerRef}
       className="flex flex-col gap-2"
       data-testid="mock-location-picker"
+      data-dpad-escape-trap={dpadActive ? 'true' : undefined}
       onBlur={(e) => {
         if (dpadActive && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
-          setSurfaceFocused(false)
           setDpadActive(false)
+        }
+      }}
+      onKeyDown={(e) => {
+        if (dpadActive && BACK_KEYS.has(e.key)) {
+          e.preventDefault()
+          e.stopPropagation()
+          exitDpadMode()
         }
       }}
     >
@@ -239,12 +249,9 @@ export default function MockLocationPicker({
           role="application"
           aria-label={t('map.dpadPickHint')}
           data-dpad-ignore="true"
-          data-dpad-escape-trap={surfaceFocused ? 'true' : undefined}
           data-testid="mock-picker-dpad-surface"
-          onFocus={() => setSurfaceFocused(true)}
-          onBlur={() => setSurfaceFocused(false)}
           onKeyDown={handleKeyDown}
-          className="px-2.5 py-1.5 rounded-lg bg-brand-600/15 border border-brand-500/40 text-[11px] text-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="px-2.5 py-1.5 rounded-lg bg-brand-600/15 border border-brand-500/40 text-[11px] text-brand-700 dark:text-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >
           {t('map.dpadPickHint')}
         </div>

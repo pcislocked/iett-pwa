@@ -1,4 +1,6 @@
 export const SETTINGS_KEY = 'iett_settings'
+export const REFRESH_INTERVAL_MIN = 5
+export const REFRESH_INTERVAL_MAX = 300
 
 export interface Settings {
   apiBase: string
@@ -12,10 +14,25 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLocate: false,
 }
 
+export function isValidRefreshInterval(val: unknown): val is number {
+  return (
+    typeof val === 'number' &&
+    Number.isFinite(val) &&
+    Math.round(val) >= REFRESH_INTERVAL_MIN &&
+    Math.round(val) <= REFRESH_INTERVAL_MAX
+  )
+}
+
+export function isValidApiBaseInput(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false
+  if (raw.trim() === '') return true
+  return sanitizeApiBase(raw) !== ''
+}
+
 export function clampRefreshInterval(val: unknown): number {
   const num = typeof val === 'number' ? val : Number(val)
   if (!Number.isFinite(num)) return DEFAULT_SETTINGS.refreshInterval
-  return Math.min(300, Math.max(5, Math.round(num)))
+  return Math.min(REFRESH_INTERVAL_MAX, Math.max(REFRESH_INTERVAL_MIN, Math.round(num)))
 }
 
 export function loadSettings(): Settings {

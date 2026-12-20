@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type StopSearchResult, type RouteSearchResult } from '@/api/client'
-import { scheduleAddRecent, clearRecent, getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
+import { scheduleAddRecent, clearRecent, useRecentSearches, type RecentSearch } from '@/hooks/useRecentSearches'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
@@ -23,8 +23,8 @@ export default function SearchPage() {
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
   const [results, setResults] = useState<SearchResult[]>([])
   const [loading, setLoading] = useState(false)
-  // Initialize synchronously so enter/exit crossfade never flashes an empty recents list
-  const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+  // Initialize synchronously and sync across factory reset / other tabs
+  const [recents, setRecents] = useRecentSearches()
   const { prefs } = useUserPrefs()
   const { favorites } = useFavorites()
   const favStops = favorites.filter((f) => f.kind === 'stop')

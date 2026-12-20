@@ -2,7 +2,7 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import { PINNED_STOPS_MAX, useUserPrefs, type PinnedStop } from '@/hooks/useUserPrefs'
-import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
+import { useRecentSearches } from '@/hooks/useRecentSearches'
 import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
@@ -226,7 +226,7 @@ export default function Home() {
   const { favorites } = useFavorites()
 
   // ── Recent searches ───────────────────────────────────────────────────────
-  const [recents] = useState<RecentSearch[]>(() => getRecent())
+  const [recents] = useRecentSearches()
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
@@ -236,7 +236,13 @@ export default function Home() {
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
   const fetchNearby = useCallback(() => {
-    if (!location) return
+    if (!location) {
+      nearbyAbortRef.current?.abort()
+      setNearbyStops([])
+      setApiLoading(false)
+      setApiError(null)
+      return
+    }
     nearbyAbortRef.current?.abort()
     const abort = new AbortController()
     nearbyAbortRef.current = abort

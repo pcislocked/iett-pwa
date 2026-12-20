@@ -119,11 +119,34 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
         }
       }
       try {
+        let abortedEmptyCreate = false
         const req = indexedDB.open(WORKBOX_EXPIRATION_DB)
+        // If `indexedDB.databases()` was unavailable and the DB did not exist yet,
+        // abort creation during onupgradeneeded (oldVersion === 0) so we never leave
+        // an empty v1 database that would prevent Workbox from creating `cache-entries`.
+        req.onupgradeneeded = (event) => {
+          if (event.oldVersion === 0) {
+            abortedEmptyCreate = true
+            try {
+              req.transaction?.abort()
+            } catch {
+              // ignore
+            }
+          }
+        }
         req.onerror = () => done()
         req.onblocked = () => done()
         req.onsuccess = () => {
           const db = req.result
+          if (abortedEmptyCreate) {
+            try {
+              db.close()
+            } catch {
+              // ignore
+            }
+            done()
+            return
+          }
           try {
             if (!db.objectStoreNames.contains(WORKBOX_EXPIRATION_STORE)) {
               db.close()

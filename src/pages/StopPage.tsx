@@ -1596,6 +1596,12 @@ export default function StopPage() {
         >
           {stopDetail && stopDetail.latitude != null && stopDetail.longitude != null ? (
             <>
+            <div
+              className="w-full h-full"
+              ref={(el) => {
+                if (el) (el as HTMLElement & { inert: boolean }).inert = !isInteractive
+              }}
+            >
             <MapContainer
               center={[stopDetail.latitude, stopDetail.longitude]}
               zoom={16}
@@ -1606,6 +1612,7 @@ export default function StopPage() {
               style={{ height: '100%', width: '100%' }}
               key={dcode}
               className={mapClassName}
+              attributionControl={isInteractive}
               zoomControl={isInteractive}
               dragging={isInteractive}
               touchZoom={isInteractive}
@@ -1671,6 +1678,15 @@ export default function StopPage() {
                 )
               })}
             </MapContainer>
+            </div>
+            {!isInteractive && (
+              <div
+                data-testid="locked-map-attribution"
+                className="pointer-events-none select-none absolute bottom-1 right-1 z-[1000] px-1.5 py-0.5 rounded bg-surface-card/80 text-[10px] text-text-muted"
+              >
+                {`${currentAttribution.replace(/<[^>]*>/g, '').trim()} · Leaflet`}
+              </div>
+            )}
             {isInteractive && (
               <>
                 <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">

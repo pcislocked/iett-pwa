@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import AppLogo from '@/components/AppLogo'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { subscribeAppReset } from '@/utils/appResetBus'
+import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 import { setOnboardingPendingFlag } from '@/utils/startupFootprint'
 
 interface WelcomeOnboardingModalProps {
@@ -67,10 +70,16 @@ export default function WelcomeOnboardingModal({
   const step1HeadingRef = useRef<HTMLHeadingElement>(null)
   const step2HeadingRef = useRef<HTMLHeadingElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<Element | null>(null)
   const isMountedRef = useRef(true)
   const gpsReqIdRef = useRef(0)
-  const didNavigateBackRef = useRef(false)
+  const geoHandleRef = useRef<GuardedGeolocationHandle | null>(null)
+
+  const cancelPendingGeolocation = useCallback(() => {
+    gpsReqIdRef.current += 1
+    geoHandleRef.current?.cancel()
+    geoHandleRef.current = null
+    setIsLocating(false)
+  }, [])
 
   // Persist explicit pending-onboarding marker on initial first-visit onboarding (not Settings replay)
   // so interrupted onboarding cannot be misclassified as a returning user on reload.
@@ -79,6 +88,18 @@ export default function WelcomeOnboardingModal({
       setOnboardingPendingFlag(true)
     }
   }, [onDismiss])
+
+  // Restart pending first-run onboarding and invalidate any in-flight permission request on app reset
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      cancelPendingGeolocation()
+      setGpsError(null)
+      setStep(1)
+      if (!onDismiss) {
+        setOnboardingPendingFlag(true)
+      }
+    })
+  }, [cancelPendingGeolocation, onDismiss])
 
   // Fetch live fleet count for Step 1 copy, flooring at 6957
   useEffect(() => {
@@ -100,80 +121,38 @@ export default function WelcomeOnboardingModal({
 
   useEffect(() => {
     isMountedRef.current = true
-    previouslyFocused.current = document.activeElement
-    step1HeadingRef.current?.focus()
     return () => {
       isMountedRef.current = false
       gpsReqIdRef.current += 1
-      if (
-        previouslyFocused.current instanceof HTMLElement &&
-        document.contains(previouslyFocused.current)
-      ) {
-        previouslyFocused.current.focus()
-      }
+      geoHandleRef.current?.cancel()
+      geoHandleRef.current = null
     }
   }, [])
-
-  useEffect(() => {
-    if (step === 2) {
-      step2HeadingRef.current?.focus()
-    } else if (didNavigateBackRef.current) {
-      didNavigateBackRef.current = false
-      step1HeadingRef.current?.focus()
-    }
-  }, [step])
 
   const handleBackToStep1 = useCallback(() => {
     // Invalidate any in-flight geolocation callback so a late result cannot override navigation
-    gpsReqIdRef.current += 1
-    setIsLocating(false)
+    cancelPendingGeolocation()
     setGpsError(null)
-    didNavigateBackRef.current = true
     setStep(1)
-  }, [])
+  }, [cancelPendingGeolocation])
 
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        if (step === 2) {
-          handleBackToStep1()
-        } else if (onDismiss) {
-          onDismiss()
-        } else {
-          onUseMockLocation()
-        }
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (e.shiftKey) {
-        if (
-          document.activeElement === first ||
-          !dialogRef.current.contains(document.activeElement)
-        ) {
-          e.preventDefault()
-          last.focus()
-        }
-      } else if (
-        document.activeElement === last ||
-        !dialogRef.current.contains(document.activeElement)
-      ) {
-        e.preventDefault()
-        first.focus()
-      }
+  const handleEscape = useCallback(() => {
+    if (step === 2) {
+      handleBackToStep1()
+    } else if (onDismiss) {
+      cancelPendingGeolocation()
+      onDismiss()
+    } else {
+      cancelPendingGeolocation()
+      onUseMockLocation()
     }
-    document.addEventListener('keydown', handleKey, true)
-    return () => document.removeEventListener('keydown', handleKey, true)
-  }, [step, handleBackToStep1, onUseMockLocation, onDismiss])
+  }, [step, handleBackToStep1, onDismiss, onUseMockLocation, cancelPendingGeolocation])
+
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: step === 1 ? step1HeadingRef : step2HeadingRef,
+    focusKey: step,
+    onEscape: handleEscape,
+  })
 
   const handleRequestGps = () => {
     setGpsError(null)
@@ -181,27 +160,32 @@ export default function WelcomeOnboardingModal({
       setGpsError('unavailable')
       return
     }
+    cancelPendingGeolocation()
     const reqId = ++gpsReqIdRef.current
     setIsLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      () => {
-        if (!isMountedRef.current || gpsReqIdRef.current !== reqId) return
+    geoHandleRef.current = startGuardedGeolocation({
+      isStillValid: () => isMountedRef.current && gpsReqIdRef.current === reqId,
+      onSuccess: () => {
+        geoHandleRef.current = null
         setIsLocating(false)
         onGrantGps()
       },
-      (err) => {
-        if (!isMountedRef.current || gpsReqIdRef.current !== reqId) return
+      onError: (err) => {
+        geoHandleRef.current = null
         setIsLocating(false)
         setGpsError(err?.code === 1 ? 'denied' : 'unavailable')
       },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
-    )
+    })
   }
 
   const handleContinueWithoutGps = () => {
-    gpsReqIdRef.current += 1
-    setIsLocating(false)
+    cancelPendingGeolocation()
     onUseMockLocation()
+  }
+
+  const handleClose = () => {
+    cancelPendingGeolocation()
+    onDismiss?.()
   }
 
   const formattedBusCount = Math.max(MIN_DISPLAY_BUS_COUNT, busCount).toLocaleString(
@@ -245,7 +229,7 @@ export default function WelcomeOnboardingModal({
               <button
                 type="button"
                 data-testid="onboarding-close-btn"
-                onClick={onDismiss}
+                onClick={handleClose}
                 aria-label={t('common.close')}
                 className="w-6 h-6 inline-flex items-center justify-center rounded-lg text-text-muted hover:text-text-primary hover:bg-surface-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
               >
