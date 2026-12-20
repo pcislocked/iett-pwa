@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useArrivals } from '@/hooks/useArrivals'
-import { api, type StopDetail, type Arrival } from '@/api/client'
+import { api, type ApiRequestInit, type StopDetail, type Arrival } from '@/api/client'
+import type { GpsAuthorizationRecord } from '@/hooks/useUserPrefs'
+import { buildGpsRequestOptions, isGpsAuthorizationStillValid } from '@/utils/geolocationGuard'
 import { etaTextClass } from '@/utils/etaColor'
 
 interface PinnedStopRowProps {
@@ -12,6 +14,8 @@ interface PinnedStopRowProps {
   distLabel?: string   // e.g. "220m" — for nearby rows
   direction?: string | null  // optional override — skips the stops.detail() fetch
   compact?: boolean    // compact home/row mode: replaces distance badge with inline direction
+  /** Optional GPS authorization tuple for location-derived nearby rows (enforces strict origin/no-fallback/live dispatch checks). */
+  gpsAuth?: GpsAuthorizationRecord | null
 }
 
 /**
@@ -31,26 +35,44 @@ export default function PinnedStopRow({
   distLabel,
   direction: directionProp,
   compact = false,
+  gpsAuth = null,
 }: PinnedStopRowProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { data: arrivals, loading } = useArrivals(dcode)
+  const { data: arrivals, loading } = useArrivals(dcode, undefined, 20_000, gpsAuth)
   const [stopDetail, setStopDetail] = useState<StopDetail | null>(null)
+  const gpsAuthKey = gpsAuth
+    ? `${gpsAuth.origin}:${gpsAuth.consentRev}:${gpsAuth.grantId}:${gpsAuth.resetGen}:${gpsAuth.consentGen}`
+    : null
 
   useEffect(() => {
+    setStopDetail(null)
     if (directionProp != null) return // direction already provided — skip extra fetch
+    if (gpsAuth && !isGpsAuthorizationStillValid(gpsAuth, true)) {
+      return
+    }
     let mounted = true
     const controller = new AbortController()
-    api.stops.detail(dcode, { signal: controller.signal })
+    const reqInit: ApiRequestInit = {
+      signal: controller.signal,
+      ...(gpsAuth ? buildGpsRequestOptions(gpsAuth, true) : {}),
+    }
+    api.stops.detail(dcode, reqInit)
       .then(res => {
-        if (mounted) setStopDetail(res)
+        if (!mounted || controller.signal.aborted) return
+        if (gpsAuth && !isGpsAuthorizationStillValid(gpsAuth, true)) {
+          setStopDetail(null)
+          return
+        }
+        setStopDetail(res)
       })
       .catch(() => {})
     return () => {
       mounted = false
       controller.abort()
     }
-  }, [dcode, directionProp])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dcode, directionProp, gpsAuthKey])
 
   const rawDirection = directionProp ?? stopDetail?.direction
   const resolvedDirection =

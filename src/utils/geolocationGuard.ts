@@ -1,13 +1,122 @@
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
 import {
+  authorizeGpsDispatch,
   hasActivePersistedPrefsKey,
   inspectLiveGpsAuthorization,
+  isGpsDispatchAuthorizedPure,
   reconcileLiveConsentForGeolocation,
   reconcileLiveConsentForReconsent,
+  reconcileLiveConsentStatus,
   type ConsentMutationGuard,
+  type GpsAuthorizationRecord,
   type ReconsentSnapshot,
   type UserPrefs,
 } from '@/hooks/useUserPrefs'
+
+export type LiveGpsAuthorizationCheckStatus = 'authorized' | 'revoked' | 'storage_error'
+
+export interface GpsRequestGuardOptions {
+  expectedOrigin: string
+  skipOriginFallback: true
+  beforeDispatch: (targetOrigin: string) => boolean
+}
+
+/**
+ * Pure side-effect-free validation that a GPS authorization tuple is still live.
+ * Safe to invoke during render or inside React Query `enabled`/`refetchInterval` checks.
+ */
+export function isGpsAuthorizationStillValidPure(
+  auth: GpsAuthorizationRecord | null | undefined,
+  startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
+): boolean {
+  if (
+    !auth ||
+    !auth.origin ||
+    !auth.grantId ||
+    getResetGeneration() !== auth.resetGen ||
+    getConsentGeneration() !== auth.consentGen
+  ) {
+    return false
+  }
+  return isGpsDispatchAuthorizedPure(
+    startedWithStoredKey,
+    auth.origin,
+    auth.consentRev,
+    auth.grantId,
+  )
+}
+
+/**
+ * Reconciling live authorization check preserving the distinction between an authorized grant,
+ * a revoked/changed/reset grant (`'revoked'`), and a transient storage read failure (`'storage_error'`).
+ */
+export function checkLiveGpsAuthorizationStatus(
+  auth: GpsAuthorizationRecord | null | undefined,
+  startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
+  targetOrigin?: string,
+): LiveGpsAuthorizationCheckStatus {
+  if (
+    !auth ||
+    !auth.origin ||
+    !auth.grantId ||
+    getResetGeneration() !== auth.resetGen ||
+    getConsentGeneration() !== auth.consentGen
+  ) {
+    return 'revoked'
+  }
+  if (targetOrigin !== undefined && targetOrigin !== auth.origin) {
+    return 'revoked'
+  }
+  const status = reconcileLiveConsentStatus(
+    'granted',
+    startedWithStoredKey,
+    auth.origin,
+    auth.consentRev,
+    auth.grantId,
+  )
+  if (status === 'authorized') return 'authorized'
+  if (status === 'storage_error') return 'storage_error'
+  return 'revoked'
+}
+
+/**
+ * Synchronous dispatch guard validating a GPS authorization record against live persisted storage.
+ */
+export function isGpsAuthorizationStillValid(
+  auth: GpsAuthorizationRecord | null | undefined,
+  startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
+  targetOrigin?: string,
+): boolean {
+  if (
+    !auth ||
+    !auth.origin ||
+    !auth.grantId ||
+    getResetGeneration() !== auth.resetGen ||
+    getConsentGeneration() !== auth.consentGen
+  ) {
+    return false
+  }
+  if (targetOrigin !== undefined && targetOrigin !== auth.origin) {
+    return false
+  }
+  return authorizeGpsDispatch(startedWithStoredKey, auth.origin, auth.consentRev, auth.grantId)
+}
+
+/**
+ * Build consistent strict-origin, no-fallback, live-guarded request options for any
+ * GPS-coordinate or GPS-derived-stop network request.
+ */
+export function buildGpsRequestOptions(
+  auth: GpsAuthorizationRecord,
+  startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
+): GpsRequestGuardOptions {
+  return {
+    expectedOrigin: auth.origin,
+    skipOriginFallback: true,
+    beforeDispatch: (targetOrigin: string) =>
+      isGpsAuthorizationStillValid(auth, startedWithStoredKey, targetOrigin),
+  }
+}
 
 export type GeolocationGuardMode = 'dispatch' | 'reconsent'
 
@@ -71,7 +180,14 @@ export function startGuardedGeolocation(
     expectedConsentRev: startConsentRev,
     ...(startOrigin !== null ? { expectedOrigin: startOrigin } : {}),
     ...(startGrantId !== undefined ? { expectedGrantId: startGrantId } : {}),
-    ...(mode === 'reconsent' ? { isReconsent: true } : {}),
+    ...(mode === 'reconsent'
+      ? {
+          isReconsent: true,
+          ...(startInfo.rawStatus !== 'error' ? { expectedRawStatus: startInfo.rawStatus } : {}),
+          expectedRawOrigin: startInfo.rawOrigin,
+          expectedResetIncomplete: startInfo.resetIncomplete,
+        }
+      : {}),
   }
   let cancelled = false
 

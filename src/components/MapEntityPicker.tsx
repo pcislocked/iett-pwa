@@ -162,11 +162,11 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   {b.route_code ? (
-                    <span className="px-2 py-0.5 rounded bg-brand-600/20 border border-brand-500/40 text-brand-400 font-black text-xs font-mono shrink-0">
+                    <span className="px-2 py-0.5 rounded bg-brand-600/20 border border-brand-500/40 text-brand-700 dark:text-brand-400 font-black text-xs font-mono shrink-0">
                       {b.route_code}
                     </span>
                   ) : (
-                    <span className="w-7 h-7 rounded-lg bg-brand-600/20 text-brand-400 border border-brand-500/30 flex items-center justify-center text-xs shrink-0 font-bold">
+                    <span className="w-7 h-7 rounded-lg bg-brand-600/20 text-brand-700 dark:text-brand-400 border border-brand-500/30 flex items-center justify-center text-xs shrink-0 font-bold">
                       🚌
                     </span>
                   )}

@@ -114,8 +114,17 @@ function GpsMarker({
 }: {
   location: [number, number] | null
   isGps: boolean
-  onRecenter?: (coords: [number, number], isGps: boolean, map: L.Map) => boolean | void
-  onFlightSettled?: (coords: [number, number]) => void
+  onRecenter?: (
+    coords: [number, number],
+    isGps: boolean,
+    map: L.Map,
+  ) => { handledSynchronously: boolean; flightId: number | null }
+  onFlightSettled?: (
+    flightId: number,
+    coords: [number, number],
+    zoom?: number,
+    center?: L.LatLng,
+  ) => void
 }) {
   const map = useMap()
   const { t } = useTranslation()
@@ -129,30 +138,88 @@ function GpsMarker({
   }, [onFlightSettled])
   useEffect(() => {
     if (!location) return
-    const handledSynchronously = onRecenterRef.current?.(location, isGps, map)
-    if (handledSynchronously) return
+    const recenterResult = onRecenterRef.current?.(location, isGps, map) ?? {
+      handledSynchronously: false,
+      flightId: null,
+    }
+    if (recenterResult.handledSynchronously) return
+    const { flightId } = recenterResult
     const reduced = prefersReducedMotionFromBrowser()
     if (reduced && typeof map.setView === 'function') {
       map.setView(location, 15, { animate: false })
-      if (isGps) {
-        onFlightSettledRef.current?.(location)
+      if (isGps && flightId !== null) {
+        const cur = typeof map.getCenter === 'function' ? map.getCenter() : undefined
+        const zoom = typeof map.getZoom === 'function' ? map.getZoom() : 15
+        onFlightSettledRef.current?.(flightId, location, zoom, cur)
       }
       return
     }
-    map.flyTo(location, 15, { animate: !reduced, duration: reduced ? 0 : 1.5 })
-    if (isGps) {
-      const cur = typeof map.getCenter === 'function' ? map.getCenter() : null
-      const flyToFrame = (map as unknown as { _flyToFrame?: unknown })._flyToFrame
-      const animatingZoom = (map as unknown as { _animatingZoom?: boolean })._animatingZoom
-      if (
-        cur &&
-        Math.abs(cur.lat - location[0]) < 0.0005 &&
-        Math.abs(cur.lng - location[1]) < 0.0005 &&
-        flyToFrame == null &&
-        !animatingZoom
-      ) {
-        onFlightSettledRef.current?.(location)
+
+    let disposed = false
+    let settled = false
+    let detachListeners: (() => void) | null = null
+
+    const settle = (arrived: boolean) => {
+      if (settled || disposed) return
+      settled = true
+      detachListeners?.()
+      detachListeners = null
+      if (arrived && isGps && flightId !== null) {
+        const cur = typeof map.getCenter === 'function' ? map.getCenter() : undefined
+        const zoom = typeof map.getZoom === 'function' ? map.getZoom() : 15
+        onFlightSettledRef.current?.(flightId, location, zoom, cur)
       }
+    }
+
+    const beforeCenter = typeof map.getCenter === 'function' ? map.getCenter() : null
+
+    if (isGps && flightId !== null && typeof map.on === 'function') {
+      const handleMoveEnd = () => {
+        if (disposed) return
+        const cur = typeof map.getCenter === 'function' ? map.getCenter() : null
+        if (
+          cur &&
+          Math.abs(cur.lat - location[0]) < 0.002 &&
+          Math.abs(cur.lng - location[1]) < 0.002
+        ) {
+          settle(true)
+        }
+      }
+      const handleUserInterrupt = () => {
+        settle(false)
+      }
+      map.on('moveend', handleMoveEnd)
+      map.on('dragstart', handleUserInterrupt)
+      detachListeners = () => {
+        if (typeof map.off === 'function') {
+          map.off('moveend', handleMoveEnd)
+          map.off('dragstart', handleUserInterrupt)
+        }
+      }
+    }
+
+    map.flyTo(location, 15, { animate: !reduced, duration: reduced ? 0 : 1.5 })
+
+    if (isGps && flightId !== null && !settled) {
+      const afterCenter = typeof map.getCenter === 'function' ? map.getCenter() : null
+      const startedAwayFromTarget =
+        !beforeCenter ||
+        Math.abs(beforeCenter.lat - location[0]) >= 0.0005 ||
+        Math.abs(beforeCenter.lng - location[1]) >= 0.0005
+      const arrivedSynchronously =
+        startedAwayFromTarget &&
+        afterCenter !== null &&
+        Math.abs(afterCenter.lat - location[0]) < 0.0005 &&
+        Math.abs(afterCenter.lng - location[1]) < 0.0005
+      if (arrivedSynchronously) {
+        settle(true)
+      }
+    }
+
+    return () => {
+      disposed = true
+      detachListeners?.()
+      detachListeners = null
     }
   }, [location, isGps, map])
 
@@ -173,17 +240,21 @@ function GpsMarker({
 function MapViewportTracker({
   onUpdate,
   onUserInteract,
+  onFlightMoveEnd,
   cancelTimerRef,
 }: {
   onUpdate: (zoom: number, center: L.LatLng) => void
   onUserInteract?: () => void
+  onFlightMoveEnd?: (zoom: number, center: L.LatLng) => void
   cancelTimerRef?: React.MutableRefObject<(() => void) | null>
 }) {
   const timerRef = useRef<number | null>(null)
   const onUpdateRef = useRef(onUpdate)
   const onUserInteractRef = useRef(onUserInteract)
+  const onFlightMoveEndRef = useRef(onFlightMoveEnd)
   useEffect(() => { onUpdateRef.current = onUpdate }, [onUpdate])
   useEffect(() => { onUserInteractRef.current = onUserInteract }, [onUserInteract])
+  useEffect(() => { onFlightMoveEndRef.current = onFlightMoveEnd }, [onFlightMoveEnd])
 
   useEffect(() => {
     if (!cancelTimerRef) return
@@ -210,6 +281,7 @@ function MapViewportTracker({
       }, 100)
     },
     moveend: () => {
+      onFlightMoveEndRef.current?.(map.getZoom(), map.getCenter())
       if (timerRef.current) window.clearTimeout(timerRef.current)
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null
@@ -374,7 +446,9 @@ export default function MapPage() {
   } | null>(null)
   const recentGpsCoordsRef = useRef<Array<[number, number]>>([])
   const userManualPanConfirmedRef = useRef(false)
+  const nextGpsFlightIdRef = useRef(0)
   const programmaticGpsFlightRef = useRef<{
+    flightId: number
     fromLat: number
     fromLon: number
     toLat: number
@@ -854,36 +928,51 @@ export default function MapPage() {
     programmaticGpsFlightRef.current = null
   }, [])
 
-  const handleGpsFlightSettled = useCallback((coords: [number, number]) => {
+  const handleGpsFlightSettled = useCallback(
+    (flightId: number, coords: [number, number], zoom?: number, center?: L.LatLng) => {
+      const flight = programmaticGpsFlightRef.current
+      if (
+        flight !== null &&
+        flight.flightId === flightId &&
+        Math.abs(coords[0] - flight.toLat) < 0.002 &&
+        Math.abs(coords[1] - flight.toLon) < 0.002
+      ) {
+        programmaticGpsFlightRef.current = null
+        viewportInvalidatingRef.current = false
+        if (typeof zoom === 'number') {
+          setMapZoom(zoom)
+        }
+        if (center) {
+          setMapCenter((prev) =>
+            prev && prev.lat === center.lat && prev.lng === center.lng ? prev : center,
+          )
+        }
+      }
+    },
+    [],
+  )
+
+  const handleFlightMoveEnd = useCallback((zoom: number, center: L.LatLng) => {
     const flight = programmaticGpsFlightRef.current
     if (
       flight !== null &&
-      Math.abs(coords[0] - flight.toLat) < 0.002 &&
-      Math.abs(coords[1] - flight.toLon) < 0.002
+      Math.abs(center.lat - flight.toLat) < 0.002 &&
+      Math.abs(center.lng - flight.toLon) < 0.002
     ) {
       programmaticGpsFlightRef.current = null
+      viewportInvalidatingRef.current = false
+      setMapZoom(zoom)
+      setMapCenter((prev) =>
+        prev && prev.lat === center.lat && prev.lng === center.lng ? prev : center,
+      )
     }
   }, [])
 
   const handleViewportUpdate = useCallback((zoom: number, center: L.LatLng) => {
     // Re-enable area searches once the recreated safe map instance completes its initial mount sync
     viewportInvalidatingRef.current = false
-    const map = mapRef.current
-    const flyToFrame = map ? (map as unknown as { _flyToFrame?: unknown })._flyToFrame : null
-    const animatingZoom = map ? Boolean((map as unknown as { _animatingZoom?: boolean })._animatingZoom) : false
     const flight = programmaticGpsFlightRef.current
-    if (flight !== null) {
-      // While a programmatic GPS flyTo is animating, ignore intermediate frames or stale pan
-      // timers so they never strip viewportGpsOriginRef before arrival.
-      if (
-        flyToFrame == null &&
-        !animatingZoom &&
-        Math.abs(center.lat - flight.toLat) < 0.002 &&
-        Math.abs(center.lng - flight.toLon) < 0.002
-      ) {
-        programmaticGpsFlightRef.current = null
-      }
-    } else if (flyToFrame == null && !animatingZoom) {
+    if (flight === null) {
       const origin = viewportGpsOriginRef.current
       const nearOrigin =
         origin !== null &&
@@ -995,7 +1084,11 @@ export default function MapPage() {
   const [mockNearbyRetrySeq, setMockNearbyRetrySeq] = useState(0)
 
   const handleGpsRecenter = useCallback(
-    (coords: [number, number], coordsAreGps: boolean, map: L.Map): boolean => {
+    (
+      coords: [number, number],
+      coordsAreGps: boolean,
+      map: L.Map,
+    ): { handledSynchronously: boolean; flightId: number | null } => {
       cancelViewportTimerRef.current?.()
       if (!coordsAreGps) {
         // When transitioning from a GPS-derived viewport to mock location (e.g. after consent
@@ -1019,9 +1112,9 @@ export default function MapPage() {
           setMapInstanceKey((k) => k + 1)
           setMapZoom(15)
           setMapCenter(null)
-          return true
+          return { handledSynchronously: true, flightId: null }
         }
-        return false
+        return { handledSynchronously: false, flightId: null }
       }
       const prevCenter = typeof map.getCenter === 'function' ? map.getCenter() : null
       const fromLat = prevCenter?.lat ?? viewportGpsOriginRef.current?.lat ?? coords[0]
@@ -1045,7 +1138,10 @@ export default function MapPage() {
         consentRev: locationConsentRev ?? undefined,
         grantId: locationGrantId ?? undefined,
       }
+      nextGpsFlightIdRef.current += 1
+      const flightId = nextGpsFlightIdRef.current
       programmaticGpsFlightRef.current = {
+        flightId,
         fromLat,
         fromLon,
         toLat: coords[0],
@@ -1056,7 +1152,7 @@ export default function MapPage() {
         consentRev: locationConsentRev ?? undefined,
         grantId: locationGrantId ?? undefined,
       }
-      return false
+      return { handledSynchronously: false, flightId }
     },
     [locationResetGen, locationConsentGen, locationOrigin, locationConsentRev, locationGrantId],
   )
@@ -1457,6 +1553,7 @@ export default function MapPage() {
         <MapViewportTracker
           onUpdate={handleViewportUpdate}
           onUserInteract={handleUserMapInteract}
+          onFlightMoveEnd={handleFlightMoveEnd}
           cancelTimerRef={cancelViewportTimerRef}
         />
         <MapClickHandler onClick={handleMapClick} />

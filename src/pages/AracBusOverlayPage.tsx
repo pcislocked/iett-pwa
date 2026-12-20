@@ -147,6 +147,7 @@ export default function AracBusOverlayPage() {
   const [missionsData, setMissionsData] = useState<AracMissionsResponse | null>(null)
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [inlineWarning, setInlineWarning] = useState<string | null>(null)
+  const [captchaInputInvalid, setCaptchaInputInvalid] = useState(false)
   const [lastFetchTime, setLastFetchTime] = useState<number | null>(null)
   const [serverTime, setServerTime] = useState<string | null>(null)
   const [showTimeInfoModal, setShowTimeInfoModal] = useState(false)
@@ -172,6 +173,7 @@ export default function AracBusOverlayPage() {
     setCaptchaImage(null)
     setManualAnswer('')
     setInlineWarning(null)
+    setCaptchaInputInvalid(false)
     setFatalError(
       t('arac.endpointChanged', {
         defaultValue: 'Sunucu adresi değişti. Lütfen yeniden deneyin.',
@@ -197,6 +199,7 @@ export default function AracBusOverlayPage() {
       setLastFetchTime(null)
       setServerTime(null)
       setInlineWarning(null)
+      setCaptchaInputInvalid(false)
       setFatalError(null)
       setViewState('reset')
     })
@@ -302,6 +305,7 @@ export default function AracBusOverlayPage() {
       setServerTime(res.server_time ?? null)
       setLastFetchTime(Date.now())
       setInlineWarning(null)
+      setCaptchaInputInvalid(false)
       setFatalError(null)
       setViewState('ready')
     } catch (err) {
@@ -352,6 +356,7 @@ export default function AracBusOverlayPage() {
     setFatalError(null)
     setViewState('booting')
     setInlineWarning(null)
+    setCaptchaInputInvalid(false)
     if (forceReconnect) {
       clearAracSession(kapino)
     }
@@ -466,6 +471,7 @@ export default function AracBusOverlayPage() {
           return
         }
         setInlineWarning(t('arac.autoCaptchaFailed', { defaultValue: 'Otomatik doğrulama başarısız oldu, lütfen manuel girin.' }))
+        setCaptchaInputInvalid(false)
       }
       
       if (isStale()) return
@@ -504,6 +510,7 @@ export default function AracBusOverlayPage() {
     activeFlowOriginRef.current = null
     setFatalError(null)
     setInlineWarning(null)
+    setCaptchaInputInvalid(false)
     void startFlow()
   }, [kapino, startFlow])
 
@@ -515,10 +522,12 @@ export default function AracBusOverlayPage() {
     const answer = manualAnswer.trim()
     if (!answer) {
       setInlineWarning(t('arac.enterCaptcha', { defaultValue: 'Lütfen captcha yanıtını girin.' }))
+      setCaptchaInputInvalid(true)
       return
     }
     if (!captchaId || !challengeOriginRef.current) {
       setInlineWarning(t('arac.captchaStale', { defaultValue: 'Captcha görseli güncel değil. Yeni captcha alın.' }))
+      setCaptchaInputInvalid(true)
       return
     }
 
@@ -607,6 +616,7 @@ export default function AracBusOverlayPage() {
       if (isAbortError(error)) return
       setViewState('manual-required')
       setInlineWarning(t('arac.captchaFailed', { defaultValue: 'Captcha doğrulanamadı: {{error}}', error: errorText(error, t) }))
+      setCaptchaInputInvalid(true)
       try {
         await fetchCaptcha(startOrigin, signal, myFlowGen, startResetGen)
       } catch (captchaErr) {
@@ -646,6 +656,7 @@ export default function AracBusOverlayPage() {
     const controller = new AbortController()
     abortControllerRef.current = controller
     setInlineWarning(null)
+    setCaptchaInputInvalid(false)
     try {
       await fetchCaptcha(startOrigin, controller.signal, myFlowGen, startResetGen)
     } catch (error) {
@@ -799,8 +810,13 @@ export default function AracBusOverlayPage() {
             )}
             <input
               type="text"
+              required
+              aria-required="true"
               value={manualAnswer}
-              onChange={(event) => setManualAnswer(event.target.value.toUpperCase().slice(0, 6))}
+              onChange={(event) => {
+                setManualAnswer(event.target.value.toUpperCase().slice(0, 6))
+                if (captchaInputInvalid) setCaptchaInputInvalid(false)
+              }}
               placeholder={t('arac.captchaAnswer', { defaultValue: 'Captcha cevabı' })}
               aria-label={t('arac.captchaAnswer', { defaultValue: 'Captcha cevabı' })}
               aria-describedby={
@@ -808,8 +824,8 @@ export default function AracBusOverlayPage() {
                   ? 'arac-captcha-instruction arac-inline-warning'
                   : 'arac-captcha-instruction'
               }
-              aria-invalid={Boolean(inlineWarning)}
-              className="w-full border border-surface-border bg-surface-card px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-primary"
+              aria-invalid={captchaInputInvalid}
+              className="w-full border border-surface-border bg-surface-card px-3 py-2 text-sm text-text-primary rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:border-brand-600 dark:focus-visible:ring-brand-400"
             />
             <div className="flex flex-wrap gap-2">
               <button

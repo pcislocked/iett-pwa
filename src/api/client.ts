@@ -29,7 +29,7 @@ function isLocationBearingPath(path: string): boolean {
   return LOCATION_QUERY_PARAM_RE.test(path)
 }
 
-function createDispatchGuardError(message = 'Dispatch cancelled by guard'): Error {
+export function createDispatchGuardError(message = 'Dispatch cancelled by guard'): Error {
   const guardErr =
     typeof DOMException !== 'undefined'
       ? new DOMException(message, 'AbortError')
@@ -568,15 +568,15 @@ export const api = {
     search: async (q: string, init?: RequestInit) => get<StopSearchResult[]>(`/v1/stops/search?q=${encodeURIComponent(q)}`, init),
     nearby: async (lat: number, lon: number, limit: number = 15, radius: number = 500, init?: ApiRequestInit) =>
       get<NearbyStop[]>(`/v1/stops/nearby?lat=${lat}&lon=${lon}&radius=${radius}&limit=${limit}`, init),
-    detail: async (dcode: string, init?: RequestInit) => get<StopDetail>(`/v1/stops/${encodeURIComponent(dcode)}`, init),
-    arrivals: async (dcode: string, via?: string, init?: RequestInit, options?: { force?: boolean }) => {
+    detail: async (dcode: string, init?: ApiRequestInit) => get<StopDetail>(`/v1/stops/${encodeURIComponent(dcode)}`, init),
+    arrivals: async (dcode: string, via?: string, init?: ApiRequestInit, options?: { force?: boolean }) => {
       const q = new URLSearchParams()
       if (via) q.set('via', via)
       if (options?.force) q.set('force', 'true')
       const qs = q.toString()
       return requestFull<Arrival[]>(`/v1/stops/${encodeURIComponent(dcode)}/arrivals${qs ? `?${qs}` : ''}`, init)
     },
-    routes: async (dcode: string, init?: RequestInit) => get<string[]>(`/v1/stops/${encodeURIComponent(dcode)}/routes`, init),
+    routes: async (dcode: string, init?: ApiRequestInit) => get<string[]>(`/v1/stops/${encodeURIComponent(dcode)}/routes`, init),
     announcements: (dcode: string, init?: RequestInit) => get<RouteAnnouncement[]>(`/v1/stops/${encodeURIComponent(dcode)}/announcements`, init),
     info: (dcode: string, init?: RequestInit) => get<{ dcode: string; ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null }>(`/v1/stops/${encodeURIComponent(dcode)}/info`, init),
   },

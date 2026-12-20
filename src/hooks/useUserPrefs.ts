@@ -180,6 +180,12 @@ export interface ConsentMutationGuard {
   expectedGrantId?: string
   /** True when explicitly re-consenting via modal/onboarding (compares against raw persisted snapshot). */
   isReconsent?: boolean
+  /** Explicit raw persisted key presence captured when re-consent began (`'ok'` vs `'missing'`). */
+  expectedRawStatus?: 'ok' | 'missing'
+  /** Raw persisted consent origin captured when re-consent began (may be undefined for legacy/missing). */
+  expectedRawOrigin?: string
+  /** Whether the incomplete-reset flag was set when re-consent began. */
+  expectedResetIncomplete?: boolean
 }
 
 export interface LiveGpsAuthorizationInspection {
@@ -1170,31 +1176,56 @@ export function useUserPrefs() {
 
       // Reconcile against the latest persisted storage before applying our patch so
       // an unnotified remote revocation or factory reset in another tab is NEVER undone.
-      // For explicit user re-consent (`guard.isReconsent`), inspect raw persisted storage so
-      // upgrading users with unbound legacy grants or post-incomplete-reset remnants match
-      // their captured pre-prompt snapshot and can establish a fresh bound grant.
+      // For explicit user re-consent (`guard.isReconsent`), compare the captured raw persisted
+      // storage state independently from effective fail-closed preferences so users after a
+      // partial reset (where `iett-prefs` was removed while `iett-reset-incomplete` remains set)
+      // or with unbound legacy grants can explicitly establish a fresh bound grant.
       const rawReconsentRead = guard?.isReconsent ? readRawPersistedPrefsStrict() : null
-      const { base, remoteReset, remoteConsentChanged, hasPersistedKey, readError } =
+      const {
+        base,
+        rawCompareBase,
+        remoteReset,
+        remoteConsentChanged,
+        hasPersistedKey,
+        readError,
+      } =
         rawReconsentRead !== null
           ? rawReconsentRead.status === 'error'
             ? {
                 base: prefsRef.current,
+                rawCompareBase: prefsRef.current,
                 remoteReset: false,
                 remoteConsentChanged: false,
                 hasPersistedKey: hadStoredKeyRef.current || activePersistedKeyKnown,
                 readError: true,
               }
             : rawReconsentRead.status === 'missing'
-              ? hadStoredKeyRef.current || activePersistedKeyKnown
+              ? guard?.expectedRawStatus === 'ok' ||
+                hadStoredKeyRef.current ||
+                activePersistedKeyKnown
                 ? {
                     base: createDefaultPrefs(),
+                    rawCompareBase: createDefaultPrefs(),
                     remoteReset: true,
                     remoteConsentChanged: prefsRef.current.gpsConsent !== 'pending',
                     hasPersistedKey: false,
                     readError: false,
                   }
                 : {
-                    base: prefsRef.current,
+                    base: {
+                      ...prefsRef.current,
+                      gpsConsent: 'pending' as const,
+                      gpsConsentOrigin: undefined,
+                      gpsConsentGrantId: undefined,
+                      gpsConsentRev: 0,
+                    },
+                    rawCompareBase: {
+                      ...createDefaultPrefs(),
+                      gpsConsent: 'pending' as const,
+                      gpsConsentOrigin: undefined,
+                      gpsConsentGrantId: undefined,
+                      gpsConsentRev: 0,
+                    },
                     remoteReset: false,
                     remoteConsentChanged: false,
                     hasPersistedKey: false,
@@ -1202,15 +1233,19 @@ export function useUserPrefs() {
                   }
               : {
                   base: rawReconsentRead.prefs,
+                  rawCompareBase: rawReconsentRead.prefs,
                   remoteReset: false,
-                  remoteConsentChanged: false,
+                  remoteConsentChanged: guard?.expectedRawStatus === 'missing',
                   hasPersistedKey: true,
                   readError: false,
                 }
-          : readLatestStorageForReconcile(
-              prefsRef.current,
-              hadStoredKeyRef.current || activePersistedKeyKnown,
-            )
+          : (() => {
+              const reconciled = readLatestStorageForReconcile(
+                prefsRef.current,
+                hadStoredKeyRef.current || activePersistedKeyKnown,
+              )
+              return { ...reconciled, rawCompareBase: reconciled.base }
+            })()
       if (readError) {
         // Never perform a stale read-modify-write when persisted preferences cannot be read
         // reliably; only explicit denial may still enforce the in-memory revocation floor.
@@ -1246,28 +1281,46 @@ export function useUserPrefs() {
         activePersistedKeyKnown = true
       }
 
-      const baseRev = base.gpsConsentRev ?? 0
+      const compareRev = rawCompareBase.gpsConsentRev ?? 0
       const persistedConsentMismatched =
         guard?.expectedPersistedConsent !== undefined &&
-        base.gpsConsent !== guard.expectedPersistedConsent
+        rawCompareBase.gpsConsent !== guard.expectedPersistedConsent
       const persistedRevMismatched =
         guard?.expectedConsentRev !== undefined &&
-        baseRev !== guard.expectedConsentRev
+        compareRev !== guard.expectedConsentRev
       const persistedGrantIdMismatched =
         guard?.expectedGrantId !== undefined &&
-        base.gpsConsentGrantId !== guard.expectedGrantId
+        rawCompareBase.gpsConsentGrantId !== guard.expectedGrantId
+      const persistedRawOriginMismatched =
+        Boolean(guard?.isReconsent) &&
+        rawCompareBase.gpsConsentOrigin !== guard?.expectedRawOrigin
+      const resetIncompleteMismatched =
+        guard?.expectedResetIncomplete !== undefined &&
+        isResetIncompleteFlagSet() !== guard.expectedResetIncomplete
+
+      const rawStatusMismatched =
+        Boolean(guard?.isReconsent) &&
+        guard?.expectedRawStatus !== undefined &&
+        rawReconsentRead !== null &&
+        rawReconsentRead.status !== guard.expectedRawStatus
 
       if (
         remoteConsentChanged ||
+        rawStatusMismatched ||
         persistedConsentMismatched ||
         persistedRevMismatched ||
-        persistedGrantIdMismatched
+        persistedGrantIdMismatched ||
+        persistedRawOriginMismatched ||
+        resetIncompleteMismatched
       ) {
         bumpConsentGeneration()
         if (
+          rawStatusMismatched ||
           persistedConsentMismatched ||
           persistedRevMismatched ||
           persistedGrantIdMismatched ||
+          persistedRawOriginMismatched ||
+          resetIncompleteMismatched ||
           (guard?.expectedConsentGen !== undefined &&
             getConsentGeneration() !== guard.expectedConsentGen)
         ) {
@@ -1285,6 +1338,8 @@ export function useUserPrefs() {
           return false
         }
       }
+
+      const baseRev = base.gpsConsentRev ?? 0
 
       let next = fn(base)
       const isExplicitConsent = Boolean(options?.explicitConsentMutation)

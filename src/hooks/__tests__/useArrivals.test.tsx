@@ -5,11 +5,16 @@ import { api, type Arrival } from '@/api/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 
-vi.mock('@/api/client', () => ({
-  api: {
-    stops: { arrivals: vi.fn() }
+vi.mock('@/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/client')>()
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      stops: { ...actual.api.stops, arrivals: vi.fn() },
+    },
   }
-}))
+})
 
 describe('useArrivals', () => {
   let queryClient: QueryClient

@@ -3,15 +3,19 @@ import { Link, useNavigate } from 'react-router-dom'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import {
   PINNED_STOPS_MAX,
-  authorizeGpsDispatch,
   hasActivePersistedPrefsKey,
-  reconcileLiveConsentStatus,
   useUserPrefs,
+  type GpsAuthorizationRecord,
   type PinnedStop,
 } from '@/hooks/useUserPrefs'
 import { useRecentSearches } from '@/hooks/useRecentSearches'
 import { api, isDispatchGuardError, sanitizeDiagnosticMessage, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
-import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
+import { subscribeAppReset } from '@/utils/appResetBus'
+import {
+  buildGpsRequestOptions,
+  checkLiveGpsAuthorizationStatus,
+  isGpsAuthorizationStillValidPure,
+} from '@/utils/geolocationGuard'
 import { distanceLabel } from '@/utils/distance'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useLocationManager } from '@/hooks/useLocationManager'
@@ -248,15 +252,44 @@ export default function Home() {
     loading: gpsLoading,
     requestLocation,
   } = useLocationManager()
-  const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
+  const [nearbyStopsState, setNearbyStopsState] = useState<{
+    stops: NearbyStop[]
+    gpsAuth: GpsAuthorizationRecord | null
+  }>({ stops: [], gpsAuth: null })
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      nearbyAbortRef.current?.abort()
+      setNearbyStopsState({ stops: [], gpsAuth: null })
+      setApiLoading(false)
+      setApiError(null)
+    })
+  }, [])
+
+  // Immediately drop GPS-derived nearby rows whenever consent/origin/grant/reset changes so
+  // dependent PinnedStopRow arrival/detail requests unmount and cancel cleanly.
+  useEffect(() => {
+    setNearbyStopsState((prev) => {
+      if (!prev.gpsAuth) return prev
+      if (isGpsAuthorizationStillValidPure(prev.gpsAuth, true)) return prev
+      return { stops: [], gpsAuth: null }
+    })
+  }, [
+    prefs.gpsConsent,
+    prefs.gpsConsentOrigin,
+    prefs.gpsConsentRev,
+    prefs.gpsConsentGrantId,
+    locationResetGen,
+    locationConsentGen,
+  ])
+
   const fetchNearby = useCallback(() => {
     if (!location) {
       nearbyAbortRef.current?.abort()
-      setNearbyStops([])
+      setNearbyStopsState({ stops: [], gpsAuth: null })
       setApiLoading(false)
       setApiError(null)
       return
@@ -265,38 +298,35 @@ export default function Home() {
     // Rely on authoritative coordinate provenance from useLocationManager so a divergent
     // page-level preference read failure can NEVER strip GPS dispatch guards from a real fix.
     const isGpsDerived = isGpsLocation
-    const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
-    const expectedConsentRev = isGpsDerived ? (locationConsentRev ?? undefined) : undefined
-    const expectedGrantId = isGpsDerived ? (locationGrantId ?? undefined) : undefined
-    const startResetGen = locationResetGen
-    const startConsentGen = locationConsentGen
+    let gpsAuth: GpsAuthorizationRecord | null = null
     // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
     // unnotified cross-tab revocation, origin change, revision bump, grant rotation, or reset never resends old GPS.
     if (isGpsDerived) {
-      if (!expectedOrigin || expectedConsentRev === undefined || !expectedGrantId) {
+      if (!locationOrigin || locationConsentRev === null || !locationGrantId) {
         nearbyAbortRef.current?.abort()
-        setNearbyStops([])
+        setNearbyStopsState({ stops: [], gpsAuth: null })
         setApiLoading(false)
         setApiError(null)
         return
       }
-      const liveStatus = reconcileLiveConsentStatus(
-        'granted',
-        startedWithStoredKey,
-        expectedOrigin,
-        expectedConsentRev,
-        expectedGrantId,
-      )
+      gpsAuth = {
+        origin: locationOrigin,
+        consentRev: locationConsentRev,
+        grantId: locationGrantId,
+        resetGen: locationResetGen,
+        consentGen: locationConsentGen,
+      }
+      const liveStatus = checkLiveGpsAuthorizationStatus(gpsAuth, startedWithStoredKey)
       if (liveStatus === 'storage_error') {
         nearbyAbortRef.current?.abort()
-        setNearbyStops([])
+        setNearbyStopsState({ stops: [], gpsAuth: null })
         setApiLoading(false)
         setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
         return
       }
       if (liveStatus !== 'authorized') {
         nearbyAbortRef.current?.abort()
-        setNearbyStops([])
+        setNearbyStopsState({ stops: [], gpsAuth: null })
         setApiLoading(false)
         setApiError(null)
         return
@@ -309,43 +339,28 @@ export default function Home() {
     setApiError(null)
     api.stops.nearby(location[0], location[1], 15, 500, {
       signal: abort.signal,
-      ...(isGpsDerived
-        ? {
-            expectedOrigin,
-            skipOriginFallback: true,
-            beforeDispatch: (targetOrigin) =>
-              Boolean(expectedOrigin) &&
-              expectedOrigin === targetOrigin &&
-              authorizeGpsDispatch(
-                startedWithStoredKey,
-                expectedOrigin,
-                expectedConsentRev,
-                expectedGrantId,
-              ),
-          }
-        : {}),
+      ...(gpsAuth ? buildGpsRequestOptions(gpsAuth, startedWithStoredKey) : {}),
     })
       .then(stops => {
         if (abort.signal.aborted) return
-        if (
-          isGpsDerived &&
-          (startResetGen !== getResetGeneration() ||
-            startConsentGen !== getConsentGeneration() ||
-            !authorizeGpsDispatch(
-              startedWithStoredKey,
-              expectedOrigin,
-              expectedConsentRev,
-              expectedGrantId,
-            ))
-        ) {
-          setNearbyStops([])
-          return
+        if (gpsAuth) {
+          const postStatus = checkLiveGpsAuthorizationStatus(gpsAuth, startedWithStoredKey)
+          if (postStatus === 'storage_error') {
+            setNearbyStopsState({ stops: [], gpsAuth: null })
+            setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
+            return
+          }
+          if (postStatus !== 'authorized') {
+            setNearbyStopsState({ stops: [], gpsAuth: null })
+            return
+          }
         }
-        setNearbyStops(
-          [...stops]
+        setNearbyStopsState({
+          stops: [...stops]
             .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
             .slice(0, 5),
-        )
+          gpsAuth,
+        })
       })
       .catch((err) => {
         if (abort.signal.aborted) return
@@ -376,6 +391,13 @@ export default function Home() {
     locationConsentGen,
     t,
   ])
+
+  const activeNearbyGpsAuth =
+    nearbyStopsState.gpsAuth && isGpsAuthorizationStillValidPure(nearbyStopsState.gpsAuth, true)
+      ? nearbyStopsState.gpsAuth
+      : null
+  const nearbyStops =
+    nearbyStopsState.gpsAuth && !activeNearbyGpsAuth ? [] : nearbyStopsState.stops
 
   useEffect(() => {
     fetchNearby()
@@ -604,13 +626,14 @@ export default function Home() {
         ) : nearbyStops.length > 0 ? (
           nearbyStops.map((s) => (
             <PinnedStopRow
-              key={s.stop_code}
+              key={activeNearbyGpsAuth ? `gps-${activeNearbyGpsAuth.grantId}-${s.stop_code}` : s.stop_code}
               dcode={s.stop_code}
               nick={s.stop_name}
               icon="📍"
               distLabel={distanceLabel(s.distance_m)}
               direction={s.direction}
               compact={prefs.homeCompactMode}
+              gpsAuth={activeNearbyGpsAuth}
             />
           ))
         ) : (
