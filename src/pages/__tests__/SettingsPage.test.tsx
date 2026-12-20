@@ -27,14 +27,19 @@ describe('SettingsPage', () => {
 
   it('renders the categorized settings hub and navigates cleanly into sub-menus', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
+    localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'denied' }))
     renderSettings('/settings')
-    expect(screen.getByText('Ayarlar')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-menu-language')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-menu-appearance')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-menu-stop')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-menu-map')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-menu-advanced')).toBeInTheDocument()
-    expect(screen.getByTestId('settings-changelog-link')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Ayarlar' })).toBeInTheDocument()
+    expect(screen.getByText('iett-pwa · v1.0.0')).toBeInTheDocument()
+    for (const section of ['appearance', 'stop', 'map', 'advanced', 'language']) {
+      expect(screen.getByTestId(`settings-menu-${section}`)).toHaveAttribute('href', `/settings/${section}`)
+    }
+    expect(screen.getByTestId('settings-menu-language')).toHaveTextContent('Türkçe')
+    expect(screen.getByTestId('settings-menu-map')).toHaveTextContent('Sahte konum')
+    expect(screen.getByTestId('settings-changelog-link')).toHaveAttribute('href', '/changelog')
+    expect(screen.getByRole('link', { name: /Gizlilik Politikası/ })).toHaveAttribute('href', 'https://pcislocked.net/kvkk#iett-pwa')
+    expect(screen.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', 'https://github.com/pcislocked/iett-pwa')
+    expect(screen.getByRole('link', { name: /CC BY 4.0/ })).toHaveAttribute('href', 'https://data.ibb.gov.tr/license')
     // Sub-menu controls are not dumped onto the root hub
     expect(screen.queryByTestId('factory-reset-btn')).toBeNull()
 

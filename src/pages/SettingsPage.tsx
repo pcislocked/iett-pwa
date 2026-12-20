@@ -1,10 +1,10 @@
-import { useState, useEffect, useRef, type ReactNode } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
-import CompactBackButton from '@/components/CompactBackButton'
+import SettingsMenu from '@/components/SettingsMenu'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import WelcomeOnboardingModal, { type OnboardingLocationChoice } from '@/components/WelcomeOnboardingModal'
 import { useTranslation } from 'react-i18next'
@@ -50,10 +50,10 @@ function ToggleRow({
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0">
-        <p id={`${id}-label`} className="text-sm text-text-secondary font-medium">
+        <p id={`${id}-label`} className="text-[15px] leading-5 text-text-primary font-medium">
           {label}
         </p>
-        <p id={`${id}-desc`} className="text-xs text-text-muted mt-0.5 leading-relaxed">
+        <p id={`${id}-desc`} className="text-[13px] text-text-secondary mt-0.5 leading-[18px]">
           {description}
         </p>
       </div>
@@ -84,49 +84,6 @@ function ToggleRow({
   )
 }
 
-function HubMenuRow({
-  to,
-  testId,
-  icon,
-  title,
-  subtitle,
-  badge,
-}: {
-  to: string
-  testId: string
-  icon: ReactNode
-  title: string
-  subtitle: string
-  badge?: ReactNode
-}) {
-  return (
-    <Link
-      to={to}
-      data-testid={testId}
-      className="flex items-center gap-3.5 px-4 py-3.5 hover:bg-surface-muted/60 active:bg-surface-muted transition-colors"
-    >
-      <span className="text-text-secondary shrink-0" aria-hidden="true">
-        {icon}
-      </span>
-      <div className="flex-1 min-w-0">
-        <p className="text-[15px] font-semibold text-text-primary leading-snug">{title}</p>
-        <p className="text-xs text-text-muted mt-0.5 leading-snug">{subtitle}</p>
-      </div>
-      {badge && <div className="shrink-0">{badge}</div>}
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        className="w-4 h-4 text-text-muted shrink-0"
-        aria-hidden="true"
-      >
-        <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-      </svg>
-    </Link>
-  )
-}
-
 function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) {
   const { theme, setTheme } = useTheme()
   const { t } = useTranslation()
@@ -139,11 +96,11 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
     <fieldset style={{ border: 'none', padding: 0 }}>
       <legend
         id="theme-group-label"
-        style={{ fontSize: 14, color: 'var(--color-text-2)', marginBottom: 8, display: 'block' }}
+        className="settings-heading mb-2"
       >
         {t('settings.theme', { defaultValue: 'Tema' })}
       </legend>
-      <div role="group" aria-labelledby="theme-group-label" style={{ display: 'flex', gap: 8 }}>
+      <div role="group" aria-labelledby="theme-group-label" className="flex flex-wrap gap-2">
         {options.map((opt) => (
           <button
             key={opt.value}
@@ -155,14 +112,14 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
             aria-pressed={theme === opt.value}
             style={{
               flex: 1,
-              padding: '8px 14px',
+              padding: '10px 8px',
               borderRadius: 8,
               border: `1px solid ${theme === opt.value ? 'var(--color-brand)' : 'var(--color-border)'}`,
               background: theme === opt.value ? 'var(--color-brand)' : 'transparent',
               color: theme === opt.value ? '#000' : 'var(--color-text-2)',
               fontWeight: theme === opt.value ? 700 : 500,
               cursor: 'pointer',
-              fontSize: 13,
+              fontSize: 14,
               transition: 'all 0.15s',
             }}
           >
@@ -378,25 +335,21 @@ export default function SettingsPage() {
   const currentLangOption =
     LANGUAGE_OPTIONS.find((opt) => i18n.language.startsWith(opt.code)) ?? LANGUAGE_OPTIONS[0]
 
-  const sectionTitle =
-    activeSection === 'language'
-      ? t('settings.menuLanguage', { defaultValue: 'Dil' })
-      : activeSection === 'appearance'
-      ? t('settings.menuAppearance', { defaultValue: 'Görünüm' })
-      : activeSection === 'stop'
-      ? t('settings.menuStop', { defaultValue: 'Durak Ekranı' })
-      : activeSection === 'map'
-      ? t('settings.menuMapGps', { defaultValue: 'Harita ve GPS' })
-      : activeSection === 'advanced'
-      ? t('settings.menuAdvanced', { defaultValue: 'Gelişmiş' })
-      : t('nav.settings', { defaultValue: 'Ayarlar' })
+  const sectionTitles = {
+    language: t('settings.menuLanguage'),
+    appearance: t('settings.menuAppearance'),
+    stop: t('settings.menuStop'),
+    map: t('settings.menuMapGps'),
+    advanced: t('settings.menuAdvanced'),
+  }
 
   return (
-    <div className="ios-top-safe">
-      <div className="page-container px-4 pt-6 pb-8 flex flex-col gap-5">
-      {/* Header */}
-      <div className="flex items-center gap-2.5 min-h-[36px]">
-        {activeSection ? (
+    <div className="settings-page ios-top-safe min-h-full shrink-0">
+      <div className="page-container px-3 pt-4 pb-6-safe flex flex-col gap-3">
+      {activeSection === null ? (
+        <SettingsMenu language={currentLangOption.label} gpsConsent={prefs.gpsConsent} />
+      ) : (
+        <header className="flex items-center gap-2.5 min-h-[44px]">
           <button
             type="button"
             data-testid="settings-sub-back-btn"
@@ -405,177 +358,14 @@ export default function SettingsPage() {
               navigate('/settings')
             }}
             aria-label={t('nav.back', { defaultValue: 'Geri' })}
-            className="shrink-0 w-9 h-9 -ml-1.5 flex items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors"
+            className="shrink-0 size-11 -ml-1.5 flex items-center justify-center rounded-full text-text-primary hover:bg-surface-muted transition-colors"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2.2}
-              className="w-5 h-5"
-              aria-hidden="true"
-            >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="size-5" aria-hidden="true">
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
             </svg>
           </button>
-        ) : (
-          <CompactBackButton testId="settings-back-btn" />
-        )}
-        <h1 className="text-xl font-bold text-text-primary truncate">{sectionTitle}</h1>
-      </div>
-
-      {/* ── MAIN HUB (/settings) ── */}
-      {activeSection === null && (
-        <>
-          <nav
-            aria-label={t('nav.settings', { defaultValue: 'Ayarlar' })}
-            className="bg-surface-card border border-surface-border divide-y divide-surface-border overflow-hidden"
-          >
-            <HubMenuRow
-              to="/settings/language"
-              testId="settings-menu-language"
-              title={t('settings.menuLanguage', { defaultValue: 'Dil' })}
-              subtitle={t('settings.menuLanguageSub', { defaultValue: 'Uygulama arayüz dili' })}
-              badge={
-                <span className="text-xs font-medium text-text-secondary">
-                  {currentLangOption.label}
-                </span>
-              }
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9 9 0 100-18 9 9 0 000 18z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.6 9h16.8M3.6 15h16.8M12 3a14.5 14.5 0 010 18M12 3a14.5 14.5 0 000 18" />
-                </svg>
-              }
-            />
-            <HubMenuRow
-              to="/settings/appearance"
-              testId="settings-menu-appearance"
-              title={t('settings.menuAppearance', { defaultValue: 'Görünüm' })}
-              subtitle={t('settings.menuAppearanceSub', {
-                defaultValue: 'Tema, kompakt düzen, animasyon, haptik ve duyurular',
-              })}
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1.5M12 19.5V21M4.219 4.219l1.061 1.061M17.72 17.72l1.06 1.06M3 12h1.5M19.5 12H21M4.219 19.781l1.061-1.061M17.72 6.28l1.06-1.06M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
-                </svg>
-              }
-            />
-            <HubMenuRow
-              to="/settings/stop"
-              testId="settings-menu-stop"
-              title={t('settings.menuStop', { defaultValue: 'Durak Ekranı' })}
-              subtitle={t('settings.menuStopSub', {
-                defaultValue: 'Bölünmüş harita, varış yoğunluğu, zaman çubuğu ve ekran kilidi',
-              })}
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
-                </svg>
-              }
-            />
-            <HubMenuRow
-              to="/settings/map"
-              testId="settings-menu-map"
-              title={t('settings.menuMapGps', { defaultValue: 'Harita ve GPS' })}
-              subtitle={t('settings.menuMapGpsSub', {
-                defaultValue: 'Uydu görünümü, renk filtresi, sahte konum ve yakın durak aralığı',
-              })}
-              badge={
-                <span
-                  className={`text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 ${
-                    prefs.gpsConsent === 'granted'
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
-                  }`}
-                >
-                  {prefs.gpsConsent === 'granted'
-                    ? t('settings.gpsBadgeLive', { defaultValue: 'GPS' })
-                    : t('settings.gpsBadgeMock', { defaultValue: 'Sahte' })}
-                </span>
-              }
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-                </svg>
-              }
-            />
-            <HubMenuRow
-              to="/settings/advanced"
-              testId="settings-menu-advanced"
-              title={t('settings.menuAdvanced', { defaultValue: 'Gelişmiş' })}
-              subtitle={t('settings.menuAdvancedSub', {
-                defaultValue: 'Sunucu adresi, yenileme sıklığı, yedekleme ve sıfırlama',
-              })}
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
-                </svg>
-              }
-            />
-          </nav>
-
-          {/* About Footer Card */}
-          <div className="card text-xs text-text-muted flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <p className="font-semibold text-text-secondary text-sm">
-                {t('settings.about', { defaultValue: 'Hakkında' })}
-              </p>
-              <span className="text-text-muted font-mono">v{__APP_VERSION__}</span>
-            </div>
-            <p className="text-text-secondary leading-relaxed">
-              {t('settings.aboutDesc', {
-                defaultValue: 'İstanbul otobüs hatlarını gerçek zamanlı takip etmek için açık kaynaklı PWA.',
-              })}
-            </p>
-            <div className="flex flex-col gap-2">
-              <p>{t('settings.dataSource', { defaultValue: 'Veri kaynağı: İETT / İBB açık API' })}</p>
-              <p className="text-[10px] text-text-muted border-l-2 border-brand-500/30 pl-2">
-                <a
-                  href="https://data.ibb.gov.tr/license"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-brand-400 underline decoration-slate-600 underline-offset-2"
-                >
-                  {t('settings.licenseInfo', {
-                    defaultValue:
-                      'Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir.',
-                  })}
-                </a>
-              </p>
-              <p>{t('settings.backendSource', { defaultValue: 'Arka uç: iett-middle (FastAPI)' })}</p>
-            </div>
-            <div className="flex flex-wrap gap-4 items-center pt-1 border-t border-surface-muted/50">
-              <a
-                href="https://pcislocked.net/kvkk#iett-pwa"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 text-brand-400 hover:text-brand-300 transition-colors w-fit underline decoration-brand-500/40 underline-offset-2"
-              >
-                🔒 {t('settings.privacyPolicy')}
-              </a>
-              <a
-                href="https://github.com/pcislocked/iett-pwa"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-1.5 text-brand-400 hover:text-brand-300 transition-colors w-fit"
-              >
-                <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current" aria-hidden="true">
-                  <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z" />
-                </svg>
-                GitHub
-              </a>
-              <Link
-                to="/changelog"
-                data-testid="settings-changelog-link"
-                className="flex items-center gap-1.5 text-brand-400 hover:text-brand-300 transition-colors w-fit"
-              >
-                📋 {t('settings.changelog', { defaultValue: 'Sürüm Geçmişi' })}
-              </Link>
-            </div>
-          </div>
-        </>
+          <h1 className="text-xl font-bold text-text-primary">{sectionTitles[activeSection]}</h1>
+        </header>
       )}
 
       {/* ── SUB-MENU 1: LANGUAGE (/settings/language) ── */}
@@ -583,7 +373,7 @@ export default function SettingsPage() {
         <div
           role="radiogroup"
           aria-label={t('settings.menuLanguage', { defaultValue: 'Dil' })}
-          className="bg-surface-card border border-surface-border divide-y divide-surface-border overflow-hidden"
+          className="settings-group overflow-hidden"
         >
           {LANGUAGE_OPTIONS.map((opt) => {
             const active = i18n.language.startsWith(opt.code)
@@ -624,7 +414,7 @@ export default function SettingsPage() {
       {/* ── SUB-MENU 2: APPEARANCE (/settings/appearance) ── */}
       {activeSection === 'appearance' && (
         <>
-          <div className="card flex flex-col gap-4">
+          <div className="settings-group p-4 flex flex-col gap-4">
             <ThemeSwitcher hapticFeedback={prefs.hapticFeedback} />
 
             <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
@@ -674,8 +464,8 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="card flex flex-col gap-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-4">
+            <p className="settings-heading">
               {t('settings.subInteraction', { defaultValue: 'Etkileşim & Duyurular' })}
             </p>
 
@@ -744,9 +534,9 @@ export default function SettingsPage() {
       {/* ── SUB-MENU 3: STOP SCREEN (/settings/stop) ── */}
       {activeSection === 'stop' && (
         <>
-          <div className="card flex flex-col gap-4">
+          <div className="settings-group p-4 flex flex-col gap-4">
             <div>
-              <p id="stopMapSplitMode-label" className="text-sm text-text-secondary font-medium">
+              <p id="stopMapSplitMode-label" className="text-[15px] text-text-primary font-medium">
                 {t('settings.stopMapSplitMode', { defaultValue: 'Durak Haritası Bölünmüş Görünümü' })}
               </p>
               <p className="text-xs text-text-muted mt-0.5 mb-2.5">
@@ -811,8 +601,8 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          <div className="card flex flex-col gap-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-4">
+            <p className="settings-heading">
               {t('settings.subTimebar', { defaultValue: 'Zaman Çubuğu & Ekran' })}
             </p>
 
@@ -901,8 +691,8 @@ export default function SettingsPage() {
       {/* ── SUB-MENU 4: MAP & GPS (/settings/map) ── */}
       {activeSection === 'map' && (
         <>
-          <div className="card flex flex-col gap-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-4">
+            <p className="settings-heading">
               {t('settings.subMap', { defaultValue: 'Harita' })}
             </p>
 
@@ -937,8 +727,8 @@ export default function SettingsPage() {
             />
           </div>
 
-          <div className="card flex flex-col gap-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-3">
+            <p className="settings-heading">
               {t('settings.gpsAndMock', 'GPS ve Sahte Konum')}
             </p>
             <div className="flex flex-col gap-1">
@@ -991,8 +781,8 @@ export default function SettingsPage() {
             )}
           </div>
 
-          <div className="card flex flex-col gap-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-4">
+            <p className="settings-heading">
               {t('settings.subNearby', { defaultValue: 'Yakın Durak Filtresi' })}
             </p>
             <div>
@@ -1030,8 +820,8 @@ export default function SettingsPage() {
       {/* ── SUB-MENU 5: ADVANCED (/settings/advanced) ── */}
       {activeSection === 'advanced' && (
         <>
-          <div className="card flex flex-col gap-4">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-4">
+            <p className="settings-heading">
               {t('settings.subServer', { defaultValue: 'Sunucu & Yenileme' })}
             </p>
 
@@ -1089,8 +879,8 @@ export default function SettingsPage() {
             )}
           </div>
 
-          <div className="card flex flex-col gap-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          <div className="settings-group p-4 flex flex-col gap-3">
+            <p className="settings-heading">
               {t('settings.dataBackup', { defaultValue: 'Veri Yedekleme' })}
             </p>
             <button
@@ -1136,8 +926,8 @@ export default function SettingsPage() {
             <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </div>
 
-          <div className="card flex flex-col gap-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-red-400">
+          <div className="settings-group p-4 flex flex-col gap-3">
+            <p className="text-sm font-semibold text-[var(--color-danger)]">
               {t('settings.categoryDanger', { defaultValue: 'Sıfırlama & Tehlikeli İşlemler' })}
             </p>
 

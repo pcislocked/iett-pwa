@@ -134,6 +134,28 @@
 
 @layer components {
   .page-container { @apply w-full max-w-2xl mx-auto; }
+  .settings-page {
+    --settings-accent: #77caff;
+    --color-danger: #f87171;
+    --color-text-3: var(--color-text-2);
+    background: var(--color-bg);
+  }
+  [data-theme="dark"] .settings-page {
+    --color-bg: #151e27;
+    --color-surface-card: #1d2733;
+    --color-surface-muted: #2a3848;
+    --color-border: #354556;
+    --color-text-1: #ffffff;
+    --color-text-2: #a4b5c6;
+  }
+  [data-theme="light"] .settings-page {
+    --settings-accent: #066ba7;
+    --color-danger: #b91c1c;
+    --color-bg: #eef2f6;
+  }
+  .settings-group { @apply rounded-2xl bg-surface-card; }
+  [data-theme="amoled"] .settings-group { @apply ring-1 ring-inset ring-surface-border; }
+  .settings-heading { @apply text-sm font-semibold; color: var(--settings-accent); }
   .metro-tilt { transition: transform 100ms ease-out; }
   .metro-tilt:active { transform: scale(0.97) perspective(400px) rotateX(2deg); }
   .metro-row { @apply flex items-center gap-4 px-4 py-3.5 border-b border-surface-border metro-tilt; }
