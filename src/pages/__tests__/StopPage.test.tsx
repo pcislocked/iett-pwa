@@ -129,6 +129,63 @@ describe('StopPage Announcements', () => {
     })
   })
 
+  it('shows local announcement error alongside global notices and recovers on Retry click', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      direction: 'North',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '500T', eta_minutes: 4 })],
+      headers: new Headers(),
+    })
+    vi.mocked(api.stops.routes).mockResolvedValue(['500T'])
+    vi.mocked(api.notices.global).mockResolvedValueOnce([
+      {
+        notice_noticeid: 'g1',
+        notice_title: 'Metro Bakım',
+        notice_body: 'Gece seferleri düzenlendi',
+        notice_starttime: 0,
+        notice_endtime: 0,
+        notice_imageid: null,
+        page_name: 'Genel',
+        page_pageid: '1',
+      },
+    ])
+    vi.mocked(api.stops.announcements)
+      .mockRejectedValueOnce(new Error('HTTP 502'))
+      .mockResolvedValueOnce([
+        {
+          route_code: '500T',
+          route_name: '',
+          type: 'Trafik',
+          updated_at: '12:00',
+          message: '500T köprü yoğunluğu',
+        },
+      ])
+
+    renderPage()
+
+    // Error alert + Retry button must appear even when global notices are present
+    const errorBox = await screen.findByTestId('stop-announcements-error', undefined, { timeout: 3000 })
+    expect(errorBox).toBeInTheDocument()
+
+    const retryBtn = screen.getByRole('button', { name: /Tekrar Dene|Retry/i })
+    fireEvent.click(retryBtn)
+
+    // After clicking Retry, error clears and recovered announcement is accessible
+    await waitFor(() => {
+      expect(screen.queryByTestId('stop-announcements-error')).not.toBeInTheDocument()
+    })
+    const annsBtn = await screen.findByRole('button', { name: /Duyurular \(2\)/i })
+    fireEvent.click(annsBtn)
+    await waitFor(() => {
+      expect(screen.getByText(/500T köprü yoğunluğu/i)).toBeInTheDocument()
+    })
+  })
+
   it('shows empty banner when there are no announcements', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',

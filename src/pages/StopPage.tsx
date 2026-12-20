@@ -595,6 +595,7 @@ export default function StopPage() {
   useWakeLock({ enabled: isKiosk ? embedConfig.wakeLock : prefs.keepScreenAwake })
   
   const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+    sessionOnly: isKiosk,
     overrideSatellite: isKiosk ? embedConfig.satellite : undefined,
   })
   const { dcode } = useParams<{ dcode: string }>()
@@ -738,7 +739,8 @@ export default function StopPage() {
   useLayoutEffect(() => {
     const el = mapContainerRef.current
     if (!el || activeTab !== 'gelis') return
-    if (isKiosk || effectivePaneMode !== 'split') {
+    if (isKiosk) return
+    if (effectivePaneMode !== 'split') {
       el.style.height = ''
       return
     }

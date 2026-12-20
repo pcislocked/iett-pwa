@@ -357,7 +357,13 @@
     "nukeAllDesc": "⠀",
     "nukeConfirmTitle": "⠀",
     "nukeConfirmDesc": "⠀",
-    "nukeConfirmBtn": "⠀"
+    "nukeConfirmBtn": "⠀",
+    "importFileTooLarge": "⠀",
+    "importVersionMigrated": "⠀",
+    "importV1Migrated": "⠀",
+    "importUnknownFormat": "⠀",
+    "importInvalidJson": "⠀",
+    "importFailed": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
@@ -482,6 +488,7 @@
   },
   "favorites": {
     "open": "⠀",
+    "add": "⠀",
     "remove": "⠀",
     "title": "⠀",
     "emptyTitle": "⠀",

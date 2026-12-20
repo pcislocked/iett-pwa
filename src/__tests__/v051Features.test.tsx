@@ -1,14 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import i18n from '@/i18n'
+import i18n, { applySessionLanguageOverride } from '@/i18n'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import MapDpadControls from '@/components/MapDpadControls'
 import SettingsPage from '@/pages/SettingsPage'
 import AracQueryPage from '@/pages/AracQueryPage'
+import StopPage from '@/pages/StopPage'
+import RoutePage from '@/pages/RoutePage'
 import { parseEmbedConfig } from '@/hooks/useKioskMode'
 import {
   isUkRoute,
@@ -16,6 +18,8 @@ import {
   buildUnifiedUkStops,
   formatUkArrivalLabel,
   shouldLockStopForUk,
+  matchesUkBusFilter,
+  doesBusMatchStop,
   UK_TRIP_LABELS,
 } from '@/utils/ukRouteRules'
 import { nukeAllAppData } from '@/utils/nukeAppData'
@@ -33,6 +37,7 @@ vi.mock('react-leaflet', () => ({
   useMap: () => ({
     panBy: vi.fn(),
     panTo: vi.fn(),
+    flyTo: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
     getCenter: () => ({ lat: 41.02, lng: 29.01 }),
@@ -224,17 +229,49 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       expect(onMock).toHaveBeenCalledTimes(1)
     })
 
-    it('nukeAllAppData wipes localStorage, sessionStorage, and queryClient', async () => {
+    it('nukeAllAppData wipes ONLY app-owned keys/caches and preserves unrelated origin data', async () => {
       localStorage.setItem('iett-prefs', '{"a":1}')
+      localStorage.setItem('map-satellite', '1')
+      localStorage.setItem('unrelated_other_app_token', 'keep-me')
       sessionStorage.setItem('arac-session-C-100', 'tok')
+      sessionStorage.setItem('iett:chunk-reload-attempted', '1')
+      sessionStorage.setItem('unrelated_session_key', 'keep-session')
+
+      const deletedCaches: string[] = []
+      const fakeCaches = {
+        keys: vi.fn().mockResolvedValue([
+          'iett-api',
+          'map-tiles-v2',
+          'workbox-precache-v2-https://example.com/',
+          'other-app-runtime-cache',
+        ]),
+        delete: vi.fn().mockImplementation(async (name: string) => {
+          deletedCaches.push(name)
+          return true
+        }),
+      }
+      const prevCaches = window.caches
+      Object.defineProperty(window, 'caches', { value: fakeCaches, configurable: true })
+
       const qc = createTestClient()
       qc.setQueryData(['test'], 'val')
 
-      await nukeAllAppData(qc)
+      try {
+        await nukeAllAppData(qc)
+      } finally {
+        Object.defineProperty(window, 'caches', { value: prevCaches, configurable: true })
+      }
 
-      expect(localStorage.length).toBe(0)
-      expect(sessionStorage.length).toBe(0)
+      expect(localStorage.getItem('iett-prefs')).toBeNull()
+      expect(localStorage.getItem('map-satellite')).toBeNull()
+      expect(localStorage.getItem('unrelated_other_app_token')).toBe('keep-me')
+
+      expect(sessionStorage.getItem('arac-session-C-100')).toBeNull()
+      expect(sessionStorage.getItem('iett:chunk-reload-attempted')).toBeNull()
+      expect(sessionStorage.getItem('unrelated_session_key')).toBe('keep-session')
+
       expect(qc.getQueryData(['test'])).toBeUndefined()
+      expect(deletedCaches).toEqual(['iett-api', 'map-tiles-v2'])
     })
 
     it('SettingsPage shows categorized sections and Nuke confirmation modal', () => {
@@ -281,6 +318,84 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       expect(cfg.maxArrivals).toBe(50)
       expect(cfg.wakeLock).toBe(false)
       expect(cfg.interactive).toBe(true)
+    })
+
+    it('isolates session-only ?lang= override without mutating saved localStorage language', async () => {
+      localStorage.setItem('iett-pwa-lang', 'tr')
+      await i18n.changeLanguage('tr')
+
+      const restore = applySessionLanguageOverride('ku')
+      await waitFor(() => expect(i18n.language).toBe('ku'))
+      expect(localStorage.getItem('iett-pwa-lang')).toBe('tr')
+
+      restore()
+      await waitFor(() => expect(i18n.language).toBe('tr'))
+      expect(localStorage.getItem('iett-pwa-lang')).toBe('tr')
+    })
+
+    it('preserves kiosk split mapHeightPct and keeps interactive embed satellite toggle session-local', async () => {
+      localStorage.setItem('map-satellite', '0')
+      vi.spyOn(api.stops, 'detail').mockResolvedValue({
+        dcode: '218872',
+        name: 'KAVACIK SAPAĞI',
+        direction: 'ACARKENT',
+        latitude: 41.09,
+        longitude: 29.09,
+      })
+      vi.spyOn(api.stops, 'arrivals').mockResolvedValue({ data: [], headers: new Headers() })
+      vi.spyOn(api.stops, 'routes').mockResolvedValue(['15TY'])
+      vi.spyOn(api.stops, 'announcements').mockResolvedValue([])
+      vi.spyOn(api.notices, 'global').mockResolvedValue([])
+      vi.spyOn(api.routes, 'buses').mockResolvedValue([])
+
+      const qc = createTestClient()
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/embed/stops/218872?map=split&mapHeight=55&satellite=0&interactive=1']}>
+            <Routes>
+              <Route path="/embed/stops/:dcode" element={<StopPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const mapPane = await screen.findByTestId('stop-map-pane')
+      expect(mapPane.style.height).toBe('55%')
+
+      // Interactive embed satellite toggle switches displayed map layer without mutating localStorage
+      const satToggle = await screen.findByRole('button', { name: /Uydu|Satellite/i })
+      fireEvent.click(satToggle)
+      expect(localStorage.getItem('map-satellite')).toBe('0')
+      expect(localStorage.getItem('iett_satellite')).toBeNull()
+    })
+
+    it('locks favorites and stop navigation on non-interactive /embed/routes/:hatKodu', async () => {
+      vi.spyOn(api.routes, 'metadata').mockResolvedValue([
+        { hat_kodu: '500T', variant_code: '500T_G_D0', direction: 0, direction_name: 'TUZLA - CEVİZLİBAĞ', full_name: 'TUZLA - CEVİZLİBAĞ', depar_no: 1 },
+      ])
+      vi.spyOn(api.routes, 'stops').mockResolvedValue([
+        { route_code: '500T_G_D0', direction: 'G', sequence: 1, stop_code: '225652', stop_name: 'KOZYATAĞI METRO', latitude: 40.97, longitude: 29.1, district: null },
+      ])
+      vi.spyOn(api.routes, 'schedule').mockResolvedValue([])
+      vi.spyOn(api.routes, 'announcements').mockResolvedValue([])
+      vi.spyOn(api.routes, 'buses').mockResolvedValue([])
+
+      const qc = createTestClient()
+      const { container } = render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/embed/routes/500T?interactive=0']}>
+            <Routes>
+              <Route path="/embed/routes/:hatKodu" element={<RoutePage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      await waitFor(() => expect(screen.getByText('500T')).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: /Favori|Favorite/i })).not.toBeInTheDocument()
+      const tabs = screen.getAllByRole('tab')
+      expect(tabs.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true)
+      expect(container.querySelectorAll('a[href^="/stops/"]')).toHaveLength(0)
     })
   })
 
@@ -331,31 +446,131 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       expect(shouldLockStopForUk(new Set(), ['UK'])).toBe(true)
       expect(shouldLockStopForUk(new Set(), ['UK', '14M'])).toBe(false)
     })
+
+    it('stitches legs cleanly, handles shuffled stops, rejects unavailable variants, and prevents cross-direction bus matches', () => {
+      // Shuffled outbound + inbound legs with overlapping sequence numbers (1, 2, 3)
+      const shuffledTwoLegStops = [
+        { route_code: 'UK_G_D1', direction: 'G', sequence: 3, stop_code: '1003', stop_name: 'UZUNÇAYIR METROBÜS', latitude: 40.998, longitude: 29.055, district: null },
+        { route_code: 'UK_G_D1', direction: 'G', sequence: 1, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+        { route_code: 'UK_G_D1', direction: 'G', sequence: 2, stop_code: '1002', stop_name: 'SÖĞÜTLÜÇEŞME', latitude: 40.993, longitude: 29.035, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 3, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 1, stop_code: '1003', stop_name: 'UZUNÇAYIR METROBÜS', latitude: 40.998, longitude: 29.055, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 2, stop_code: '1004', stop_name: 'AYRILIK ÇEŞMESİ', latitude: 40.996, longitude: 29.03, district: null },
+      ]
+
+      // Stitched ring deduplicates Uzunçayır junction while preserving closing Kadıköy
+      const stitched = buildUnifiedUkStops(shuffledTwoLegStops, 'all', null)
+      expect(stitched.map((s) => `${s.direction}:${s.stop_code}`)).toEqual([
+        'G:1001',
+        'G:1002',
+        'G:1003',
+        'D:1004',
+        'D:1001',
+      ])
+
+      // Unavailable one-way variant returns [] instead of falling through to full ring
+      const fullRingOnly = [
+        { route_code: 'UK_G_D0', direction: 'G', sequence: 1, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+        { route_code: 'UK_G_D0', direction: 'G', sequence: 2, stop_code: '1003', stop_name: 'UZUNÇAYIR', latitude: 40.998, longitude: 29.055, district: null },
+        { route_code: 'UK_G_D0', direction: 'G', sequence: 3, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+      ]
+      expect(buildUnifiedUkStops(fullRingOnly, 'kadikoy_to_uzuncayir', null)).toEqual([])
+      expect(buildUnifiedUkStops(fullRingOnly, 'uzuncayir_to_kadikoy', null)).toEqual([])
+
+      // Bus at sequence 2 on D leg must NOT light up sequence 2 on G leg
+      const busD = {
+        kapino: 'M-100',
+        plate: null,
+        latitude: 40.996,
+        longitude: 29.03,
+        speed: 20,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: 'UK_D_D0',
+        route_name: 'UZUNÇAYIR - KADIKÖY',
+        direction: 'UZUNÇAYIR - KADIKÖY',
+        direction_letter: 'D',
+        nearest_stop: '1004',
+        stop_sequence: 2,
+      }
+      const gSeq2 = stitched.find((s) => s.direction === 'G' && s.sequence === 2)!
+      const dSeq2 = stitched.find((s) => s.direction === 'D' && s.sequence === 2)!
+      expect(doesBusMatchStop(busD, dSeq2, stitched)).toBe(true)
+      expect(doesBusMatchStop(busD, gSeq2, stitched)).toBe(false)
+
+      // UK vehicle filter matches D bus ONLY on all / uzuncayir_to_kadikoy
+      expect(matchesUkBusFilter(busD, 'all', null, shuffledTwoLegStops)).toBe(true)
+      expect(matchesUkBusFilter(busD, 'uzuncayir_to_kadikoy', null, shuffledTwoLegStops)).toBe(true)
+      expect(matchesUkBusFilter(busD, 'kadikoy_to_uzuncayir', null, shuffledTwoLegStops)).toBe(false)
+    })
+
+    it('persists UK filter selection across RoutePage tab switches with aria-pressed', async () => {
+      vi.spyOn(api.routes, 'metadata').mockResolvedValue([
+        { hat_kodu: 'UK', variant_code: 'UK_G_D1', direction: 0, direction_name: 'KADIKÖY - UZUNÇAYIR', full_name: 'KADIKÖY - UZUNÇAYIR', depar_no: 1 },
+        { hat_kodu: 'UK', variant_code: 'UK_D_D0', direction: 1, direction_name: 'UZUNÇAYIR - KADIKÖY', full_name: 'UZUNÇAYIR - KADIKÖY', depar_no: 1 },
+      ])
+      vi.spyOn(api.routes, 'stops').mockResolvedValue([
+        { route_code: 'UK_G_D1', direction: 'G', sequence: 1, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+        { route_code: 'UK_G_D1', direction: 'G', sequence: 2, stop_code: '1003', stop_name: 'UZUNÇAYIR', latitude: 40.998, longitude: 29.055, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 1, stop_code: '1003', stop_name: 'UZUNÇAYIR', latitude: 40.998, longitude: 29.055, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 2, stop_code: '1004', stop_name: 'AYRILIK ÇEŞMESİ', latitude: 40.996, longitude: 29.03, district: null },
+        { route_code: 'UK_D_D0', direction: 'D', sequence: 3, stop_code: '1001', stop_name: 'KADIKÖY', latitude: 40.99, longitude: 29.02, district: null },
+      ])
+      vi.spyOn(api.routes, 'schedule').mockResolvedValue([
+        { route_code: 'UK', route_variant: 'UK_D_D0', route_name: 'UZUNÇAYIR - KADIKÖY', direction: 'D', day_type: 'H', service_type: 'N', departure_time: '08:15' },
+      ])
+      vi.spyOn(api.routes, 'announcements').mockResolvedValue([])
+      vi.spyOn(api.routes, 'buses').mockResolvedValue([])
+
+      const qc = createTestClient()
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/routes/UK']}>
+            <Routes>
+              <Route path="/routes/:hatKodu" element={<RoutePage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const inboundBtn = await screen.findByTestId('uk-trip-filter-uzuncayir_to_kadikoy')
+      fireEvent.click(inboundBtn)
+      expect(inboundBtn).toHaveAttribute('aria-pressed', 'true')
+
+      // Switch to Stops tab and verify selection persisted
+      fireEvent.click(screen.getByRole('tab', { name: /Duraklar|Stops/i }))
+      const stopsInboundBtn = await screen.findByTestId('uk-stops-trip-filter-uzuncayir_to_kadikoy')
+      expect(stopsInboundBtn).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByText('AYRILIK ÇEŞMESİ')).toBeInTheDocument()
+    })
   })
 
   describe('Section 5: D-pad Map Navigation Controls', () => {
-    it('pans, zooms, cycles pins, selects with Enter, and exits with Escape', () => {
+    it('pans, zooms, cycles ONLY visible pins, tracks stable pin ID across polling reorder, and exits with Escape', () => {
       const panBy = vi.fn()
       const panTo = vi.fn()
       const zoomIn = vi.fn()
       const zoomOut = vi.fn()
-      const onSelectPin = vi.fn()
+      const onSelectA = vi.fn()
+      const onSelectB = vi.fn()
+      const onSelectOffscreen = vi.fn()
       const fakeMap = {
         panBy,
         panTo,
         zoomIn,
         zoomOut,
-        getBounds: () => ({ contains: () => true }),
+        getBounds: () => ({
+          contains: ([lat]: [number, number]) => lat > 40.5,
+        }),
       } as unknown as L.Map
       const mapRef = { current: fakeMap }
 
-      render(
-        <MapDpadControls
-          mapRef={mapRef}
-          pins={[
-            { id: 's1', label: 'Kadıköy', lat: 40.99, lon: 29.02, kind: 'stop', onSelect: onSelectPin },
-          ]}
-        />,
+      const pinA = { id: 'bus-A', label: 'A-100', lat: 40.99, lon: 29.02, kind: 'bus' as const, onSelect: onSelectA }
+      const pinB = { id: 'bus-B', label: 'B-200', lat: 41.01, lon: 29.03, kind: 'bus' as const, onSelect: onSelectB }
+      const pinOffscreen = { id: 'bus-OFF', label: 'OFF-999', lat: 39.0, lon: 28.0, kind: 'bus' as const, onSelect: onSelectOffscreen }
+
+      const { rerender } = render(
+        <MapDpadControls mapRef={mapRef} pins={[pinOffscreen, pinA, pinB]} />,
       )
 
       fireEvent.click(screen.getByTestId('map-dpad-toggle'))
@@ -363,19 +578,31 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
 
       fireEvent.keyDown(surface, { key: 'ArrowRight' })
       expect(panBy).toHaveBeenCalledWith([64, 0], { animate: false })
-
       fireEvent.keyDown(surface, { key: '+' })
       expect(zoomIn).toHaveBeenCalledTimes(1)
-
       fireEvent.keyDown(surface, { key: '-' })
       expect(zoomOut).toHaveBeenCalledTimes(1)
 
+      // Tab must skip offscreen pin and focus first visible pin (bus-A)
       fireEvent.keyDown(surface, { key: 'Tab' })
       expect(panTo).toHaveBeenCalledWith([40.99, 29.02], { animate: true })
+      expect(screen.getByTestId('map-dpad-select-pin')).toHaveTextContent('A-100')
 
-      fireEvent.keyDown(surface, { key: 'Enter' })
-      expect(onSelectPin).toHaveBeenCalledTimes(1)
+      // Polling reorder puts pinB first: focused pin MUST remain bus-A by stable ID
+      rerender(<MapDpadControls mapRef={mapRef} pins={[pinB, pinA, pinOffscreen]} />)
+      expect(screen.getByTestId('map-dpad-select-pin')).toHaveTextContent('A-100')
+
+      // Dispatch actual Escape key -> exits map mode cleanly
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Escape' })
       expect(screen.queryByTestId('map-dpad-surface')).not.toBeInTheDocument()
+
+      // Re-enter, select pinA with Enter
+      fireEvent.click(screen.getByTestId('map-dpad-toggle'))
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Tab' }) // bus-B
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Tab' }) // bus-A
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Enter' })
+      expect(onSelectA).toHaveBeenCalledTimes(1)
+      expect(onSelectOffscreen).not.toHaveBeenCalled()
     })
   })
 })

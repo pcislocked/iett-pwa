@@ -544,6 +544,83 @@ export default function MapPage() {
     return () => controller.abort()
   }, [location, nearbyStops.length])
 
+  const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
+
+  useEffect(() => {
+    if (selectedKapino) {
+      selectedBusCloseRef.current?.focus()
+    }
+  }, [selectedKapino])
+
+  // Scoped Escape listener so Escape always dismisses open vehicle/stop overlays
+  // even when focus stayed on the map or D-pad trigger instead of inside the card.
+  useEffect(() => {
+    if (!selectedKapino && !selectedStop) return
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setSelectedKapino(null)
+        setSelectedStop(null)
+      }
+    }
+    window.addEventListener('keydown', onEscape, true)
+    return () => window.removeEventListener('keydown', onEscape, true)
+  }, [selectedKapino, selectedStop])
+
+  const resolveMapDpadPins = useCallback(
+    (bounds: L.LatLngBounds | null): DpadMapPin[] => {
+      // Filter strictly to the current viewport FIRST before capping candidates
+      const visibleStops = (
+        bounds
+          ? unifiedStops.filter(
+              (s) =>
+                Number.isFinite(s.latitude) &&
+                Number.isFinite(s.longitude) &&
+                bounds.contains([s.latitude, s.longitude]),
+            )
+          : unifiedStops.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
+      ).slice(0, 40)
+
+      const visibleBuses = (
+        bounds
+          ? displayBuses.filter(
+              (b) =>
+                Number.isFinite(b.latitude) &&
+                Number.isFinite(b.longitude) &&
+                bounds.contains([b.latitude, b.longitude]),
+            )
+          : displayBuses.filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
+      ).slice(0, 60)
+
+      return [
+        ...visibleStops.map((s): DpadMapPin => ({
+          id: `stop-${s.stop_code}`,
+          label: s.stop_name,
+          lat: s.latitude,
+          lon: s.longitude,
+          kind: 'stop',
+          onSelect: () => {
+            setSelectedKapino(null)
+            setSelectedStop(s)
+          },
+        })),
+        ...visibleBuses.map((b): DpadMapPin => ({
+          id: `bus-${b.kapino}`,
+          label: `${b.route_code ?? ''} ${b.kapino}`.trim(),
+          lat: b.latitude,
+          lon: b.longitude,
+          kind: 'bus',
+          onSelect: () => {
+            setSelectedStop(null)
+            setSelectedKapino(b.kapino)
+          },
+        })),
+      ]
+    },
+    [unifiedStops, displayBuses],
+  )
+
   const mergedDetail = useMemo(() => {
     const position = displayBuses.find(b => b.kapino === selectedKapino)
     if (!selectedDetail) return position ? { ...position, plate: undefined, resolved_route_code: position.route_code, route_is_live: false, route_stops: [] } : null
@@ -658,40 +735,14 @@ export default function MapPage() {
 
       {/* ── D-pad Map Navigation Controls (top-right, outside .leaflet-container) ── */}
       <div className="absolute top-3 right-3 z-[1000] pointer-events-auto max-w-[calc(100%-5rem)]">
-        <MapDpadControls
-          mapRef={mapRef}
-          compact
-          pins={[
-            ...unifiedStops.slice(0, 40).map((s): DpadMapPin => ({
-              id: `stop-${s.stop_code}`,
-              label: s.stop_name,
-              lat: s.latitude,
-              lon: s.longitude,
-              kind: 'stop',
-              onSelect: () => {
-                setSelectedKapino(null)
-                setSelectedStop(s)
-              },
-            })),
-            ...displayBuses.slice(0, 60).map((b): DpadMapPin => ({
-              id: `bus-${b.kapino}`,
-              label: `${b.route_code ?? ''} ${b.kapino}`.trim(),
-              lat: b.latitude,
-              lon: b.longitude,
-              kind: 'bus',
-              onSelect: () => {
-                setSelectedStop(null)
-                setSelectedKapino(b.kapino)
-              },
-            })),
-          ]}
-        />
+        <MapDpadControls mapRef={mapRef} compact resolvePins={resolveMapDpadPins} />
       </div>
 
       {/* ── 🚕 Bottom Controls Overlay ── */}
       {selectedKapino && (
         <div
           data-dpad-escape-trap="true"
+          data-testid="map-selected-bus-card"
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               e.stopPropagation()
@@ -731,7 +782,13 @@ export default function MapPage() {
                   {selectedKapino} {mergedDetail?.plate ? ` \u00b7 ${formatPlate(mergedDetail.plate)}` : ''}
                 </p>
               </div>
-              <button onClick={() => setSelectedKapino(null)} className="p-1.5 text-text-muted hover:text-text-secondary shrink-0">
+              <button
+                ref={selectedBusCloseRef}
+                type="button"
+                aria-label={t('common.close', 'Kapat')}
+                onClick={() => setSelectedKapino(null)}
+                className="p-1.5 text-text-muted hover:text-text-secondary shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg"
+              >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>

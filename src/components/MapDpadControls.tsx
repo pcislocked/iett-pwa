@@ -36,8 +36,27 @@ export function MapInstanceBridge({
 export interface MapDpadControlsProps {
   mapRef: React.MutableRefObject<L.Map | null>
   pins?: DpadMapPin[]
+  /**
+   * Optional viewport-aware resolver for large pin sets (e.g. fleet map).
+   * Receives current map bounds (or null if unavailable) and returns ONLY
+   * pins eligible for cycling (already filtered to the viewport).
+   */
+  resolvePins?: (bounds: L.LatLngBounds | null) => DpadMapPin[]
   className?: string
   compact?: boolean
+}
+
+function getSafeBounds(map: L.Map | null): L.LatLngBounds | null {
+  if (!map || typeof map.getBounds !== 'function') return null
+  try {
+    const bounds = map.getBounds()
+    if (bounds && typeof bounds.contains === 'function') {
+      return bounds
+    }
+  } catch {
+    // Map may not have initialized bounds yet in headless/test renders
+  }
+  return null
 }
 
 /**
@@ -48,32 +67,53 @@ export interface MapDpadControlsProps {
 export default function MapDpadControls({
   mapRef,
   pins = [],
+  resolvePins,
   className = '',
   compact = false,
 }: MapDpadControlsProps) {
   const { t } = useTranslation()
   const [active, setActive] = useState(false)
-  const [focusedPinIdx, setFocusedPinIdx] = useState<number>(-1)
+  const [focusedPinId, setFocusedPinId] = useState<string | null>(null)
+  const [currentPin, setCurrentPin] = useState<DpadMapPin | null>(null)
   const captureRef = useRef<HTMLDivElement>(null)
   const triggerBtnRef = useRef<HTMLButtonElement>(null)
 
   const getVisiblePins = useCallback((): DpadMapPin[] => {
-    const map = mapRef.current
-    if (!map || pins.length === 0) return pins
-    const bounds = map.getBounds()
-    const inView = pins.filter((p) => bounds.contains([p.lat, p.lon]))
-    return inView.length > 0 ? inView : pins
-  }, [mapRef, pins])
+    const bounds = getSafeBounds(mapRef.current)
+    if (resolvePins) {
+      return resolvePins(bounds)
+    }
+    if (pins.length === 0) return []
+    if (!bounds) return pins
+    // Strictly keep only pins currently inside the map viewport (never select off-screen pins)
+    return pins.filter((p) => bounds.contains([p.lat, p.lon]))
+  }, [mapRef, pins, resolvePins])
 
-  const currentPin =
-    focusedPinIdx >= 0 && focusedPinIdx < pins.length ? pins[focusedPinIdx] : null
+  // Re-sync the focused pin by stable ID in an effect when pins/polling data updates
+  useEffect(() => {
+    if (!focusedPinId) {
+      setCurrentPin(null)
+      return
+    }
+    const visible = getVisiblePins()
+    const match = visible.find((p) => p.id === focusedPinId) ?? null
+    setCurrentPin(match)
+    if (!match) {
+      setFocusedPinId(null)
+    }
+  }, [focusedPinId, getVisiblePins])
+
+  const hasPinSource = Boolean(resolvePins) || pins.length > 0
 
   const cyclePin = useCallback(
     (delta: 1 | -1) => {
       const visible = getVisiblePins()
-      if (visible.length === 0) return
-      const curId = currentPin?.id
-      const curVisibleIdx = curId ? visible.findIndex((p) => p.id === curId) : -1
+      if (visible.length === 0) {
+        setFocusedPinId(null)
+        setCurrentPin(null)
+        return
+      }
+      const curVisibleIdx = focusedPinId ? visible.findIndex((p) => p.id === focusedPinId) : -1
       const nextVisibleIdx =
         curVisibleIdx === -1
           ? delta > 0
@@ -81,31 +121,35 @@ export default function MapDpadControls({
             : visible.length - 1
           : (curVisibleIdx + delta + visible.length) % visible.length
       const nextPin = visible[nextVisibleIdx]
-      const fullIdx = pins.findIndex((p) => p.id === nextPin.id)
-      setFocusedPinIdx(fullIdx)
+      setFocusedPinId(nextPin.id)
+      setCurrentPin(nextPin)
       mapRef.current?.panTo([nextPin.lat, nextPin.lon], { animate: true })
     },
-    [currentPin?.id, getVisiblePins, mapRef, pins],
+    [focusedPinId, getVisiblePins, mapRef],
   )
 
-  const exitMode = useCallback(() => {
+  const exitMode = useCallback((restoreFocus = true) => {
     setActive(false)
-    setFocusedPinIdx(-1)
-    requestAnimationFrame(() => triggerBtnRef.current?.focus())
+    setFocusedPinId(null)
+    setCurrentPin(null)
+    if (restoreFocus) {
+      requestAnimationFrame(() => triggerBtnRef.current?.focus())
+    }
   }, [])
+
+  const selectCurrentPin = useCallback(() => {
+    if (!currentPin) return
+    const target = currentPin
+    // Do not steal focus back to trigger button when activating a pin that may open a card/sheet
+    exitMode(false)
+    target.onSelect()
+  }, [currentPin, exitMode])
 
   useEffect(() => {
     if (active) {
       captureRef.current?.focus()
     }
   }, [active])
-
-  // Reset focused index if pin list shrinks
-  useEffect(() => {
-    if (focusedPinIdx >= pins.length) {
-      setFocusedPinIdx(-1)
-    }
-  }, [focusedPinIdx, pins.length])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!active) return
@@ -145,14 +189,14 @@ export default function MapDpadControls({
         break
       case 'Tab':
       case ']':
-        if (pins.length > 0) {
+        if (hasPinSource) {
           e.preventDefault()
           e.stopPropagation()
           cyclePin(e.shiftKey ? -1 : 1)
         }
         break
       case '[':
-        if (pins.length > 0) {
+        if (hasPinSource) {
           e.preventDefault()
           e.stopPropagation()
           cyclePin(-1)
@@ -163,10 +207,8 @@ export default function MapDpadControls({
         if (currentPin) {
           e.preventDefault()
           e.stopPropagation()
-          const target = currentPin
-          exitMode()
-          target.onSelect()
-        } else if (pins.length > 0) {
+          selectCurrentPin()
+        } else if (hasPinSource) {
           e.preventDefault()
           e.stopPropagation()
           cyclePin(1)
@@ -176,7 +218,7 @@ export default function MapDpadControls({
       case 'Backspace':
         e.preventDefault()
         e.stopPropagation()
-        exitMode()
+        exitMode(true)
         break
       default:
         break
@@ -189,7 +231,7 @@ export default function MapDpadControls({
         ref={triggerBtnRef}
         type="button"
         data-testid="map-dpad-toggle"
-        onClick={() => (active ? exitMode() : setActive(true))}
+        onClick={() => (active ? exitMode(true) : setActive(true))}
         aria-pressed={active}
         className={`rounded-lg font-semibold shadow-sm border transition-colors ${
           compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
@@ -222,7 +264,7 @@ export default function MapDpadControls({
           >
             −
           </button>
-          {pins.length > 0 && (
+          {hasPinSource && (
             <button
               type="button"
               data-testid="map-dpad-next-pin"
@@ -236,11 +278,7 @@ export default function MapDpadControls({
             <button
               type="button"
               data-testid="map-dpad-select-pin"
-              onClick={() => {
-                const target = currentPin
-                exitMode()
-                target.onSelect()
-              }}
+              onClick={selectCurrentPin}
               className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-semibold truncate max-w-[160px]"
             >
               {currentPin.kind === 'bus' ? '🚌' : '🚏'} {currentPin.label}
@@ -255,9 +293,11 @@ export default function MapDpadControls({
             data-dpad-escape-trap="true"
             data-testid="map-dpad-surface"
             onKeyDown={handleKeyDown}
-            className="px-2 py-1 rounded-lg bg-brand-950/90 border border-brand-500/50 text-[10px] text-brand-200 focus:outline-none focus:ring-2 focus:ring-brand-400"
+            className="w-full px-2 py-1 rounded-lg bg-brand-600/90 text-white text-[10px] font-medium shadow focus:outline-none focus:ring-2 focus:ring-white"
           >
-            {t('map.dpadHint')}
+            {currentPin
+              ? `${currentPin.kind === 'bus' ? '🚌' : '🚏'} ${currentPin.label} · ${t('map.dpadHint')}`
+              : t('map.dpadHint')}
           </div>
         </>
       )}

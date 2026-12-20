@@ -357,7 +357,13 @@
     "nukeAllDesc": "Clears all settings, favorites, pinned stops, recent searches, and local caches to restore factory state.",
     "nukeConfirmTitle": "Reset all app data?",
     "nukeConfirmDesc": "This will permanently clear all your settings, favorites, pinned stops, recent searches, and caches, then reload the app.",
-    "nukeConfirmBtn": "Yes, Reset Everything"
+    "nukeConfirmBtn": "Yes, Reset Everything",
+    "importFileTooLarge": "File is too large (Maximum 2 MB)",
+    "importVersionMigrated": "Backup from v{{fromVersion}} was successfully migrated to v{{toVersion}}.",
+    "importV1Migrated": "Legacy (v1) backup imported successfully. Search history and theme preferences were preserved.",
+    "importUnknownFormat": "Unknown or unsupported backup format.",
+    "importInvalidJson": "File contents are not valid JSON.",
+    "importFailed": "Import failed"
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -482,6 +488,7 @@
   },
   "favorites": {
     "open": "Open",
+    "add": "Add to favorites",
     "remove": "Remove from favorites",
     "title": "My Favorites",
     "emptyTitle": "No favorites added yet",

@@ -68,22 +68,43 @@ export function applySatelliteMode(enabled: boolean): void {
 export interface UseMapTilesOptions {
   /** Override satellite mode (e.g. in kiosk/embed URLs) without touching localStorage */
   overrideSatellite?: boolean
+  /** Keep toggles strictly session-local (never write localStorage) for embed/kiosk routes */
+  sessionOnly?: boolean
 }
 
 export function useMapTiles(options?: UseMapTilesOptions) {
   const { theme } = useTheme()
+  const sessionOnly = options?.sessionOnly === true
+  const overrideSatellite = options?.overrideSatellite
   const [storedSatellite, setStoredSatellite] = useState<boolean>(readStoredSatellite)
-  const satellite = options?.overrideSatellite !== undefined ? options.overrideSatellite : storedSatellite
+  const [sessionSatellite, setSessionSatellite] = useState<boolean>(
+    () => overrideSatellite ?? readStoredSatellite(),
+  )
+
+  useEffect(() => {
+    if (sessionOnly && overrideSatellite !== undefined) {
+      setSessionSatellite(overrideSatellite)
+    }
+  }, [sessionOnly, overrideSatellite])
+
+  const satellite = sessionOnly
+    ? sessionSatellite
+    : overrideSatellite !== undefined
+      ? overrideSatellite
+      : storedSatellite
   const satelliteRef = useRef(satellite)
   useEffect(() => {
     satelliteRef.current = satellite
   }, [satellite])
   const syncListener = useCallback((next: boolean) => {
-    satelliteRef.current = next
+    if (!sessionOnly) {
+      satelliteRef.current = next
+    }
     setStoredSatellite(next)
-  }, [])
+  }, [sessionOnly])
 
   useEffect(() => {
+    if (sessionOnly) return
     satelliteListeners.add(syncListener)
 
     const onStorage = (e: StorageEvent) => {
@@ -97,16 +118,27 @@ export function useMapTiles(options?: UseMapTilesOptions) {
       satelliteListeners.delete(syncListener)
       window.removeEventListener('storage', onStorage)
     }
-  }, [syncListener])
+  }, [sessionOnly, syncListener])
 
   const setSatelliteMode = useCallback((enabled: boolean) => {
+    if (sessionOnly) {
+      satelliteRef.current = enabled
+      setSessionSatellite(enabled)
+      return
+    }
     applySatelliteMode(enabled)
-  }, [])
+  }, [sessionOnly])
 
   const toggleSatellite = useCallback(() => {
+    const next = !satelliteRef.current
+    if (sessionOnly) {
+      satelliteRef.current = next
+      setSessionSatellite(next)
+      return
+    }
     // Broadcast outside React's state updater, which can run during render.
-    applySatelliteMode(!satelliteRef.current)
-  }, [])
+    applySatelliteMode(next)
+  }, [sessionOnly])
 
   const cartoKey = getCartoApiKey()
   const cartoStyle: CartoTileStyle = theme === 'light' ? 'voyager' : 'dark_all'

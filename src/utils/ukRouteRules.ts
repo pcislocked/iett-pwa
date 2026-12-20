@@ -1,4 +1,4 @@
-import type { Arrival, RouteMetadata, RouteStop, ScheduledDeparture } from '@/api/client'
+import type { Arrival, BusPosition, RouteMetadata, RouteStop, ScheduledDeparture } from '@/api/client'
 
 export type UkTripKind = 'full_ring' | 'uzuncayir_to_kadikoy' | 'kadikoy_to_uzuncayir'
 
@@ -71,11 +71,12 @@ export function classifyUkTrip(params: {
 }): UkTripKind {
   const { direction, variantCode, directionName, destination, stops } = params
 
-  // 1. Stop sequence is the highest-confidence signal when available
+  // 1. Stop sequence is the highest-confidence signal when available (always sort by sequence first)
   if (stops && stops.length >= 2) {
-    const first = foldTr(stops[0]?.stop_name)
-    const last = foldTr(stops[stops.length - 1]?.stop_name)
-    const hasUzuncayir = stops.some((s) => mentionsUzuncayir(foldTr(s.stop_name)))
+    const ordered = [...stops].sort((a, b) => a.sequence - b.sequence)
+    const first = foldTr(ordered[0]?.stop_name)
+    const last = foldTr(ordered[ordered.length - 1]?.stop_name)
+    const hasUzuncayir = ordered.some((s) => mentionsUzuncayir(foldTr(s.stop_name)))
     if (mentionsKadikoy(first) && mentionsKadikoy(last)) {
       return 'full_ring'
     }
@@ -199,11 +200,30 @@ export function buildUnifiedUkStops(
     classified.push({ key, kind, list: sorted, isCanonical })
   }
 
-  if (tripFilter !== 'all') {
+  const stitchRing = (): RouteStop[] | null => {
+    const outbound =
+      classified.find((c) => c.kind === 'kadikoy_to_uzuncayir' && c.isCanonical) ??
+      classified.find((c) => c.kind === 'kadikoy_to_uzuncayir')
+    const inbound =
+      classified.find((c) => c.kind === 'uzuncayir_to_kadikoy' && c.isCanonical) ??
+      classified.find((c) => c.kind === 'uzuncayir_to_kadikoy')
+    if (!outbound || !inbound) return null
+    const stitched = [...outbound.list]
+    const lastOutCode = stitched[stitched.length - 1]?.stop_code
+    for (let i = 0; i < inbound.list.length; i += 1) {
+      const s = inbound.list[i]
+      if (i === 0 && s.stop_code === lastOutCode) continue
+      stitched.push(s)
+    }
+    return stitched
+  }
+
+  if (tripFilter === 'uzuncayir_to_kadikoy' || tripFilter === 'kadikoy_to_uzuncayir') {
     const match =
       classified.find((c) => c.kind === tripFilter && c.isCanonical) ??
       classified.find((c) => c.kind === tripFilter)
-    if (match) return match.list
+    // Never silently fall through to full ring or opposite leg when a one-way variant is unavailable
+    return match ? match.list : []
   }
 
   // Prefer canonical full ring if available
@@ -213,19 +233,91 @@ export function buildUnifiedUkStops(
   if (fullRing) return fullRing.list
 
   // Otherwise stitch Kadıköy → Uzunçayır followed by Uzunçayır → Kadıköy into a single ring
-  const outbound = classified.find((c) => c.kind === 'kadikoy_to_uzuncayir')
-  const inbound = classified.find((c) => c.kind === 'uzuncayir_to_kadikoy')
-  if (outbound && inbound) {
-    const stitched = [...outbound.list]
-    const lastOutCode = stitched[stitched.length - 1]?.stop_code
-    for (const s of inbound.list) {
-      if (s.stop_code === lastOutCode && stitched.length === outbound.list.length) continue
-      stitched.push(s)
+  const stitched = stitchRing()
+  if (stitched) return stitched
+
+  if (tripFilter === 'full_ring') return []
+
+  return classified[0]?.list ?? []
+}
+
+/**
+ * Classify a live UK vehicle into one of the 3 canonical UK trip kinds,
+ * using variant metadata & sorted variant stops when available.
+ */
+export function classifyUkBus(
+  bus: BusPosition,
+  metadata?: RouteMetadata[] | null,
+  stops?: RouteStop[] | null,
+): UkTripKind {
+  const variantCode = bus.route_code?.trim()
+  const hasExplicitVariant = Boolean(variantCode && variantCode.includes('_'))
+  const meta = hasExplicitVariant
+    ? metadata?.find((m) => m.variant_code === variantCode)
+    : undefined
+  const variantStops = hasExplicitVariant
+    ? stops?.filter((s) => s.route_code === variantCode)
+    : undefined
+
+  return classifyUkTrip({
+    direction: bus.direction_letter,
+    variantCode,
+    directionName: meta?.direction_name ?? bus.route_name,
+    destination: bus.direction,
+    stops: variantStops && variantStops.length >= 2 ? variantStops : undefined,
+  })
+}
+
+/**
+ * Check whether a live UK bus belongs to the currently selected UK trip filter.
+ */
+export function matchesUkBusFilter(
+  bus: BusPosition,
+  tripFilter: 'all' | UkTripKind,
+  metadata?: RouteMetadata[] | null,
+  stops?: RouteStop[] | null,
+): boolean {
+  if (tripFilter === 'all') return true
+  return classifyUkBus(bus, metadata, stops) === tripFilter
+}
+
+/**
+ * Determine whether a live bus matches a specific stop row without mixing
+ * identical stop_sequence numbers across different directions or variants.
+ */
+export function doesBusMatchStop(
+  bus: BusPosition,
+  stop: RouteStop,
+  displayedStops?: RouteStop[],
+): boolean {
+  if (bus.stop_sequence == null || bus.stop_sequence !== stop.sequence) return false
+
+  if (bus.direction_letter && stop.direction) {
+    if (bus.direction_letter.trim().toUpperCase() !== stop.direction.trim().toUpperCase()) {
+      return false
     }
-    return stitched
   }
 
-  return classified[0]?.list ?? stops
+  const busVariant = bus.route_code?.trim()
+  const stopVariant = stop.route_code?.trim()
+  if (busVariant && busVariant.includes('_') && stopVariant && stopVariant.includes('_')) {
+    if (busVariant !== stopVariant) return false
+  }
+
+  // If direction_letter and explicit variant are both missing, avoid lighting up
+  // multiple stops that share the same sequence number across stitched legs.
+  if (!bus.direction_letter && (!busVariant || !busVariant.includes('_'))) {
+    if (bus.nearest_stop) {
+      const nearest = foldTr(bus.nearest_stop)
+      return nearest === foldTr(stop.stop_code) || nearest === foldTr(stop.stop_name)
+    }
+    if (displayedStops) {
+      const sameSeqCount = displayedStops.filter((s) => s.sequence === stop.sequence).length
+      if (sameSeqCount > 1) return false
+    }
+  }
+
+  return true
 }
 
 /**

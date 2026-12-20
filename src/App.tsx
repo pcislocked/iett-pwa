@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { applySessionLanguageOverride } from '@/i18n'
 import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
@@ -220,7 +221,6 @@ function AppShell() {
   })
   const embedConfig = useEmbedConfig()
   const isKiosk = embedConfig.enabled
-  const { i18n } = useTranslation()
 
   // Apply session-only embed URL overrides (?theme=... & ?lang=...) without modifying saved prefs
   useEffect(() => {
@@ -230,16 +230,16 @@ function AppShell() {
     return () => {
       if (prevTheme) {
         document.documentElement.setAttribute('data-theme', prevTheme)
+      } else {
+        document.documentElement.removeAttribute('data-theme')
       }
     }
   }, [embedConfig.enabled, embedConfig.theme])
 
   useEffect(() => {
     if (!embedConfig.enabled || !embedConfig.lang) return
-    if (i18n.language !== embedConfig.lang) {
-      void i18n.changeLanguage(embedConfig.lang)
-    }
-  }, [embedConfig.enabled, embedConfig.lang, i18n])
+    return applySessionLanguageOverride(embedConfig.lang)
+  }, [embedConfig.enabled, embedConfig.lang])
 
   const hideAppBar = useIsAppBarHidden()
   const isInstalledIOS =

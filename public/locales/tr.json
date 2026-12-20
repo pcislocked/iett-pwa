@@ -357,7 +357,13 @@
     "nukeAllDesc": "Tüm ayarları, favorileri, sabitlenmiş durakları, son aramaları ve yerel önbelleği silerek uygulamayı ilk kurulum haline döndürür.",
     "nukeConfirmTitle": "Tüm veriler silinsin mi?",
     "nukeConfirmDesc": "Bu işlem tüm ayarlarınızı, favorilerinizi, sabitlenmiş duraklarınızı, son aramalarınızı ve önbelleği kalıcı olarak temizleyecek ve uygulamayı yeniden başlatacaktır.",
-    "nukeConfirmBtn": "Evet, Her Şeyi Sıfırla"
+    "nukeConfirmBtn": "Evet, Her Şeyi Sıfırla",
+    "importFileTooLarge": "Dosya boyutu çok büyük (Maksimum 2 MB)",
+    "importVersionMigrated": "v{{fromVersion}} sürümünden alınan yedek başarıyla v{{toVersion}} sürümüne uyarlandı.",
+    "importV1Migrated": "Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.",
+    "importUnknownFormat": "Bilinmeyen veya desteklenmeyen yedek formatı.",
+    "importInvalidJson": "Dosya içeriği geçerli bir JSON değil.",
+    "importFailed": "İçe aktarma başarısız oldu"
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -482,6 +488,7 @@
   },
   "favorites": {
     "open": "Aç",
+    "add": "Favorilere ekle",
     "remove": "Favoriden kaldır",
     "title": "Favorilerim",
     "emptyTitle": "Henüz favori eklemediniz",

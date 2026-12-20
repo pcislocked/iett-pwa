@@ -565,7 +565,12 @@ export function useUserPrefs() {
       } else {
         // Enforce 2MB maximum file size limit
         if (fileOrJson.size > 2 * 1024 * 1024) {
-          return { success: false, error: 'Dosya boyutu çok büyük (Maksimum 2 MB)' }
+          return {
+            success: false,
+            error: i18n.t('settings.importFileTooLarge', {
+              defaultValue: 'Dosya boyutu çok büyük (Maksimum 2 MB)',
+            }),
+          }
         }
         rawText = await fileOrJson.text()
       }
@@ -689,7 +694,12 @@ export function useUserPrefs() {
 
         let versionNotice: string | undefined
         if (v2.metadata?.appVersion && v2.metadata.appVersion !== currentAppVersion) {
-          versionNotice = `v${v2.metadata.appVersion} sürümünden alınan yedek başarıyla v${currentAppVersion} sürümüne uyarlandı.`
+          versionNotice = i18n.t('settings.importVersionMigrated', {
+            fromVersion: v2.metadata.appVersion,
+            toVersion: currentAppVersion,
+            defaultValue:
+              'v{{fromVersion}} sürümünden alınan yedek başarıyla v{{toVersion}} sürümüne uyarlandı.',
+          })
         }
 
         return {
@@ -720,7 +730,10 @@ export function useUserPrefs() {
         }
         return {
           success: true,
-          versionNotice: 'Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.',
+          versionNotice: i18n.t('settings.importV1Migrated', {
+            defaultValue:
+              'Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.',
+          }),
           counts: {
             pinned: coerced.pinnedStops.length,
             favStops: coerced.favStops.length,
@@ -730,9 +743,19 @@ export function useUserPrefs() {
         }
       }
 
-      return { success: false, error: 'Bilinmeyen veya desteklenmeyen yedek formatı.' }
+      return {
+        success: false,
+        error: i18n.t('settings.importUnknownFormat', {
+          defaultValue: 'Bilinmeyen veya desteklenmeyen yedek formatı.',
+        }),
+      }
     } catch {
-      return { success: false, error: 'Dosya içeriği geçerli bir JSON değil.' }
+      return {
+        success: false,
+        error: i18n.t('settings.importInvalidJson', {
+          defaultValue: 'Dosya içeriği geçerli bir JSON değil.',
+        }),
+      }
     }
   }, [patch])
 
@@ -744,7 +767,10 @@ export function useUserPrefs() {
   const importPrefs = useCallback(async (file: File): Promise<void> => {
     const res = await importAllData(file)
     if (!res.success) {
-      throw new Error(res.error || 'İçe aktarma başarısız oldu')
+      throw new Error(
+        res.error ||
+          i18n.t('settings.importFailed', { defaultValue: 'İçe aktarma başarısız oldu' }),
+      )
     }
   }, [importAllData])
 

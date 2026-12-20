@@ -61,3 +61,11 @@ https://iett.pcislocked.net/embed/stops/218872?lang=en&map=split&mapHeight=50&sa
 ```text
 https://iett.pcislocked.net/stops/218872?kiosk=1&map=0&announcements=0&timebar=0&wakelock=0&max=5
 ```
+
+---
+
+## Cross-Origin Framing (`nginx.conf`)
+
+- Use **`/embed/stops/:dcode`** or **`/embed/routes/:hatKodu`** for cross-origin iframes (Home Assistant Lovelace Webpage Card, MagicMirror, etc.). `nginx.conf` serves `/embed/*` without `X-Frame-Options: SAMEORIGIN` and with `Content-Security-Policy: ... frame-ancestors *;`.
+- Standard app routes (`/`, `/stops/:dcode?kiosk=1`, `/settings`, etc.) retain `X-Frame-Options: SAMEORIGIN` and `frame-ancestors 'self'` for clickjacking protection.
+- Self-hosted deployments that only embed from specific dashboards can narrow `frame-ancestors *;` inside `location ^~ /embed/` in `nginx.conf` to their trusted origin(s).

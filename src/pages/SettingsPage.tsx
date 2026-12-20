@@ -273,10 +273,11 @@ export default function SettingsPage() {
         </h2>
 
         <div>
-          <label className="text-sm text-text-secondary block mb-1">
+          <label htmlFor="settings-language-select" className="text-sm text-text-secondary block mb-1">
             {t('settings.language', { defaultValue: 'Dil / Language' })}
           </label>
           <select
+            id="settings-language-select"
             value={i18n.language}
             onChange={(e) => {
               i18n.changeLanguage(e.target.value)
@@ -686,10 +687,11 @@ export default function SettingsPage() {
 
         <div className="pt-2 border-t border-surface-muted/60 flex flex-col gap-4">
           <div>
-            <label className="text-sm text-text-secondary block mb-1">
+            <label htmlFor="settings-nearby-radius" className="text-sm text-text-secondary block mb-1">
               {t('settings.nearbyRadius', 'Yakın Duraklar: Arama Yarıçapı (metre)')}
             </label>
             <input
+              id="settings-nearby-radius"
               type="number"
               min={100}
               max={3000}
@@ -700,10 +702,11 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label className="text-sm text-text-secondary block mb-1">
+            <label htmlFor="settings-nearby-max-stops" className="text-sm text-text-secondary block mb-1">
               {t('settings.nearbyMaxStops', 'Yakın Duraklar: Maksimum Durak Sayısı')}
             </label>
             <input
+              id="settings-nearby-max-stops"
               type="number"
               min={5}
               max={50}
@@ -753,7 +756,8 @@ export default function SettingsPage() {
           <button
             onClick={() => {
               setGpsConsent('denied')
-              setTimeout(() => window.location.reload(), 100)
+              if (reloadTimer.current) clearTimeout(reloadTimer.current)
+              reloadTimer.current = setTimeout(() => window.location.reload(), 100)
             }}
             className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors w-full"
           >
@@ -864,10 +868,11 @@ export default function SettingsPage() {
         </h2>
 
         <div>
-          <label className="text-sm text-text-secondary block mb-1">
+          <label htmlFor="settings-api-base" className="text-sm text-text-secondary block mb-1">
             {t('settings.apiBase', { defaultValue: 'iett-middle Sunucu Adresi' })}
           </label>
           <input
+            id="settings-api-base"
             type="url"
             value={settings.apiBase}
             onChange={(e) => setSettings((s) => ({ ...s, apiBase: e.target.value }))}
@@ -882,10 +887,11 @@ export default function SettingsPage() {
         </div>
 
         <div>
-          <label className="text-sm text-text-secondary block mb-1">
+          <label htmlFor="settings-refresh-interval" className="text-sm text-text-secondary block mb-1">
             {t('settings.refreshInterval', { defaultValue: 'Yenileme Aralığı (saniye)' })}
           </label>
           <input
+            id="settings-refresh-interval"
             type="number"
             min={5}
             max={300}
@@ -978,7 +984,8 @@ export default function SettingsPage() {
           onConfirm={() => {
             setGpsConsent('granted')
             setShowConsentModal(false)
-            setTimeout(() => window.location.reload(), 100)
+            if (reloadTimer.current) clearTimeout(reloadTimer.current)
+            reloadTimer.current = setTimeout(() => window.location.reload(), 100)
           }}
           onDismiss={() => {
             setGpsConsent('denied')

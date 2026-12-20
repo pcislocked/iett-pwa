@@ -3,6 +3,7 @@ import { MapContainer, TileLayer, Marker, useMap, useMapEvents } from 'react-lea
 import L from 'leaflet'
 import { useTranslation } from 'react-i18next'
 import { useMapTiles } from '@/hooks/useMapTiles'
+import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 
 const MOCK_MARKER_ICON = L.divIcon({
   className: '',
@@ -12,6 +13,7 @@ const MOCK_MARKER_ICON = L.divIcon({
 })
 
 const PAN_STEP_PX = 48
+const MOVEEND_DEBOUNCE_MS = 120
 
 function MapController({
   mapRef,
@@ -23,9 +25,15 @@ function MapController({
   onCenterChange: (lat: number, lon: number) => void
 }) {
   const map = useMap()
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   useEffect(() => {
     mapRef.current = map
     return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current)
+        debounceTimerRef.current = null
+      }
       if (mapRef.current === map) mapRef.current = null
     }
   }, [map, mapRef])
@@ -35,8 +43,14 @@ function MapController({
       onPick(e.latlng.lat, e.latlng.lng)
     },
     moveend() {
-      const c = map.getCenter()
-      onCenterChange(c.lat, c.lng)
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current)
+      }
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null
+        const c = map.getCenter()
+        onCenterChange(c.lat, c.lng)
+      }, MOVEEND_DEBOUNCE_MS)
     },
   })
   return null
@@ -225,6 +239,10 @@ export default function MockLocationPicker({
         <MapContainer
           center={pos}
           zoom={13}
+          minZoom={MAP_MIN_ZOOM}
+          maxZoom={MAP_MAX_ZOOM}
+          maxBounds={ISTANBUL_BOUNDS}
+          maxBoundsViscosity={1.0}
           style={{ width: '100%', height: '100%' }}
           zoomControl={false}
         >
@@ -233,7 +251,7 @@ export default function MockLocationPicker({
             url={currentUrl}
             subdomains={currentSubdomains}
             attribution={currentAttribution}
-            maxZoom={19}
+            maxZoom={MAP_MAX_ZOOM}
             className={tileClassName}
             keepBuffer={1}
             updateWhenIdle={true}

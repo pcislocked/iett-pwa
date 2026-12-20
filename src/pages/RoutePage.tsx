@@ -14,6 +14,8 @@ import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
+import { useEmbedConfig } from '@/hooks/useKioskMode'
+import { useWakeLock } from '@/hooks/useWakeLock'
 import MapTileToggle from '@/components/MapTileToggle'
 import MapDpadControls, { MapInstanceBridge, type DpadMapPin } from '@/components/MapDpadControls'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
@@ -23,6 +25,8 @@ import {
   isUkRoute,
   classifyUkDeparture,
   buildUnifiedUkStops,
+  matchesUkBusFilter,
+  doesBusMatchStop,
   UK_TRIP_LABELS,
   UK_TRIP_BADGE_CLASSES,
   type UkTripKind,
@@ -66,7 +70,77 @@ function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void
   )
 }
 
-function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatKodu, onSelectVariant }: {
+function UkTripFilterBar({
+  value,
+  onChange,
+  disabled = false,
+  compact = false,
+  showTitle = false,
+  testId,
+  buttonTestIdPrefix,
+}: {
+  value: 'all' | UkTripKind
+  onChange: (next: 'all' | UkTripKind) => void
+  disabled?: boolean
+  compact?: boolean
+  showTitle?: boolean
+  testId?: string
+  buttonTestIdPrefix?: string
+}) {
+  const { t } = useTranslation()
+  const options = [
+    { id: 'all' as const, label: t('routes.ukTripAll') },
+    { id: 'full_ring' as const, label: UK_TRIP_LABELS.full_ring },
+    { id: 'uzuncayir_to_kadikoy' as const, label: UK_TRIP_LABELS.uzuncayir_to_kadikoy },
+    { id: 'kadikoy_to_uzuncayir' as const, label: UK_TRIP_LABELS.kadikoy_to_uzuncayir },
+  ]
+  return (
+    <div
+      className="flex items-center gap-1.5 flex-wrap"
+      role="group"
+      aria-label={t('routes.ukRingUnified')}
+      data-testid={testId}
+    >
+      {showTitle && (
+        <span className="text-[11px] font-semibold text-brand-400 mr-1">
+          🔄 {t('routes.ukRingUnified')}
+        </span>
+      )}
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          disabled={disabled}
+          aria-pressed={value === opt.id}
+          data-testid={buttonTestIdPrefix ? `${buttonTestIdPrefix}-${opt.id}` : undefined}
+          onClick={() => onChange(opt.id)}
+          className={`rounded-full font-semibold border transition-colors disabled:opacity-50 ${
+            compact ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]'
+          } ${
+            value === opt.id
+              ? 'bg-brand-600 text-white border-brand-500'
+              : 'bg-surface-card text-text-secondary border-surface-border hover:border-text-muted'
+          }`}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function TimetableView({
+  schedule,
+  scheduleError,
+  onRetry,
+  metadata,
+  stops,
+  hatKodu,
+  onSelectVariant,
+  ukTripFilter,
+  onUkTripFilterChange,
+  interactive = true,
+}: {
   schedule: ScheduledDeparture[] | null
   scheduleError: string | null
   onRetry: () => void
@@ -74,6 +148,9 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
   stops?: RouteStop[] | null
   hatKodu?: string
   onSelectVariant?: (variantCode: string, directionCode: string) => void
+  ukTripFilter: 'all' | UkTripKind
+  onUkTripFilterChange: (next: 'all' | UkTripKind) => void
+  interactive?: boolean
 }) {
   const { t } = useTranslation()
   const [dayType, setDayType] = useState('H')
@@ -147,7 +224,6 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
   }, [metadata, stops, t])
 
   const isUk = isUkRoute(hatKodu)
-  const [ukTripFilter, setUkTripFilter] = useState<'all' | UkTripKind>('all')
 
   const availableDirections = useMemo(() => {
     if (!schedule) return [] as string[]
@@ -261,30 +337,12 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
 
         {isUk ? (
           <div className="pt-2 flex flex-col gap-2" data-testid="uk-unified-timetable-header">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {(
-                [
-                  { id: 'all', label: t('routes.ukTripAll') },
-                  { id: 'full_ring', label: UK_TRIP_LABELS.full_ring },
-                  { id: 'uzuncayir_to_kadikoy', label: UK_TRIP_LABELS.uzuncayir_to_kadikoy },
-                  { id: 'kadikoy_to_uzuncayir', label: UK_TRIP_LABELS.kadikoy_to_uzuncayir },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  data-testid={`uk-trip-filter-${opt.id}`}
-                  onClick={() => setUkTripFilter(opt.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
-                    ukTripFilter === opt.id
-                      ? 'bg-brand-600 text-white border-brand-500'
-                      : 'bg-surface-card text-text-secondary border-surface-border hover:border-text-muted'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <UkTripFilterBar
+              value={ukTripFilter}
+              onChange={onUkTripFilterChange}
+              disabled={!interactive}
+              buttonTestIdPrefix="uk-trip-filter"
+            />
           </div>
         ) : availableDirections.length > 1 && (
           <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-0">
@@ -354,10 +412,13 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
                   {ukBadge && (
                     <span className="ml-1 text-[9px] font-bold opacity-85">{ukBadge}</span>
                   )}
-                  {!isUk && fn && (
+                  {!isUk && fn && interactive && (
                     <button onClick={() => variantCode && onSelectVariant?.(variantCode, effectiveDirection)} className="ml-0.5 text-brand-primary font-bold hover:underline">
                       {fn}
                     </button>
+                  )}
+                  {!isUk && fn && !interactive && (
+                    <span className="ml-0.5 text-brand-primary font-bold">{fn}</span>
                   )}
                 </span>
               )
@@ -374,16 +435,24 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
               const variantCode = footnoteToVariant.get(num)
               return (
                 <li key={num}>
-                  <button onClick={() => variantCode && onSelectVariant?.(variantCode, effectiveDirection)} className="text-xs text-text-secondary flex items-start gap-2 text-left hover:text-brand-300 transition-colors w-full group">
-                    <span className="text-brand-primary font-bold shrink-0 group-hover:underline">{num}:</span>
-                    <span className="group-hover:underline">{name}</span>
-                  </button>
+                  {interactive ? (
+                    <button onClick={() => variantCode && onSelectVariant?.(variantCode, effectiveDirection)} className="text-xs text-text-secondary flex items-start gap-2 text-left hover:text-brand-300 transition-colors w-full group">
+                      <span className="text-brand-primary font-bold shrink-0 group-hover:underline">{num}:</span>
+                      <span className="group-hover:underline">{name}</span>
+                    </button>
+                  ) : (
+                    <span className="text-xs text-text-secondary flex items-start gap-2 text-left w-full">
+                      <span className="text-brand-primary font-bold shrink-0">{num}:</span>
+                      <span>{name}</span>
+                    </span>
+                  )}
                 </li>
               )
             })}
           </ul>
         </div>
       )}
+      {interactive && (
       <div className="mt-4 text-center">
         <p className="text-[10px] text-text-muted leading-relaxed">
           {t('routes.iettNote')}{' '}
@@ -396,6 +465,7 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
           {' '}{t('routes.iettNoteSuffix')}
         </p>
       </div>
+      )}
     </div>
   )
 }
@@ -405,10 +475,16 @@ type Tab = 'schedule' | 'map' | 'stops' | 'alerts'
 export default function RoutePage() {
   const { t } = useTranslation()
   const { prefs } = useUserPrefs()
+  const embedConfig = useEmbedConfig()
+  const isKiosk = embedConfig.enabled
+  const isInteractive = !isKiosk || embedConfig.interactive
+  useWakeLock({ enabled: isKiosk ? embedConfig.wakeLock : false })
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
-  const [tab, setTab] = useState<Tab>('schedule')
+  const [tab, setTab] = useState<Tab>(() =>
+    embedConfig.enabled && embedConfig.mapMode === 'only' ? 'map' : 'schedule',
+  )
   const [activeDir, setActiveDir] = useState('')
   const [activeVariant, setActiveVariant] = useState('')
   const [ukTripFilter, setUkTripFilter] = useState<'all' | UkTripKind>('all')
@@ -488,19 +564,23 @@ export default function RoutePage() {
     return dirStops.filter((s) => { if (seen.has(s.stop_code)) return false; seen.add(s.stop_code); return true })
   }, [stops, effectiveDir, effectiveVariant, hatKodu, isUk, ukTripFilter, metadata])
 
-  const busAtSequence = useMemo(() => {
-    const seqs = new Set<number>()
-    for (const b of (buses ?? [])) {
-      if (b.stop_sequence != null && (isUk || !effectiveDir || b.direction_letter === effectiveDir))
-        seqs.add(b.stop_sequence)
+  const filteredBuses = useMemo(() => {
+    const list = buses ?? []
+    if (isUk) {
+      return list.filter((b) => matchesUkBusFilter(b, ukTripFilter, metadata, stops))
     }
-    return seqs
-  }, [buses, effectiveDir, isUk])
+    return list.filter((b) => {
+      if (effectiveDir && b.direction_letter !== effectiveDir) return false
+      if (effectiveVariant && b.route_code && b.route_code.includes('_') && b.route_code !== effectiveVariant) return false
+      return true
+    })
+  }, [buses, isUk, ukTripFilter, metadata, stops, effectiveDir, effectiveVariant])
 
   const stopsForMap = stopsForDir
 
   const routeDpadPins = useMemo<DpadMapPin[]>(() => {
-    const busPins: DpadMapPin[] = (buses ?? [])
+    if (!isInteractive) return []
+    const busPins: DpadMapPin[] = filteredBuses
       .filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
       .map((b) => ({
         id: `bus-${b.kapino}`,
@@ -521,15 +601,17 @@ export default function RoutePage() {
         onSelect: () => navigate(`/stops/${s.stop_code}`),
       }))
     return [...busPins, ...stopPins]
-  }, [buses, stopsForMap, navigate])
+  }, [filteredBuses, stopsForMap, navigate, isInteractive])
 
   const { isFavorite, toggle } = useFavorites()
   const routeName = metadata?.[0]?.full_name ?? hatKodu ?? ''
   const favItem = useMemo(() => ({ kind: 'route' as const, hat_kodu: hatKodu ?? '', name: routeName }), [hatKodu, routeName])
   const favorited = isFavorite(favItem)
 
-  
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+    sessionOnly: isKiosk,
+    overrideSatellite: isKiosk ? embedConfig.satellite : undefined,
+  })
 
   if (!hatKodu) return null
 
@@ -537,24 +619,28 @@ export default function RoutePage() {
   if (isNotFound) {
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
-        <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
-          <div className="flex items-center justify-between px-4 h-14">
-            <div className="flex items-center gap-3">
-              <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
+        {isInteractive && (
+          <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
+            <div className="flex items-center justify-between px-4 h-14">
+              <div className="flex items-center gap-3">
+                <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
           <span className="text-6xl mb-2 grayscale opacity-80">🔍</span>
           <h2 className="text-xl font-bold text-text-primary">{t('routes.notFound', { defaultValue: 'Hat Bulunamadı' })}</h2>
           <p className="text-sm text-text-secondary">{t('routes.notFoundDesc', { defaultValue: 'Aradığınız hat mevcut değil veya sistemde bulunamıyor.' })}</p>
-          <button onClick={() => navigate('/')} className="mt-4 px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-colors">
-            {t('common.goHome', { defaultValue: 'Ana Sayfaya Dön' })}
-          </button>
+          {isInteractive && (
+            <button onClick={() => navigate('/')} className="mt-4 px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-colors">
+              {t('common.goHome', { defaultValue: 'Ana Sayfaya Dön' })}
+            </button>
+          )}
         </div>
       </div>
     )
@@ -574,6 +660,7 @@ export default function RoutePage() {
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
+      {(!isKiosk || embedConfig.showHeader) && (
       <div className="shrink-0 z-40 bg-surface-card border-b border-surface-muted ios-top-safe">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
           <div className="flex-1 min-w-0">
@@ -585,10 +672,11 @@ export default function RoutePage() {
               {stale && <span className="text-xs text-amber-400 shrink-0">⚠️</span>}
             </div>
             <p className="text-[11px] text-text-muted">
-              {t('routes.activeBuses', { defaultValue: '{{count}} aktif araç', count: buses?.length ?? 0 })}
+              {t('routes.activeBuses', { defaultValue: '{{count}} aktif araç', count: filteredBuses.length })}
             </p>
           </div>
 
+          {isInteractive && (
           <div className="flex items-center gap-1">
             <button
               onClick={() => setInfoModalOpen(true)}
@@ -599,11 +687,13 @@ export default function RoutePage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </button>
+            {!isKiosk && (
             <button
               onClick={() => {
                 triggerHaptic('medium', prefs.hapticFeedback)
                 toggle(favItem)
               }}
+              aria-label={favorited ? t('favorites.remove', { defaultValue: 'Favorilerden çıkar' }) : t('favorites.add', { defaultValue: 'Favorilere ekle' })}
               className={`p-1.5 rounded-xl transition-colors ${
                 favorited ? 'text-rose-400' : 'text-text-muted hover:text-text-secondary'
               }`}
@@ -614,7 +704,9 @@ export default function RoutePage() {
                       d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
               </svg>
             </button>
+            )}
           </div>
+          )}
         </div>
 
         {/* Tab bar — Metro flat style */}
@@ -623,13 +715,15 @@ export default function RoutePage() {
             <button
               role="tab"
               aria-selected={tab === id}
+              disabled={!isInteractive}
               key={id}
               onClick={() => {
+                if (!isInteractive) return
                 triggerHaptic('selection', prefs.hapticFeedback)
                 setTab(id)
               }}
               className={`flex-1 shrink-0 text-sm py-2.5 px-2 font-medium border-b-2 -mb-px transition-colors
-                          flex items-center justify-center gap-1 ${
+                          flex items-center justify-center gap-1 disabled:cursor-default ${
                 tab === id
                   ? 'border-text-primary text-text-primary'
                   : 'border-transparent text-text-muted hover:text-text-secondary'
@@ -643,14 +737,26 @@ export default function RoutePage() {
           ))}
         </div>
       </div>
+      )}
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div className={`flex-1 min-h-0 ${isInteractive ? 'overflow-y-auto overscroll-contain' : 'overflow-hidden pointer-events-none select-none'}`}>
       <div className="max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
 
         {/* Timetable tab */}
         {tab === 'schedule' && (
-          <TimetableView schedule={schedule ?? null} scheduleError={scheduleError ? String(scheduleError) : null} onRetry={refreshSchedule} metadata={metadata ?? null} stops={stops ?? null} hatKodu={hatKodu} onSelectVariant={handleSelectVariant} />
+          <TimetableView
+            schedule={schedule ?? null}
+            scheduleError={scheduleError ? String(scheduleError) : null}
+            onRetry={refreshSchedule}
+            metadata={metadata ?? null}
+            stops={stops ?? null}
+            hatKodu={hatKodu}
+            onSelectVariant={isInteractive ? handleSelectVariant : undefined}
+            ukTripFilter={ukTripFilter}
+            onUkTripFilterChange={setUkTripFilter}
+            interactive={isInteractive}
+          />
         )}
 
         {/* Map tab */}
@@ -658,31 +764,19 @@ export default function RoutePage() {
           <div className="flex flex-col gap-2">
             {/* Variant Select OR Unified UK Ring Trip Filter */}
             {isUk ? (
-              <div className="px-1 mt-2 flex items-center gap-1.5 flex-wrap" data-testid="uk-map-filter">
-                <span className="text-[11px] font-semibold text-brand-400 mr-1">🔄 {t('routes.ukRingUnified')}</span>
-                {(
-                  [
-                    { id: 'all', label: t('routes.ukTripAll') },
-                    { id: 'full_ring', label: UK_TRIP_LABELS.full_ring },
-                    { id: 'uzuncayir_to_kadikoy', label: UK_TRIP_LABELS.uzuncayir_to_kadikoy },
-                    { id: 'kadikoy_to_uzuncayir', label: UK_TRIP_LABELS.kadikoy_to_uzuncayir },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setUkTripFilter(opt.id)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
-                      ukTripFilter === opt.id
-                        ? 'bg-brand-600 text-white border-brand-500'
-                        : 'bg-surface-card text-text-secondary border-surface-border'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="px-1 mt-2">
+                <UkTripFilterBar
+                  value={ukTripFilter}
+                  onChange={setUkTripFilter}
+                  disabled={!isInteractive}
+                  compact
+                  showTitle
+                  testId="uk-map-filter"
+                  buttonTestIdPrefix="uk-map-trip-filter"
+                />
               </div>
             ) : (
+              isInteractive && (
               <div className="px-1 mt-2 relative z-[9999]">
                 <VariantSelect
                   metadata={metadata ?? null}
@@ -693,11 +787,12 @@ export default function RoutePage() {
                   onChange={handleChangeVariant}
                 />
               </div>
+              )
             )}
             {/* Bus direction legend */}
-            {buses && buses.length > 0 && (
+            {filteredBuses.length > 0 && (
               <div className="flex items-center gap-4 px-1">
-                {[...new Map(buses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
+                {[...new Map(filteredBuses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
                   <div key={b.direction_letter} className="flex items-center gap-1.5">
                     <div className="w-3 h-3 rounded-full border border-white/40 shrink-0" style={{ background: b.direction_letter === 'G' ? '#2563eb' : '#f59e0b' }} />
                     <span className="text-[10px] text-text-secondary truncate">{b.direction ?? b.direction_letter}</span>
@@ -715,12 +810,19 @@ export default function RoutePage() {
                 maxBoundsViscosity={1.0}
                 style={{ height: '100%', width: '100%' }}
                 className={mapClassName}
+                zoomControl={isInteractive}
+                dragging={isInteractive}
+                touchZoom={isInteractive}
+                doubleClickZoom={isInteractive}
+                scrollWheelZoom={isInteractive}
+                boxZoom={isInteractive}
+                keyboard={isInteractive}
               >
                 <MapInstanceBridge mapRef={routeMapRef} />
                 <TileLayer
                   key={currentUrl}
                   className={tileClassName}
-                  attribution={currentAttribution}
+                  attribution={isKiosk ? currentAttribution.replace(/<a\b[^>]*>(.*?)<\/a>/gi, '$1') : currentAttribution}
                   url={currentUrl}
                   {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
                   keepBuffer={2}
@@ -734,36 +836,37 @@ export default function RoutePage() {
                     key={`${s.direction}-${s.stop_code}-${idx}`}
                     center={[s.latitude, s.longitude]}
                     radius={5}
+                    interactive={isInteractive}
                     pathOptions={{ color: '#94a3b8', fillColor: '#94a3b8', fillOpacity: 1, weight: 2 }}
-                    eventHandlers={{ click: () => { navigate(`/stops/${s.stop_code}`) } }}
+                    eventHandlers={isInteractive ? { click: () => { navigate(`/stops/${s.stop_code}`) } } : undefined}
                   />
                 ))}
-                {buses
-                  ?.filter((b) => {
-                    if (isUk) return true
-                    if (effectiveDir && b.direction_letter !== effectiveDir) return false
-                    if (effectiveVariant && b.route_code && b.route_code.includes('_') && b.route_code !== effectiveVariant) return false
-                    return true
-                  })
-                  .map((b) => (
-                    <Marker
-                      key={b.kapino}
-                      position={[b.latitude, b.longitude]}
-                      icon={b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown}
-                    >
+                {filteredBuses.map((b) => (
+                  <Marker
+                    key={b.kapino}
+                    position={[b.latitude, b.longitude]}
+                    interactive={isInteractive}
+                    icon={b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown}
+                  >
+                    {isInteractive && (
                       <Popup>
                         <strong>{b.kapino}</strong><br />
                         {b.direction}
                       </Popup>
-                    </Marker>
-                  ))}
+                    )}
+                  </Marker>
+                ))}
               </MapContainer>
-              <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
-                <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
-              </div>
-              <div className="absolute top-2 right-2 z-[1000] pointer-events-auto max-w-[calc(100%-3rem)]">
-                <MapDpadControls mapRef={routeMapRef} pins={routeDpadPins} compact />
-              </div>
+              {isInteractive && (
+                <>
+                  <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
+                    <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
+                  </div>
+                  <div className="absolute top-2 right-2 z-[1000] pointer-events-auto max-w-[calc(100%-3rem)]">
+                    <MapDpadControls mapRef={routeMapRef} pins={routeDpadPins} compact />
+                  </div>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -773,31 +876,19 @@ export default function RoutePage() {
           <div className="flex flex-col gap-1">
             {/* Variant Select OR Unified UK Ring Trip Filter */}
             {isUk ? (
-              <div className="px-1 mt-1 mb-2 flex items-center gap-1.5 flex-wrap" data-testid="uk-stops-filter">
-                <span className="text-[11px] font-semibold text-brand-400 mr-1">🔄 {t('routes.ukRingUnified')}</span>
-                {(
-                  [
-                    { id: 'all', label: t('routes.ukTripAll') },
-                    { id: 'full_ring', label: UK_TRIP_LABELS.full_ring },
-                    { id: 'uzuncayir_to_kadikoy', label: UK_TRIP_LABELS.uzuncayir_to_kadikoy },
-                    { id: 'kadikoy_to_uzuncayir', label: UK_TRIP_LABELS.kadikoy_to_uzuncayir },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setUkTripFilter(opt.id)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-colors ${
-                      ukTripFilter === opt.id
-                        ? 'bg-brand-600 text-white border-brand-500'
-                        : 'bg-surface-card text-text-secondary border-surface-border'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="px-1 mt-1 mb-2">
+                <UkTripFilterBar
+                  value={ukTripFilter}
+                  onChange={setUkTripFilter}
+                  disabled={!isInteractive}
+                  compact
+                  showTitle
+                  testId="uk-stops-filter"
+                  buttonTestIdPrefix="uk-stops-trip-filter"
+                />
               </div>
             ) : (
+              isInteractive && (
               <div className="px-1 mt-1 relative z-[9999]">
                 <VariantSelect
                   metadata={metadata ?? null}
@@ -808,6 +899,7 @@ export default function RoutePage() {
                   onChange={handleChangeVariant}
                 />
               </div>
+              )
             )}
             {!stops && !stopsError && (
               <div className="flex flex-col gap-2">
@@ -819,8 +911,8 @@ export default function RoutePage() {
             {!stops && stopsError && (
               <ErrorRetry message={t('common.error', 'Durak listesi yüklenemedi')} onRetry={refreshStops} />
             )}
-            {stops?.length === 0 && (
-              <div className="flex flex-col items-center justify-center py-16 text-text-muted">
+            {stops && stopsForDir.length === 0 && (
+              <div data-testid="route-stops-empty" className="flex flex-col items-center justify-center py-16 text-text-muted">
                 <svg className="w-10 h-10 mb-2 opacity-40" fill="none" viewBox="0 0 24 24"
                      stroke="currentColor" strokeWidth={1.5}>
                   <path strokeLinecap="round" strokeLinejoin="round"
@@ -831,27 +923,52 @@ export default function RoutePage() {
                 <p className="text-sm">{t('common.noData')}</p>
               </div>
             )}
-            {stopsForDir.map((s, idx) => (
-              <Link
-                key={`${s.direction}-${s.stop_code}-${idx}`}
-                to={`/stops/${s.stop_code}`}
-                className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
-              >
-                <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">
-                  {s.sequence}
-                </span>
-                <span className="flex-1 text-sm text-text-primary truncate">{s.stop_name}</span>
-                {busAtSequence.has(s.sequence) && (
-                  <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
-                        style={{ background: effectiveDir === 'D' ? '#f59e0b' : '#2563eb' }} />
-                )}
-                <span className="text-xs text-text-muted shrink-0">{s.stop_code}</span>
-                <svg className="w-4 h-4 text-text-muted shrink-0" fill="none" viewBox="0 0 24 24"
-                     stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
-                </svg>
-              </Link>
-            ))}
+            {stopsForDir.map((s, idx) => {
+              const hasBusHere = filteredBuses.some((b) => doesBusMatchStop(b, s, stopsForDir))
+              const rowContent = (
+                <>
+                  <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">
+                    {s.sequence}
+                  </span>
+                  <span className="flex-1 text-sm text-text-primary truncate">{s.stop_name}</span>
+                  {hasBusHere && (
+                    <span
+                      data-testid={`bus-at-stop-${s.direction}-${s.stop_code}`}
+                      title={t('routes.busHere', 'Otobüs burada')}
+                      className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
+                      style={{ background: s.direction === 'D' ? '#f59e0b' : '#2563eb' }}
+                    />
+                  )}
+                  <span className="text-xs text-text-muted shrink-0">{s.stop_code}</span>
+                  {isInteractive && (
+                    <svg className="w-4 h-4 text-text-muted shrink-0" fill="none" viewBox="0 0 24 24"
+                         stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/>
+                    </svg>
+                  )}
+                </>
+              )
+              if (!isInteractive) {
+                return (
+                  <div
+                    key={`${s.direction}-${s.stop_code}-${idx}`}
+                    data-testid={`embed-route-stop-${s.stop_code}`}
+                    className="card flex items-center gap-3 py-3"
+                  >
+                    {rowContent}
+                  </div>
+                )
+              }
+              return (
+                <Link
+                  key={`${s.direction}-${s.stop_code}-${idx}`}
+                  to={`/stops/${s.stop_code}`}
+                  className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
+                >
+                  {rowContent}
+                </Link>
+              )
+            })}
           </div>
         )}
 
