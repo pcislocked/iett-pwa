@@ -6,6 +6,7 @@ import { api, type Announcement, type MetrobusSummaryResponse } from '@/api/clie
 import { METROBUS_LINES, METROBUS_STATIONS, RAIL_LINE_STYLES } from '@/data/metrobusCorridor'
 import { getLinesServingStation, getMetrobusLineSpec } from '@/utils/metrobusRules'
 import CompactBackButton from '@/components/CompactBackButton'
+import PinnedStopRow from '@/components/PinnedStopRow'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { triggerHaptic } from '@/utils/haptics'
@@ -84,12 +85,8 @@ export default function MetrobusPage() {
       ? initialStationParam
       : null
 
-  const initialLineFromQuery = getMetrobusLineSpec(searchParams.get('line'))?.code ?? null
-
   const [tab, setTab] = useState<MetrobusTab>(() => parseTabParam(searchParams.get('tab')))
-  const [selectedLines, setSelectedLines] = useState<Set<string>>(() =>
-    initialLineFromQuery ? new Set([initialLineFromQuery]) : new Set(ALL_LINE_CODES),
-  )
+  const [selectedLines, setSelectedLines] = useState(() => new Set(ALL_LINE_CODES))
   const [selectedStationIdx, setSelectedStationIdx] = useState<number | null>(validInitialStation)
   const [dayType, setDayType] = useState<'H' | 'C' | 'P'>(() =>
     parseDayParam(searchParams.get('day')),
@@ -442,48 +439,28 @@ export default function MetrobusPage() {
 
                       {/* Expanded Station Detail Strip */}
                       {isSelected && (
-                        <div className="px-4 py-3 bg-surface-card border-b border-[var(--wp-accent)]/60 flex flex-col gap-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-text-primary">
-                              #{station.index} {station.name}
-                            </span>
-                            {station.transfers && station.transfers.length > 0 && (
-                              <span className="inline-flex items-center gap-1 shrink-0">
-                                {station.transfers.map((code) => (
-                                  <RailTransferBadge key={code} code={code} />
-                                ))}
-                              </span>
-                            )}
-                          </div>
-                          <div role="group" aria-labelledby="metrobus-timetables" className="flex flex-wrap items-center gap-1.5">
-                            <span id="metrobus-timetables" className="text-sm text-text-secondary">
-                              {t('metrobus.openClassicRoute', { defaultValue: 'Saatler →' })}
-                            </span>
-                            {servingLines.map((l) => (
-                              <Link
-                                key={l.code}
-                                to={`/routes/${l.code}`}
-                                className="px-2 py-1.5 text-sm font-mono font-bold text-black hover:opacity-85"
-                                style={{ background: l.color }}
-                              >
-                                {l.code}
-                              </Link>
-                            ))}
-                          </div>
-                          <div className="flex items-center gap-2 pt-1 text-xs">
-                            <Link
-                              to={`/stops/${station.platformCodes[0]}`}
-                              className="px-2.5 py-1.5 bg-surface-muted border border-surface-border text-text-secondary hover:text-text-primary"
-                            >
-                              ← {t('metrobus.europeDirection', { defaultValue: 'Beylikdüzü Yönü' })} ({station.platformCodes[0]})
-                            </Link>
-                            <Link
-                              to={`/stops/${station.platformCodes[1]}`}
-                              className="px-2.5 py-1.5 bg-surface-muted border border-surface-border text-text-secondary hover:text-text-primary"
-                            >
-                              {t('metrobus.anatoliaDirection', { defaultValue: 'Söğütlüçeşme Yönü' })} ({station.platformCodes[1]}) →
-                            </Link>
-                          </div>
+                        <div
+                          role="group"
+                          aria-label={station.name}
+                          className="flex flex-col divide-y divide-surface-border bg-surface-card border-b border-[var(--wp-accent)]/60"
+                        >
+                          <p className="px-4 py-2 text-sm text-text-secondary whitespace-nowrap overflow-x-auto no-scrollbar">
+                            {servingLines.map((line) => line.code).join(' · ')}
+                          </p>
+                          <PinnedStopRow
+                            compact
+                            skipDetailFetch
+                            dcode={station.platformCodes[0]}
+                            icon="←"
+                            nick={t('metrobus.europeDirection', { defaultValue: 'Beylikdüzü Yönü' })}
+                          />
+                          <PinnedStopRow
+                            compact
+                            skipDetailFetch
+                            dcode={station.platformCodes[1]}
+                            icon="→"
+                            nick={t('metrobus.anatoliaDirection', { defaultValue: 'Söğütlüçeşme Yönü' })}
+                          />
                         </div>
                       )}
                     </div>

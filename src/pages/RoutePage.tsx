@@ -529,7 +529,7 @@ export default function RoutePage() {
           <div className="border-t border-surface-border/70 bg-surface-muted/40">
             <div className="max-w-2xl mx-auto px-4 py-2 flex items-center justify-between gap-2 text-xs">
               <Link
-                to={isMetrobus ? `/metrobus?line=${encodeURIComponent(hatKodu.toUpperCase())}` : '/uzuncayir'}
+                to={isMetrobus ? '/metrobus' : '/uzuncayir'}
                 className="w-full flex items-center justify-between gap-2 text-[var(--wp-accent)] hover:underline font-semibold"
               >
                 <span>

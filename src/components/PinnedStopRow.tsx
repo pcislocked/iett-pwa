@@ -21,6 +21,7 @@ interface PinnedStopRowProps {
   preloadedDetail?: StopDetail | null
   preloadedLoading?: boolean
   skipAutoFetch?: boolean
+  skipDetailFetch?: boolean  // Fixed platform labels need arrivals only.
 }
 
 /**
@@ -46,6 +47,7 @@ export default function PinnedStopRow({
   preloadedDetail,
   preloadedLoading = false,
   skipAutoFetch = false,
+  skipDetailFetch = false,
 }: PinnedStopRowProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -55,6 +57,7 @@ export default function PinnedStopRow({
   const needsNameBackfill = isPlaceholderStopName(nick, dcode)
   const shouldFetchDetail =
     !skipAutoFetch &&
+    !skipDetailFetch &&
     !preloadedDetail &&
     (directionProp == null || needsNameBackfill)
 

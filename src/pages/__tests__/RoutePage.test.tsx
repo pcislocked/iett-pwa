@@ -39,6 +39,20 @@ vi.mock('react-leaflet', () => ({
 }))
 
 describe('RoutePage', () => {
+  it('links from 34G to the full Metrobüs corridor without setting a filter', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/34G']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('link', { name: /Metrobüs özel sayfası/ })).toHaveAttribute('href', '/metrobus')
+  })
+
   it('keeps the embedded UK route separate from the main app and its favorite actions', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
