@@ -307,6 +307,8 @@
     "requestGpsModal": "GPS İzni İste",
     "revokeGpsModal": "İzni Geri Al (Sahte Konum Kullan)",
     "gpsRevokePersistFailed": "Konum izni bu oturum için iptal edildi ancak tarayıcı depolamasına kaydedilemedi. Sayfayı yenilemeden önce depolama alanı açın veya uygulama verilerini sıfırlayın.",
+    "saveFailed": "Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.",
+    "nukeFailed": "Bazı uygulama verileri silinemedi. Lütfen tekrar deneyin veya tarayıcı site verilerini manuel olarak temizleyin.",
     "privacyPolicy": "Gizlilik Politikası",
     "timestampMode": "Güncelleme Zamanı Gösterimi",
     "timestampBoth": "Her İkisi (2 dk önce - 14:05)",

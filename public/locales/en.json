@@ -307,6 +307,8 @@
     "requestGpsModal": "Request GPS Permission",
     "revokeGpsModal": "Revoke Permission (Use Mock Location)",
     "gpsRevokePersistFailed": "Location permission was revoked for this session, but could not be saved to browser storage. Free up storage space or reset app data before reloading.",
+    "saveFailed": "Settings could not be saved to browser storage. Check available storage and try again.",
+    "nukeFailed": "Some app data could not be deleted. Please try again or clear site data from your browser settings.",
     "privacyPolicy": "Privacy Policy",
     "timestampMode": "Timestamp Display Mode",
     "timestampBoth": "Both (2 mins ago - 14:05)",

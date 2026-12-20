@@ -307,6 +307,8 @@
     "requestGpsModal": "⠀",
     "revokeGpsModal": "⠀",
     "gpsRevokePersistFailed": "⠀",
+    "saveFailed": "⠀",
+    "nukeFailed": "⠀",
     "privacyPolicy": "⠀",
     "timestampMode": "⠀",
     "timestampBoth": "⠀",

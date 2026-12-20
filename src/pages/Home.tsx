@@ -1,7 +1,13 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PinnedStopRow from '@/components/PinnedStopRow'
-import { PINNED_STOPS_MAX, useUserPrefs, type PinnedStop } from '@/hooks/useUserPrefs'
+import {
+  PINNED_STOPS_MAX,
+  hasActivePersistedPrefsKey,
+  reconcileLiveConsentForGeolocation,
+  useUserPrefs,
+  type PinnedStop,
+} from '@/hooks/useUserPrefs'
 import { useRecentSearches } from '@/hooks/useRecentSearches'
 import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
@@ -243,6 +249,18 @@ export default function Home() {
       setApiError(null)
       return
     }
+    // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
+    // unnotified cross-tab revocation or factory reset never resends old real GPS coordinates.
+    if (
+      prefs.gpsConsent === 'granted' &&
+      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+    ) {
+      nearbyAbortRef.current?.abort()
+      setNearbyStops([])
+      setApiLoading(false)
+      setApiError(null)
+      return
+    }
     nearbyAbortRef.current?.abort()
     const abort = new AbortController()
     nearbyAbortRef.current = abort
@@ -268,7 +286,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location, t])
+  }, [location, prefs.gpsConsent, t])
 
   useEffect(() => {
     fetchNearby()

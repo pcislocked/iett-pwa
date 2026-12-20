@@ -1,31 +1,48 @@
-import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+import {
+  getConsentGeneration,
+  getResetGeneration,
+  subscribeAppReset,
+} from '@/utils/appResetBus'
+
+export type EphemeralCoordsSource = 'gps' | 'manual'
 
 interface EphemeralCoordsEntry {
   lat: number
   lon: number
   resetGen: number
+  consentGen: number
+  source: EphemeralCoordsSource
 }
 
 const MAX_ENTRIES = 16
 const coordsRegistry = new Map<string, EphemeralCoordsEntry>()
-let resetSubscribed = false
+let unsubReset: (() => void) | null = null
 let tokenSeq = 0
 
 function ensureResetSubscription(): void {
-  if (resetSubscribed) return
-  resetSubscribed = true
-  subscribeAppReset(() => {
-    coordsRegistry.clear()
+  if (unsubReset) return
+  unsubReset = subscribeAppReset(() => {
+    clearEphemeralMapCoords()
   })
+}
+
+function detachResetSubscriptionIfEmpty(): void {
+  if (coordsRegistry.size > 0 || !unsubReset) return
+  unsubReset()
+  unsubReset = null
 }
 
 /**
  * Store transient map-to-nearby coordinates in JS heap memory ONLY and return an
  * opaque token safe to place in React Router history state.
- * Because coordinates never enter browser history or web storage, both factory
- * reset and full document reload automatically invalidate all previous tokens.
+ * Preserves GPS vs manual provenance so GPS-centered handoffs expire on consent
+ * revocation as well as factory reset and document reload.
  */
-export function registerEphemeralMapCoords(lat: number, lon: number): string {
+export function registerEphemeralMapCoords(
+  lat: number,
+  lon: number,
+  source: EphemeralCoordsSource = 'manual',
+): string {
   ensureResetSubscription()
   tokenSeq += 1
   const rand = Math.random().toString(36).slice(2, 10)
@@ -34,6 +51,8 @@ export function registerEphemeralMapCoords(lat: number, lon: number): string {
     lat,
     lon,
     resetGen: getResetGeneration(),
+    consentGen: getConsentGeneration(),
+    source,
   })
   while (coordsRegistry.size > MAX_ENTRIES) {
     const oldestKey = coordsRegistry.keys().next().value
@@ -44,26 +63,33 @@ export function registerEphemeralMapCoords(lat: number, lon: number): string {
 }
 
 /**
- * Resolve an opaque history token back to coordinates if and only if it still
- * exists in the current document's in-memory registry and matches the current
- * app reset generation.
+ * Resolve an opaque history token back to coordinates and provenance if and only if
+ * it still exists in the current document's in-memory registry and matches current
+ * reset/consent generations.
  */
 export function readEphemeralMapCoords(
   token: string | null | undefined,
-): { lat: number; lon: number } | null {
+): { lat: number; lon: number; source: EphemeralCoordsSource; consentGen: number } | null {
   if (!token || typeof token !== 'string') return null
   const entry = coordsRegistry.get(token)
   if (!entry) return null
   if (
     entry.resetGen !== getResetGeneration() ||
+    (entry.source === 'gps' && entry.consentGen !== getConsentGeneration()) ||
     !Number.isFinite(entry.lat) ||
     !Number.isFinite(entry.lon) ||
     (entry.lat === 0 && entry.lon === 0)
   ) {
     coordsRegistry.delete(token)
+    detachResetSubscriptionIfEmpty()
     return null
   }
-  return { lat: entry.lat, lon: entry.lon }
+  return {
+    lat: entry.lat,
+    lon: entry.lon,
+    source: entry.source,
+    consentGen: entry.consentGen,
+  }
 }
 
 /**
@@ -71,4 +97,5 @@ export function readEphemeralMapCoords(
  */
 export function clearEphemeralMapCoords(): void {
   coordsRegistry.clear()
+  detachResetSubscriptionIfEmpty()
 }

@@ -177,6 +177,7 @@ export default function WelcomeOnboardingModal({
     geoHandleRef.current = startGuardedGeolocation({
       isStillValid: () => isMountedRef.current && gpsReqIdRef.current === reqId,
       onRejected: () => {
+        if (!isMountedRef.current || gpsReqIdRef.current !== reqId) return
         geoHandleRef.current = null
         setIsLocating(false)
       },

@@ -192,6 +192,7 @@ export function useLocationManager() {
         requestSeqRef.current === seq &&
         consentRef.current === 'granted',
       onRejected: () => {
+        if (!isMountedRef.current || requestSeqRef.current !== seq) return
         releaseIfCurrent()
         setGpsFix(null)
       },

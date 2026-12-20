@@ -14,7 +14,12 @@ import { api, type NearbyStop as ApiNearbyStop } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
-import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
+import {
+  useUserPrefs,
+  prefersReducedMotionFromBrowser,
+  hasActivePersistedPrefsKey,
+  reconcileLiveConsentForGeolocation,
+} from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
@@ -311,8 +316,8 @@ export default function NearbyPage() {
         lat: stateCoords.lat,
         lon: stateCoords.lon,
         resetGen: liveResetGen,
-        consentGen: liveConsentGen,
-        source: 'manual',
+        consentGen: stateCoords.consentGen,
+        source: stateCoords.source,
       }
     }
 
@@ -509,6 +514,9 @@ export default function NearbyPage() {
     }
   }, [prefs.gpsConsent, consentGeneration, overrideLocation, showLocationModal, modalInitialFromGps])
 
+  const isUsingGpsDerivedCoords =
+    (!activeOverride && prefs.gpsConsent === 'granted') || activeOverride?.source === 'gps'
+
   // ── React to LocationManager ─────────────────────────────────────────────
   useEffect(() => {
     if (effectiveLat == null || effectiveLon == null) {
@@ -518,6 +526,13 @@ export default function NearbyPage() {
       setPhase('idle')
       return
     }
+    if (
+      isUsingGpsDerivedCoords &&
+      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+    ) {
+      nearbyAbortRef.current?.abort()
+      return
+    }
     nearbyAbortRef.current?.abort()
     const controller = new AbortController()
     nearbyAbortRef.current = controller
@@ -525,10 +540,18 @@ export default function NearbyPage() {
     return () => {
       controller.abort()
     }
-  }, [effectiveLat, effectiveLon, fetchNearby])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby])
 
   const refetchWithCurrentLocation = useCallback(async () => {
     if (effectiveLat != null && effectiveLon != null) {
+      if (
+        isUsingGpsDerivedCoords &&
+        !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+      ) {
+        nearbyAbortRef.current?.abort()
+        setOverrideLocation((prev) => (prev?.source === 'gps' ? null : prev))
+        return
+      }
       nearbyAbortRef.current?.abort()
       const controller = new AbortController()
       nearbyAbortRef.current = controller
@@ -536,7 +559,7 @@ export default function NearbyPage() {
       return
     }
     requestLocation?.()
-  }, [effectiveLat, effectiveLon, fetchNearby, requestLocation])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, requestLocation])
 
 
   // ── Shared header ────────────────────────────────────────────────────────────

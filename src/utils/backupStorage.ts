@@ -314,9 +314,14 @@ function validateAndMergePrefsFields(
   for (const k of knownPresentKeys) {
     if (k === 'favStops' && normalizedFavStops !== undefined) {
       mergedRaw.favStops = normalizedFavStops
-    } else if (k === 'gpsConsent' && rawPrefs.gpsConsent === null) {
-      // Legacy v2 exports wrote gpsConsent: null; preserve existing explicit consent if already set
-      mergedRaw.gpsConsent = currentPrefs.gpsConsent !== 'pending' ? currentPrefs.gpsConsent : 'pending'
+    } else if (
+      k === 'gpsConsent' &&
+      (rawPrefs.gpsConsent === null || rawPrefs.gpsConsent === 'pending')
+    ) {
+      // Never let an undecided ('pending' / legacy null) backup consent reverse an explicit
+      // in-app denial (or explicit existing consent choice).
+      mergedRaw.gpsConsent =
+        currentPrefs.gpsConsent !== 'pending' ? currentPrefs.gpsConsent : 'pending'
     } else {
       mergedRaw[k] = rawPrefs[k]
     }
@@ -332,12 +337,19 @@ function validateAndMergePrefsFields(
       : hasFullProfileFields
         ? true
         : currentPrefs.onboardingCompleted
+  // Imported backups that complete onboarding with undecided ('pending') consent must NOT
+  // enter the pre-v0.5.1 browser-permission auto-grant migration path; default safely to 'denied'.
+  const resolvedGpsConsent =
+    resolvedOnboardingCompleted && coercedFromMerged.gpsConsent === 'pending'
+      ? 'denied'
+      : coercedFromMerged.gpsConsent
 
   return {
     ok: true,
     coerced: {
       ...coercedFromMerged,
       onboardingCompleted: resolvedOnboardingCompleted,
+      gpsConsent: resolvedGpsConsent,
     },
     knownPresentKeys,
   }
@@ -354,7 +366,10 @@ function readPersistedFavoritesStrict(): { ok: true; favorites: Favorite[] } | {
   if (raw === null) return { ok: true, favorites: [] }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return { ok: true, favorites: [] }
+    if (!Array.isArray(parsed)) {
+      // Malformed/non-array existing payload must not be silently treated as empty and overwritten.
+      return { ok: false }
+    }
     const valid: Favorite[] = []
     for (const item of parsed) {
       if (!isPlainObject(item) || typeof item.name !== 'string') continue
@@ -370,7 +385,7 @@ function readPersistedFavoritesStrict(): { ok: true; favorites: Favorite[] } | {
     }
     return { ok: true, favorites: valid }
   } catch {
-    return { ok: true, favorites: [] }
+    return { ok: false }
   }
 }
 

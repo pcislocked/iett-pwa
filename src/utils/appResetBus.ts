@@ -10,11 +10,59 @@ type StorageListener = (e: StorageEvent) => void
 
 const resetListeners = new Set<ResetListener>()
 const storageListeners = new Set<StorageListener>()
+const seenBroadcastResetIds = new Set<string>()
+const MAX_SEEN_RESET_IDS = 32
 
 let resetGeneration = 0
 let consentGeneration = 0
 let initialized = false
 let channel: BroadcastChannel | null = null
+
+const CORE_PERSISTED_KEYS = ['iett-prefs', 'iett_favorites', 'iett_settings', 'iett_recent'] as const
+
+export function markLocalResetBroadcastId(resetId: string): void {
+  if (!resetId) return
+  seenBroadcastResetIds.add(resetId)
+  while (seenBroadcastResetIds.size > MAX_SEEN_RESET_IDS) {
+    const oldest = seenBroadcastResetIds.values().next().value
+    if (oldest === undefined) break
+    seenBroadcastResetIds.delete(oldest)
+  }
+}
+
+function reconcileStorageListenersFromLive(): boolean {
+  let sawAnyPersisted = false
+  const liveEntries: Array<[string, string]> = []
+  for (const key of CORE_PERSISTED_KEYS) {
+    try {
+      const val = localStorage.getItem(key)
+      if (val !== null) {
+        sawAnyPersisted = true
+        liveEntries.push([key, val])
+      }
+    } catch {
+      // ignore storage read error
+    }
+  }
+  if (!sawAnyPersisted) return false
+
+  // Delayed BroadcastChannel reset arrived after newer persisted writes were committed.
+  // Clear obsolete tab-local session data without discarding newer persisted hook state,
+  // and reconcile subscribers directly from live localStorage.
+  clearAppOwnedSessionStorage()
+  stripUrlLocationParams()
+  for (const [key, val] of liveEntries) {
+    const ev = new StorageEvent('storage', { key, newValue: val })
+    for (const listener of Array.from(storageListeners)) {
+      try {
+        listener(ev)
+      } catch {
+        // ignore subscriber errors
+      }
+    }
+  }
+  return true
+}
 
 function stripUrlLocationParams(): void {
   if (typeof window === 'undefined' || !window.history?.replaceState) return
@@ -100,7 +148,11 @@ function handleWindowStorage(e: StorageEvent): void {
   }
 }
 
-function handleWindowReset(): void {
+function handleWindowReset(e?: Event): void {
+  const detailId = (e as CustomEvent<{ id?: string }> | undefined)?.detail?.id
+  if (typeof detailId === 'string' && detailId) {
+    markLocalResetBroadcastId(detailId)
+  }
   notifyReset()
 }
 
@@ -115,6 +167,14 @@ function ensureAttached(): void {
       channel = new BroadcastChannel(APP_RESET_CHANNEL)
       channel.onmessage = (ev) => {
         if (ev.data?.type === 'reset') {
+          const resetId = typeof ev.data?.id === 'string' ? ev.data.id : ''
+          if (resetId) {
+            if (seenBroadcastResetIds.has(resetId)) return
+            markLocalResetBroadcastId(resetId)
+          }
+          if (reconcileStorageListenersFromLive()) {
+            return
+          }
           notifyReset()
         }
       }

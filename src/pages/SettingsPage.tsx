@@ -16,6 +16,7 @@ import {
   saveSettings,
 } from '@/utils/settings'
 import {
+  reconcileRemoteResetIfNeeded,
   useUserPrefs,
   type ConsentMutationGuard,
   type StopMapSplitMode,
@@ -284,6 +285,8 @@ export default function SettingsPage() {
   const [importNotice, setImportNotice] = useState<string | null>(null)
   const [showConsentModal, setShowConsentModal] = useState(false)
   const [gpsPersistWarning, setGpsPersistWarning] = useState<string | null>(null)
+  const [settingsSaveError, setSettingsSaveError] = useState<string | null>(null)
+  const [nukeError, setNukeError] = useState<string | null>(null)
   const [showWelcomeModal, setShowWelcomeModal] = useState(false)
   const [showNukeConfirm, setShowNukeConfirm] = useState(false)
   const [resetAnnouncementsOk, setResetAnnouncementsOk] = useState(false)
@@ -400,7 +403,18 @@ export default function SettingsPage() {
       statusTimer.current = null
     }
     setShowNukeConfirm(false)
-    await nukeAllAppData(queryClient)
+    setNukeError(null)
+    const nukeResult = await nukeAllAppData(queryClient)
+    if (!nukeResult.ok) {
+      busyOpRef.current = 'idle'
+      setNukeError(
+        t('settings.nukeFailed', {
+          defaultValue:
+            'Bazı uygulama verileri silinemedi. Lütfen tekrar deneyin veya tarayıcı site verilerini manuel olarak temizleyin.',
+        }),
+      )
+      return
+    }
     window.location.replace('/')
   }
 
@@ -409,15 +423,20 @@ export default function SettingsPage() {
 
   const isMounted = useRef(true)
   const lastSavedRef = useRef<string>(JSON.stringify(settings))
+  const apiBaseDirtyRef = useRef(false)
+  const refreshDirtyRef = useRef(false)
 
   const syncFromStorageWithoutPersist = useCallback((isFullReset: boolean) => {
     const fresh = loadSettings()
     lastSavedRef.current = JSON.stringify(fresh)
+    apiBaseDirtyRef.current = false
+    refreshDirtyRef.current = false
     setSettings(fresh)
     setApiBaseDraft(fresh.apiBase)
     setApiBaseError(false)
     setRefreshDraft(String(fresh.refreshInterval))
     setSaved(false)
+    setSettingsSaveError(null)
     if (savedBadgeTimer.current) {
       clearTimeout(savedBadgeTimer.current)
       savedBadgeTimer.current = null
@@ -437,9 +456,9 @@ export default function SettingsPage() {
       setNearbyMaxError(false)
       setShowConsentModal(false)
       setGpsPersistWarning(null)
+      setNukeError(null)
       setShowWelcomeModal(false)
       setShowNukeConfirm(false)
-      setGpsPersistWarning(null)
     }
   }, [])
 
@@ -477,58 +496,109 @@ export default function SettingsPage() {
 
   // Merge single-field commits onto fresh loadSettings() so another tab's deleted
   // API endpoint can never be resurrected by an unrelated edit in this tab.
-  const commitSettingsPatch = useCallback((partial: Partial<Settings>) => {
-    const base = loadSettings()
-    const next: Settings = {
-      ...base,
-      ...partial,
-      apiBase: sanitizeApiBase(partial.apiBase !== undefined ? partial.apiBase : base.apiBase),
-      refreshInterval: clampRefreshInterval(
-        partial.refreshInterval !== undefined ? partial.refreshInterval : base.refreshInterval,
-      ),
-      autoLocate: partial.autoLocate !== undefined ? Boolean(partial.autoLocate) : base.autoLocate,
-    }
-    const serialized = JSON.stringify(next)
-    if (serialized === lastSavedRef.current && serialized === JSON.stringify(base)) {
+  const commitSettingsPatch = useCallback(
+    (partial: Partial<Settings>) => {
+      if (reconcileRemoteResetIfNeeded()) {
+        syncFromStorageWithoutPersist(true)
+        return
+      }
+      const base = loadSettings()
+      const next: Settings = {
+        ...base,
+        ...partial,
+        apiBase: sanitizeApiBase(partial.apiBase !== undefined ? partial.apiBase : base.apiBase),
+        refreshInterval: clampRefreshInterval(
+          partial.refreshInterval !== undefined ? partial.refreshInterval : base.refreshInterval,
+        ),
+        autoLocate: partial.autoLocate !== undefined ? Boolean(partial.autoLocate) : base.autoLocate,
+      }
+      const serialized = JSON.stringify(next)
+      if (serialized === lastSavedRef.current && serialized === JSON.stringify(base)) {
+        setSettings(next)
+        return
+      }
+      const persisted = saveSettings(next)
+      if (!persisted) {
+        if (savedBadgeTimer.current) {
+          clearTimeout(savedBadgeTimer.current)
+          savedBadgeTimer.current = null
+        }
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
+        return
+      }
+      lastSavedRef.current = serialized
+      setSettingsSaveError(null)
       setSettings(next)
-      return
-    }
-    saveSettings(next)
-    lastSavedRef.current = serialized
-    setSettings(next)
-    setSaved(true)
-    if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
-    savedBadgeTimer.current = setTimeout(() => {
-      savedBadgeTimer.current = null
-      setSaved(false)
-    }, 1500)
-  }, [])
+      setSaved(true)
+      if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
+      savedBadgeTimer.current = setTimeout(() => {
+        savedBadgeTimer.current = null
+        setSaved(false)
+      }, 1500)
+    },
+    [syncFromStorageWithoutPersist, t],
+  )
 
   const commitApiBaseDraft = useCallback(() => {
+    if (reconcileRemoteResetIfNeeded()) {
+      syncFromStorageWithoutPersist(true)
+      return
+    }
+    // Blurring an unedited field must NEVER resurrect a remotely deleted or updated endpoint.
+    if (!apiBaseDirtyRef.current) {
+      const fresh = loadSettings()
+      if (fresh.apiBase !== apiBaseDraft) {
+        setApiBaseDraft(fresh.apiBase)
+        setSettings(fresh)
+        lastSavedRef.current = JSON.stringify(fresh)
+      }
+      return
+    }
     if (!isValidApiBaseInput(apiBaseDraft)) {
       setApiBaseError(true)
       setSaved(false)
       return
     }
     const sanitized = sanitizeApiBase(apiBaseDraft)
+    apiBaseDirtyRef.current = false
     setApiBaseError(false)
     setApiBaseDraft(sanitized)
     const currentCommitted = loadSettings().apiBase
     if (sanitized !== currentCommitted) {
       commitSettingsPatch({ apiBase: sanitized })
     }
-  }, [apiBaseDraft, commitSettingsPatch])
+  }, [apiBaseDraft, commitSettingsPatch, syncFromStorageWithoutPersist])
 
   const commitRefreshDraft = useCallback(() => {
+    if (reconcileRemoteResetIfNeeded()) {
+      syncFromStorageWithoutPersist(true)
+      return
+    }
+    if (!refreshDirtyRef.current) {
+      const fresh = loadSettings()
+      if (String(fresh.refreshInterval) !== refreshDraft) {
+        setRefreshDraft(String(fresh.refreshInterval))
+        setSettings(fresh)
+        lastSavedRef.current = JSON.stringify(fresh)
+      }
+      return
+    }
     const base = loadSettings()
     const clamped = clampRefreshInterval(
       refreshDraft.trim() === '' ? base.refreshInterval : refreshDraft,
     )
+    refreshDirtyRef.current = false
     setRefreshDraft(String(clamped))
     if (clamped !== base.refreshInterval) {
       commitSettingsPatch({ refreshInterval: clamped })
     }
-  }, [refreshDraft, commitSettingsPatch])
+  }, [refreshDraft, commitSettingsPatch, syncFromStorageWithoutPersist])
 
   const selectLanguage = useCallback(
     (code: (typeof LANGUAGES)[number]['code']) => {
@@ -1653,9 +1723,11 @@ export default function SettingsPage() {
                 }
                 onChange={(e) => {
                   const raw = e.target.value
+                  apiBaseDirtyRef.current = true
                   setApiBaseDraft(raw)
                   setApiBaseError(!isValidApiBaseInput(raw))
                   setSaved(false)
+                  setSettingsSaveError(null)
                 }}
                 onBlur={commitApiBaseDraft}
                 onKeyDown={(e) => {
@@ -1696,8 +1768,10 @@ export default function SettingsPage() {
                 value={refreshDraft}
                 onChange={(e) => {
                   const raw = e.target.value
+                  refreshDirtyRef.current = true
                   setRefreshDraft(raw)
                   setSaved(false)
+                  setSettingsSaveError(null)
                 }}
                 onBlur={commitRefreshDraft}
                 onKeyDown={(e) => {
@@ -1719,6 +1793,15 @@ export default function SettingsPage() {
                 </p>
               )}
             </div>
+            {settingsSaveError && (
+              <p
+                role="alert"
+                data-testid="settings-save-error"
+                className="text-xs font-medium text-red-700 dark:text-red-400"
+              >
+                {settingsSaveError}
+              </p>
+            )}
           </section>
 
           <section className="card rounded-2xl flex flex-col gap-3" aria-labelledby="sub-advanced-backup">
@@ -1770,6 +1853,23 @@ export default function SettingsPage() {
             <p className="text-xs text-text-muted leading-relaxed">
               {t('settings.nukeAllDesc')}
             </p>
+            {nukeError && (
+              <div
+                role="alert"
+                data-testid="nuke-error-alert"
+                className="px-3 py-2.5 rounded-xl text-xs font-medium bg-red-50 text-red-900 border border-red-300 dark:bg-red-950/50 dark:text-red-200 dark:border-red-800/60 flex flex-col gap-2"
+              >
+                <p>{nukeError}</p>
+                <button
+                  type="button"
+                  data-testid="nuke-retry-btn"
+                  onClick={() => { void handleNukeEverything() }}
+                  className="self-start px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-700 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                >
+                  {t('common.retry', { defaultValue: 'Tekrar Dene' })}
+                </button>
+              </div>
+            )}
             <button
               type="button"
               data-testid="nuke-all-btn"

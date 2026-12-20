@@ -77,7 +77,7 @@ export function sanitizeApiBase(url: string): string {
   return ''
 }
 
-export function saveSettings(settings: Settings): void {
+export function saveSettings(settings: Settings): boolean {
   try {
     const sanitized: Settings = {
       ...settings,
@@ -86,7 +86,8 @@ export function saveSettings(settings: Settings): void {
       autoLocate: Boolean(settings.autoLocate),
     }
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(sanitized))
+    return true
   } catch {
-    /* ignore QuotaExceededError / SecurityError (private mode, storage disabled) */
+    return false
   }
 }

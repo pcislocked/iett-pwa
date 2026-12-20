@@ -12,10 +12,14 @@ function getVisibleFocusables(root: HTMLElement): HTMLElement[] {
   })
 }
 
+const MODAL_BACK_KEYS = new Set(['Escape', 'Backspace', 'GoBack', 'BrowserBack', 'XF86Back'])
+
 export interface UseModalFocusTrapOptions {
   /** Element to receive initial focus (supports tabIndex={-1} headings). */
   initialFocusRef?: RefObject<HTMLElement | null>
-  /** Called when Escape is pressed and no nested escape trap consumes it first. */
+  /** Optional explicit element to restore focus to on close/unmount (preferred over stale/unmounted activeElement). */
+  restoreFocusRef?: RefObject<HTMLElement | null>
+  /** Called when Escape / hardware Back is pressed and no nested escape trap consumes it first. */
   onEscape?: () => void
   /** Re-apply initialFocusRef whenever this value changes (e.g. step transitions). */
   focusKey?: string | number
@@ -27,17 +31,18 @@ export interface UseModalFocusTrapOptions {
  * Shared accessible modal focus manager:
  * - Moves focus into the dialog on open (including programmatic headings)
  * - Contains Tab and Shift+Tab cleanly even when a non-tabbable heading/container holds focus
- * - Respects nested `[data-dpad-escape-trap="true"]` widgets before handling Escape
- * - Restores focus to the opener element on close/unmount
+ * - Respects nested `[data-dpad-escape-trap="true"]` widgets before handling Back/Escape
+ * - Restores focus to the opener element (or explicit restoreFocusRef) on close/unmount
  */
 export function useModalFocusTrap(
   dialogRef: RefObject<HTMLElement | null>,
   isOpen = true,
   options?: UseModalFocusTrapOptions,
 ): void {
-  const { initialFocusRef, onEscape, focusKey, restoreFocus = true } = options ?? {}
+  const { initialFocusRef, restoreFocusRef, onEscape, focusKey, restoreFocus = true } = options ?? {}
   const onEscapeRef = useRef(onEscape)
   const initialFocusRefRef = useRef(initialFocusRef)
+  const restoreFocusRefRef = useRef(restoreFocusRef)
 
   useEffect(() => {
     onEscapeRef.current = onEscape
@@ -46,6 +51,10 @@ export function useModalFocusTrap(
   useEffect(() => {
     initialFocusRefRef.current = initialFocusRef
   }, [initialFocusRef])
+
+  useEffect(() => {
+    restoreFocusRefRef.current = restoreFocusRef
+  }, [restoreFocusRef])
 
   // Save & restore opener focus across open/close lifecycle
   useEffect(() => {
@@ -58,9 +67,15 @@ export function useModalFocusTrap(
     target?.focus()
 
     return () => {
-      if (restoreFocus && prev instanceof HTMLElement && document.contains(prev)) {
-        prev.focus()
-      }
+      if (!restoreFocus) return
+      const explicitTarget = restoreFocusRefRef.current?.current
+      const fallbackTarget =
+        explicitTarget && document.contains(explicitTarget) && explicitTarget !== document.body
+          ? explicitTarget
+          : prev instanceof HTMLElement && document.contains(prev) && prev !== document.body
+            ? prev
+            : null
+      fallbackTarget?.focus()
     }
   }, [dialogRef, isOpen, restoreFocus])
 
@@ -77,17 +92,26 @@ export function useModalFocusTrap(
     target?.focus()
   }, [dialogRef, focusKey, isOpen])
 
-  // Capture-phase keyboard handler for focus containment & Escape
+  // Capture-phase keyboard handler for focus containment & Back/Escape keys
   useEffect(() => {
     if (!isOpen) return
     const handleKeyDown = (e: KeyboardEvent) => {
       const dialog = dialogRef.current
       if (!dialog) return
 
-      if (e.key === 'Escape') {
+      if (MODAL_BACK_KEYS.has(e.key)) {
         if (e.defaultPrevented) return
+        const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        if (
+          e.key === 'Backspace' &&
+          activeEl &&
+          (activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.isContentEditable)
+        ) {
+          return
+        }
         // Yield to nested interactive escape traps inside the dialog (e.g. MockLocationPicker D-pad pan)
-        const activeEl = document.activeElement instanceof Element ? document.activeElement : null
         const targetEl = e.target instanceof Element ? e.target : null
         const innerTrap =
           (activeEl?.closest('[data-dpad-escape-trap="true"]') ??

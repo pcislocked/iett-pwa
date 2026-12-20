@@ -37,28 +37,31 @@ function isValidFavorite(item: unknown): item is Favorite {
   return false
 }
 
-function parseFavoritesRaw(raw: string | null): Favorite[] {
-  if (!raw) return []
+type FavoritesReadResult =
+  | { status: 'missing'; favorites: Favorite[] }
+  | { status: 'ok'; favorites: Favorite[] }
+  | { status: 'error' }
+
+function loadStrict(): FavoritesReadResult {
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem(KEY)
+  } catch {
+    return { status: 'error' }
+  }
+  if (raw === null) return { status: 'missing', favorites: [] }
   try {
     const parsed: unknown = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter(isValidFavorite) : []
+    if (!Array.isArray(parsed)) return { status: 'error' }
+    return { status: 'ok', favorites: parsed.filter(isValidFavorite) }
   } catch {
-    return []
-  }
-}
-
-function loadWithMeta(): { favorites: Favorite[]; hasKey: boolean } {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (raw === null) return { favorites: [], hasKey: false }
-    return { favorites: parseFavoritesRaw(raw), hasKey: true }
-  } catch {
-    return { favorites: [], hasKey: false }
+    return { status: 'error' }
   }
 }
 
 function load(): Favorite[] {
-  return loadWithMeta().favorites
+  const res = loadStrict()
+  return res.status === 'ok' ? res.favorites : []
 }
 
 function save(favs: Favorite[]): boolean {
@@ -109,10 +112,13 @@ export function useFavorites() {
   }, [favorites])
 
   useEffect(() => {
-    const { hasKey } = loadWithMeta()
-    hadStoredFavKeyRef.current = hasKey || activeFavKeyKnown
-    if (hadStoredFavKeyRef.current) {
-      activeFavKeyKnown = true
+    const res = loadStrict()
+    if (res.status !== 'error') {
+      const hasKey = res.status === 'ok'
+      hadStoredFavKeyRef.current = hasKey || activeFavKeyKnown
+      if (hadStoredFavKeyRef.current) {
+        activeFavKeyKnown = true
+      }
     }
     hadPrefsKeyRef.current = hasPersistedPrefsKey()
   }, [])
@@ -128,9 +134,11 @@ export function useFavorites() {
     const unsubStorage = subscribeStorageChange((e) => {
       if (e.key === null || e.key === KEY) {
         // Reconcile against live storage so delayed/superseded StorageEvents never overwrite newer writes
-        const live = loadWithMeta()
-        sync({ favorites: live.favorites, hasPersistedKey: live.hasKey })
-        activeFavKeyKnown = live.hasKey
+        const live = loadStrict()
+        if (live.status === 'error') return
+        const hasKey = live.status === 'ok'
+        sync({ favorites: live.favorites, hasPersistedKey: hasKey })
+        activeFavKeyKnown = hasKey
       }
       if (e.key === 'iett-prefs' && e.newValue !== null) {
         hadPrefsKeyRef.current = true
@@ -144,10 +152,12 @@ export function useFavorites() {
     })
 
     const onFavoritesSync = () => {
-      const live = loadWithMeta()
+      const live = loadStrict()
+      if (live.status === 'error') return
+      const hasKey = live.status === 'ok'
       hadPrefsKeyRef.current = hasPersistedPrefsKey()
-      activeFavKeyKnown = live.hasKey
-      sync({ favorites: live.favorites, hasPersistedKey: live.hasKey })
+      activeFavKeyKnown = hasKey
+      sync({ favorites: live.favorites, hasPersistedKey: hasKey })
     }
     window.addEventListener('iett:favorites-sync', onFavoritesSync)
 
@@ -181,12 +191,17 @@ export function useFavorites() {
       hadPrefsKeyRef.current = true
     }
 
-    const live = loadWithMeta()
+    const live = loadStrict()
+    // Never overwrite existing favorites if storage cannot be read reliably or contains invalid data
+    if (live.status === 'error') {
+      return
+    }
+    const hasKey = live.status === 'ok'
     const wasFavoritedInUi = favoritesRef.current.some((f) => sameItem(f, item))
 
     // If another tab deleted favorites before StorageEvent arrived and user clicked to remove,
     // reconcile to empty without recreating the deleted key.
-    if (!live.hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown) && wasFavoritedInUi) {
+    if (!hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown) && wasFavoritedInUi) {
       hadStoredFavKeyRef.current = false
       activeFavKeyKnown = false
       favoritesRef.current = []
@@ -203,7 +218,7 @@ export function useFavorites() {
         : [...livePrev, item]
 
     const ok = save(next)
-    const hasPersistedKey = ok || live.hasKey
+    const hasPersistedKey = ok || hasKey
     hadStoredFavKeyRef.current = hasPersistedKey
     favoritesRef.current = next
     setFavorites(next)
@@ -230,8 +245,12 @@ export function useFavorites() {
       return
     }
 
-    const live = loadWithMeta()
-    if (!live.hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown)) {
+    const live = loadStrict()
+    if (live.status === 'error') {
+      return
+    }
+    const hasKey = live.status === 'ok'
+    if (!hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown)) {
       hadStoredFavKeyRef.current = false
       activeFavKeyKnown = false
       favoritesRef.current = []
@@ -249,7 +268,7 @@ export function useFavorites() {
     const next = [...orderedExisting, ...newlyAddedRemotely]
 
     const ok = save(next)
-    const hasPersistedKey = ok || live.hasKey
+    const hasPersistedKey = ok || hasKey
     hadStoredFavKeyRef.current = hasPersistedKey
     favoritesRef.current = next
     setFavorites(next)

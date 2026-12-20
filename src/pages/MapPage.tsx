@@ -18,7 +18,12 @@ import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstant
 import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
 import { formatGpsTimestamp } from '@/utils/dateUtils'
-import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
+import {
+  hasActivePersistedPrefsKey,
+  prefersReducedMotionFromBrowser,
+  reconcileLiveConsentForGeolocation,
+  useUserPrefs,
+} from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
@@ -226,7 +231,11 @@ export default function MapPage() {
   const [stopPins, setStopPins] = useState<Record<string, { lat: number; lon: number }>>({})
   const [mapZoom, setMapZoom] = useState(11)
   const [mapCenter, setMapCenter] = useState<L.LatLng | null>(null)
-  const [lastSearchedCenter, setLastSearchedCenter] = useState<{ lat: number; lon: number } | null>(null)
+  const [lastSearchedCenter, setLastSearchedCenter] = useState<{
+    lat: number
+    lon: number
+    source: 'gps' | 'manual'
+  } | null>(null)
   const [areaStops, setAreaStops] = useState<NearbyStop[]>([])
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
@@ -236,6 +245,9 @@ export default function MapPage() {
       areaAbortRef.current?.abort()
     }
   }, [])
+
+  const latestGpsLocationRef = useRef<[number, number] | null>(null)
+  const latestGpsConsentRef = useRef(prefs.gpsConsent)
 
   const handleSearchAreaStops = useCallback(async () => {
     const map = mapRef.current
@@ -250,10 +262,26 @@ export default function MapPage() {
       const bounds = map.getBounds()
       const viewportRadius = Math.round(center.distanceTo(bounds.getNorthEast()))
       const radius = Math.min(2500, Math.max(400, viewportRadius))
+      const gpsLoc = latestGpsLocationRef.current
+      const isGpsCentered =
+        latestGpsConsentRef.current === 'granted' &&
+        gpsLoc !== null &&
+        Math.abs(center.lat - gpsLoc[0]) < 0.002 &&
+        Math.abs(center.lng - gpsLoc[1]) < 0.002
+      if (
+        isGpsCentered &&
+        !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+      ) {
+        return
+      }
       const stops = await api.stops.nearby(center.lat, center.lng, 1000, radius, { signal: controller.signal })
       if (!controller.signal.aborted) {
         setAreaStops(stops)
-        setLastSearchedCenter({ lat: center.lat, lon: center.lng })
+        setLastSearchedCenter({
+          lat: center.lat,
+          lon: center.lng,
+          source: isGpsCentered ? 'gps' : 'manual',
+        })
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return
@@ -382,6 +410,14 @@ export default function MapPage() {
 
   // Location Manager for GPS Button
   const { location, loading: gpsLoading, fixRevision, requestLocation } = useLocationManager()
+
+  useEffect(() => {
+    latestGpsLocationRef.current = prefs.gpsConsent === 'granted' ? location : null
+    latestGpsConsentRef.current = prefs.gpsConsent
+    if (prefs.gpsConsent !== 'granted') {
+      setLastSearchedCenter((prev) => (prev?.source === 'gps' ? null : prev))
+    }
+  }, [location, prefs.gpsConsent])
 
   // Compute Display Buses
   const displayBuses = useMemo(() => {
@@ -574,6 +610,13 @@ export default function MapPage() {
       setNearbyStops([])
       return
     }
+    if (
+      prefs.gpsConsent === 'granted' &&
+      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+    ) {
+      setNearbyStops([])
+      return
+    }
     setNearbyStops([])
     const controller = new AbortController()
     gpsNearbyAbortRef.current = controller
@@ -585,7 +628,7 @@ export default function MapPage() {
     return () => {
       controller.abort()
     }
-  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq])
+  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq, prefs.gpsConsent])
 
   const dpadTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
@@ -1016,9 +1059,18 @@ export default function MapPage() {
               <button
                 onClick={() => {
                   if (lastSearchedCenter) {
+                    if (
+                      lastSearchedCenter.source === 'gps' &&
+                      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+                    ) {
+                      setLastSearchedCenter(null)
+                      setAreaStops([])
+                      return
+                    }
                     const mapAreaToken = registerEphemeralMapCoords(
                       lastSearchedCenter.lat,
                       lastSearchedCenter.lon,
+                      lastSearchedCenter.source,
                     )
                     navigate('/nearby', {
                       state: { mapAreaToken },

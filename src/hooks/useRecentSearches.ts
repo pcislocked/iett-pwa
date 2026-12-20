@@ -3,7 +3,13 @@ import {
   getResetGeneration,
   subscribeAppReset,
   subscribeStorageChange,
+  triggerAppResetSync,
 } from '@/utils/appResetBus'
+import {
+  hasActivePersistedPrefsKey,
+  hasPersistedPrefsKey,
+  reconcileRemoteResetIfNeeded,
+} from '@/hooks/useUserPrefs'
 
 const KEY = 'iett_recent'
 const MAX = 25
@@ -61,8 +67,17 @@ function broadcastRecents(items: RecentSearch[]): void {
   })
 }
 
+function safeHasRecentKey(): boolean {
+  try {
+    return localStorage.getItem(KEY) !== null
+  } catch {
+    return false
+  }
+}
+
 export function addRecent(item: RecentSearch) {
   cancelPendingRecentTimer()
+  if (reconcileRemoteResetIfNeeded()) return
   try {
     const prev = getRecent().filter((r) => !(r.kind === item.kind && r.code === item.code))
     const next = [item, ...prev].slice(0, MAX)
@@ -75,8 +90,9 @@ export function addRecent(item: RecentSearch) {
 
 /**
  * Defer recent-search persistence past exit animation so exiting view never jumps 1 frame.
- * Guarded by reset generation and independent reset subscription so a cross-tab reset
- * cancels the deferred write even if the originating page/hook has already unmounted.
+ * Guarded by reset generation, live storage reset reconciliation, and independent reset
+ * subscription so an unnotified cross-tab reset or storage clear cancels the deferred write
+ * even if notifications have not yet arrived or the originating page has unmounted.
  */
 export function scheduleAddRecent(item: RecentSearch, delayMs: number) {
   cancelPendingRecentTimer()
@@ -85,12 +101,23 @@ export function scheduleAddRecent(item: RecentSearch, delayMs: number) {
     return
   }
   const scheduledResetGen = getResetGeneration()
+  const hadPrefsAtSchedule = hasActivePersistedPrefsKey()
+  const hadRecentsAtSchedule = safeHasRecentKey()
   pendingRecentUnsubReset = subscribeAppReset(() => {
     cancelPendingRecentTimer()
   })
   pendingRecentTimer = setTimeout(() => {
     cancelPendingRecentTimer()
     if (getResetGeneration() !== scheduledResetGen) return
+    if (reconcileRemoteResetIfNeeded()) return
+    if (hadPrefsAtSchedule && !hasPersistedPrefsKey()) {
+      triggerAppResetSync()
+      return
+    }
+    if (hadRecentsAtSchedule && !safeHasRecentKey()) {
+      broadcastRecents([])
+      return
+    }
     addRecent(item)
   }, delayMs)
 }

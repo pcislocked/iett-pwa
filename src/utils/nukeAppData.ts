@@ -198,11 +198,26 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
   }
 }
 
-function broadcastAppReset(): void {
+export interface NukeAppDataResult {
+  ok: boolean
+  remainingKeys: string[]
+}
+
+const CRITICAL_NUKE_KEYS = [
+  'iett-prefs',
+  'iett_favorites',
+  'iett_settings',
+  'iett_recent',
+  'iett_dismissed_pwa_announcements',
+  'iett_seen_single_pwa_announcements',
+  'iett-onboarding-pending',
+] as const
+
+function broadcastAppReset(resetId: string): void {
   resetPreBootstrapFootprint()
   if (typeof window !== 'undefined') {
     try {
-      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT))
+      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT, { detail: { id: resetId } }))
     } catch {
       // ignore
     }
@@ -210,7 +225,7 @@ function broadcastAppReset(): void {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel(APP_RESET_CHANNEL)
-      channel.postMessage({ type: 'reset', ts: Date.now() })
+      channel.postMessage({ type: 'reset', id: resetId, ts: Date.now() })
       channel.close()
     } catch {
       // ignore
@@ -225,7 +240,11 @@ export function clearAppOwnedSessionStorage(): void {
         isAppOwnedSessionStorageKey,
       )
       for (const key of ownedSessionKeys) {
-        window.sessionStorage.removeItem(key)
+        try {
+          window.sessionStorage.removeItem(key)
+        } catch {
+          // continue attempting remaining session keys
+        }
       }
     }
   } catch {
@@ -237,26 +256,45 @@ export function clearAppOwnedSessionStorage(): void {
  * Wipe ONLY iett-pwa-owned local state (localStorage keys, sessionStorage keys,
  * React Query cache, named runtime Cache Storage entries, and app-owned Workbox
  * IndexedDB expiration metadata) so unrelated apps hosted on the same origin
- * remain untouched, and notify all open tabs/hooks to clear in-memory state.
+ * remain untouched, verify critical deletions succeeded, and notify all open tabs/hooks.
  */
-export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const ownedLocalKeys = collectStorageKeys(window.localStorage).filter(
-        isAppOwnedLocalStorageKey,
-      )
-      for (const key of ownedLocalKeys) {
+export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeAppDataResult> {
+  const keysToVerify = new Set<string>(CRITICAL_NUKE_KEYS)
+  const failedKeys = new Set<string>()
+
+  if (typeof window !== 'undefined' && window.localStorage) {
+    let ownedLocalKeys: string[] = []
+    try {
+      ownedLocalKeys = collectStorageKeys(window.localStorage).filter(isAppOwnedLocalStorageKey)
+    } catch {
+      ownedLocalKeys = [...CRITICAL_NUKE_KEYS]
+    }
+    for (const key of ownedLocalKeys) {
+      keysToVerify.add(key)
+    }
+    for (const key of keysToVerify) {
+      try {
         window.localStorage.removeItem(key)
+      } catch {
+        failedKeys.add(key)
       }
     }
-  } catch {
-    // Ignore storage access errors in restricted contexts
+    for (const key of keysToVerify) {
+      try {
+        if (window.localStorage.getItem(key) !== null) {
+          failedKeys.add(key)
+        }
+      } catch {
+        failedKeys.add(key)
+      }
+    }
   }
 
   clearAppOwnedSessionStorage()
 
+  const resetId = `rst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   // Notify in-memory hooks in this tab and other tabs immediately after storage wipe
-  broadcastAppReset()
+  broadcastAppReset(resetId)
 
   try {
     queryClient?.clear()
@@ -271,5 +309,11 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
     ])
   } catch {
     // Ignore cache storage errors
+  }
+
+  const remainingKeys = Array.from(failedKeys)
+  return {
+    ok: remainingKeys.length === 0,
+    remainingKeys,
   }
 }

@@ -191,6 +191,7 @@ function BusDetailSheet({
   stopLat,
   stopLon,
   stopName: _stopName,
+  restoreFocusRef,
   onClose,
 }: {
   arrival: Arrival
@@ -198,6 +199,7 @@ function BusDetailSheet({
   stopLat: number
   stopLon: number
   stopName: string
+  restoreFocusRef?: React.RefObject<HTMLElement | null>
   onClose: () => void
 }) {
   const navigate = useNavigate()
@@ -217,6 +219,7 @@ function BusDetailSheet({
 
   useModalFocusTrap(dialogRef, true, {
     initialFocusRef: closeBtnRef,
+    restoreFocusRef,
     onEscape: onClose,
   })
 
@@ -578,6 +581,8 @@ export default function StopPage() {
     embedConfig.enabled && embedConfig.routes.length > 0 ? new Set(embedConfig.routes) : new Set(),
   )
   const stopMapRef = useRef<L.Map | null>(null)
+  const stopMapDpadTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const busSheetOpenerRef = useRef<HTMLElement | null>(null)
   const location = useLocation()
   const [showAnnouncements, setShowAnnouncements] = useState(false)
   const [announcementIndex, setAnnouncementIndex] = useState(0)
@@ -654,7 +659,27 @@ export default function StopPage() {
     }
   }, [actionsMenuOpen])
 
-  const handleCloseBusSheet = useCallback(() => setSelectedArrival(null), [])
+  const handleCloseBusSheet = useCallback(() => {
+    const opener = busSheetOpenerRef.current
+    busSheetOpenerRef.current = null
+    const target =
+      opener && document.contains(opener) && opener !== document.body
+        ? opener
+        : stopMapDpadTriggerRef.current && document.contains(stopMapDpadTriggerRef.current)
+          ? stopMapDpadTriggerRef.current
+          : null
+    if (target) {
+      target.focus()
+    }
+    setSelectedArrival(null)
+    if (target) {
+      window.setTimeout(() => {
+        if (document.contains(target) && document.activeElement !== target) {
+          target.focus()
+        }
+      }, 0)
+    }
+  }, [])
 
   // Android-style pixel split-screen state (minimum usable pane sizes + collapse thresholds)
   const [splitContainerHeight, setSplitContainerHeight] = useState(0)
@@ -1166,9 +1191,12 @@ export default function StopPage() {
         lat: b.latitude,
         lon: b.longitude,
         kind: 'bus' as const,
-        onSelect: () => {
+        onSelect: (triggerEl) => {
           const matched = arrivalByKapino.get(b.kapino) ?? null
-          if (matched) setSelectedArrival(matched)
+          if (matched) {
+            busSheetOpenerRef.current = triggerEl ?? stopMapDpadTriggerRef.current
+            setSelectedArrival(matched)
+          }
         },
       }))
   }, [filteredRouteBuses, arrivalByKapino])
@@ -1652,7 +1680,12 @@ export default function StopPage() {
                   <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
                 </div>
                 <div className="absolute top-2 right-2 z-[1000] pointer-events-auto max-w-[calc(100%-3rem)]">
-                  <MapDpadControls mapRef={stopMapRef} pins={dpadMapPins} compact />
+                  <MapDpadControls
+                    mapRef={stopMapRef}
+                    pins={dpadMapPins}
+                    triggerRef={stopMapDpadTriggerRef}
+                    compact
+                  />
                 </div>
               </>
             )}
@@ -1740,14 +1773,14 @@ export default function StopPage() {
               <div
                 role="alert"
                 data-testid="stop-announcements-error"
-                className="w-full card flex items-center justify-between gap-2 text-sm text-amber-400/90 font-medium border-amber-900/40 bg-amber-950/15"
+                className="w-full card flex items-center justify-between gap-2 text-sm text-amber-900 border-amber-300 bg-amber-50 dark:text-amber-300 font-medium dark:border-amber-900/40 dark:bg-amber-950/25"
               >
                 <span>⚠️ {t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
                 {isInteractive && (
                   <button
                     type="button"
                     onClick={() => { void refetchAnns() }}
-                    className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 transition-colors"
+                    className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 dark:text-amber-300 transition-colors"
                   >
                     {t('common.retry', 'Tekrar Dene')}
                   </button>
@@ -2139,6 +2172,7 @@ export default function StopPage() {
             stopLat={stopDetail.latitude}
             stopLon={stopDetail.longitude}
             stopName={stopName}
+            restoreFocusRef={busSheetOpenerRef}
             onClose={handleCloseBusSheet}
           />
         )}

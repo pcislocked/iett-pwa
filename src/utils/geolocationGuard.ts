@@ -67,6 +67,7 @@ export function startGuardedGeolocation(
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     queueMicrotask(() => {
+      if (cancelled) return
       if (isValid()) {
         options.onError(null, guard)
       } else {
@@ -85,6 +86,7 @@ export function startGuardedGeolocation(
 
   navigator.geolocation.getCurrentPosition(
     (pos) => {
+      if (cancelled) return
       if (!isValid()) {
         options.onRejected?.()
         return
@@ -92,6 +94,7 @@ export function startGuardedGeolocation(
       options.onSuccess(pos, guard)
     },
     (err) => {
+      if (cancelled) return
       if (!isValid()) {
         options.onRejected?.()
         return
