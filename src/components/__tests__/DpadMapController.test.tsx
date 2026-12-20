@@ -72,4 +72,18 @@ describe('D-pad map', () => {
     unmount()
     expect(map.off).toHaveBeenCalledWith('moveend zoomend resize', expect.any(Function))
   })
+
+  it('accepts shifted zoom keys on keyboard layouts without a numpad', () => {
+    function Host() {
+      return <div className="leaflet-container"><DpadMapController /></div>
+    }
+    render(<Host />)
+    const button = screen.getByRole('button', { name: 'Haritaya gir' })
+    button.focus()
+    press('Enter', 'Enter')
+    fireEvent.keyDown(button, { key: '+', shiftKey: true })
+    fireEvent.keyDown(button, { key: '_', shiftKey: true })
+    expect(map.zoomIn).toHaveBeenCalled()
+    expect(map.zoomOut).toHaveBeenCalled()
+  })
 })

@@ -103,7 +103,7 @@ describe('SettingsPage', () => {
     expect(screen.getByTestId('settings-menu-language')).toHaveTextContent('Türkçe')
     expect(screen.getByTestId('settings-menu-map')).toHaveTextContent('Sahte konum')
     expect(screen.getByTestId('settings-changelog-link')).toHaveAttribute('href', '/changelog')
-    expect(screen.getByRole('link', { name: /Gizlilik Politikası/ })).toHaveAttribute('href', 'https://pcislocked.net/kvkk#iett-pwa')
+    expect(screen.getByRole('link', { name: /Gizlilik Politikası/ })).toHaveAttribute('href', '/privacy')
     expect(screen.getByRole('link', { name: /GitHub/ })).toHaveAttribute('href', 'https://github.com/pcislocked/iett-pwa')
     expect(screen.getByRole('link', { name: /CC BY 4.0/ })).toHaveAttribute('href', 'https://data.ibb.gov.tr/license')
     // Sub-menu controls are not dumped onto the root hub
@@ -229,5 +229,16 @@ describe('SettingsPage', () => {
     renderSettings('/settings/advanced')
     fireEvent.click(screen.getByTestId('factory-reset-btn'))
     expect(screen.getByTestId('factory-reset-dialog')).toBeInTheDocument()
+  })
+
+  it('traps focus and closes factory reset confirmation with Escape', () => {
+    renderSettings('/settings/advanced')
+    const opener = screen.getByTestId('factory-reset-btn')
+    fireEvent.click(opener)
+    const dialog = screen.getByTestId('factory-reset-dialog')
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByTestId('factory-reset-dialog')).toBeNull()
+    expect(opener).toHaveFocus()
   })
 })

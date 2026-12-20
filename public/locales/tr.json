@@ -634,7 +634,7 @@
     "featureTweakTitle": "Her ekranda, istediğiniz gibi",
     "featureTweakDesc": "İsterseniz televizyonunuzu durak ekranı yapın, isterseniz tuşlu asker telefonundan girin. İkisinin arasındaki şeylerde de muhtemelen çalışacaktır.",
     "locationStepTitle": "Yakın durakları nasıl bulalım?",
-    "locationStepDesc": "Konum izni verirseniz koordinatlarınız yalnızca yakın durakları bulmak için iett-middle üzerinden İETT'ye iletilir; uygulamanın veritabanına kaydedilmez.",
+    "locationStepDesc": "Konum izni verirseniz koordinatlarınız yakın durakları bulmak için iett-middle'e gönderilir. Middle önce kendi güncel durak dizinini kullanır; yalnızca gerekli veri yerel önbellekte yoksa ilgili İETT kaynağına iletir. Uygulamanın veritabanına konum geçmişi kaydedilmez.",
     "locationStepMockNote": "GPS paylaşmak istemezseniz sorun yok — varsayılan konumla devam edip Ayarlar'dan haritada istediğiniz noktayı seçebilirsiniz.",
     "privacyHighlight": "Hesap, kullanıcı veritabanı, reklam veya röntgenleyen analitik yok. Tercihleriniz tarayıcınızda kalır.",
     "privacyLogsNote": "Standart güvenlik ve DDoS kayıtlarında IP adresiniz ve istek adresi en fazla 14 gün tutulabilir. Kimliğinizle ilişkilendirilmez.",

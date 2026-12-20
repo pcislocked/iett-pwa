@@ -95,6 +95,21 @@ describe('RoutePage', () => {
     expect(await screen.findByRole('link', { name: /TEST/ })).toHaveAttribute('href', '/embed/stops/220601' + query)
     expect(screen.queryByTestId('map-container')).toBeNull()
   })
+
+  it('keeps split embed maps pinned while each route pane scrolls below', async () => {
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([{
+      direction: 'G', route_code: '15TY_G', sequence: 1, stop_code: '220601',
+      stop_name: 'TEST', latitude: 41, longitude: 29, district: null,
+    }])
+    renderBoard('?interactive=1&map=split&mapHeight=45')
+    const map = await screen.findByTestId('map-container')
+    expect(map.closest('[style*="height: 45%"]')).toBeTruthy()
+    expect(map.closest('[class~="overflow-hidden"]')).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Duraklar' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    const stopLink = await screen.findByRole('link', { name: /TEST/ })
+    expect(stopLink.closest('[class~="overflow-y-auto"]')).toBeTruthy()
+  })
   it('replaces the old Uzunçayır link without dropping kiosk options', async () => {
     function LocationProbe() {
       const location = useLocation()

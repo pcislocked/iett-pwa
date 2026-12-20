@@ -70,7 +70,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 
 - **Core:** React 18 + Vite + TypeScript
 - **Styling:** Vanilla CSS + Tailwind CSS (özel tema token'ları)
-- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite) Basemaps
+- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
 - **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
 - **Animations:** Framer Motion (Modal & Backdrop transition)
 - **API Client:** `iett-middle` REST API (Fetch + AbortController stabilization)
@@ -146,7 +146,7 @@ docker run --rm -p 8080:80 iett-pwa:latest
   [İBB Açık Veri Lisansı](https://data.ibb.gov.tr/license) uyarınca:  
   > **Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir.**
 - **Gizlilik Politikası & KVKK:** Üyelik ve veritabanı bulunmamaktadır. Detaylı KVKK ve veri işleme politikası için:  
-  [https://pcislocked.net/kvkk/#iett-pwa](https://pcislocked.net/kvkk/#iett-pwa)
+  [Uygulama içi gizlilik politikası](/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
 
 ---
 
@@ -204,7 +204,7 @@ Frontend component of a three-repository stack:
 
 - **Core:** React 18 + Vite + TypeScript
 - **Styling:** Vanilla CSS + Tailwind CSS (custom theme tokens)
-- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite)
+- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
 - **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
 - **Animations:** Framer Motion
 - **API Client:** `iett-middle` REST API (Fetch + `AbortController` stabilization)
@@ -274,5 +274,5 @@ docker run --rm -p 8080:80 iett-pwa:latest
   Under the [IBB Open Data License](https://data.ibb.gov.tr/license):  
   > **Contains public sector information licensed under CC BY 4.0.**
 - **Privacy Policy & KVKK:** Zero accounts, zero user database. Full data & privacy policy:  
-  [https://pcislocked.net/kvkk/#iett-pwa](https://pcislocked.net/kvkk/#iett-pwa)
+  [In-app privacy policy](/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)
 

@@ -614,11 +614,11 @@ export default function RoutePage() {
       )}
 
       {/* Body */}
-      <div className={`flex-1 min-h-0 overscroll-contain ${locked ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+      <div className={`flex-1 min-h-0 overscroll-contain ${locked || split || mapOnly ? 'overflow-hidden' : 'overflow-y-auto'}`}>
       <div className={mapOnly || split ? 'h-full flex flex-col' : 'max-w-2xl w-full mx-auto px-4 pb-6 pt-2'}>
 
         {/* Timetable tab */}
-        {tab === 'schedule' && <div className={split ? 'shrink-0 px-4' : undefined}>{isUk ? (
+        {tab === 'schedule' && <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2' : undefined}>{isUk ? (
           <UkTimetableView
             schedule={schedule ?? null}
             scheduleError={scheduleError ? String(scheduleError) : null}
@@ -747,7 +747,7 @@ export default function RoutePage() {
 
         {/* Stops tab */}
         {tab === 'stops' && (
-          <div className="flex flex-col gap-1">
+          <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2 flex flex-col gap-1' : 'flex flex-col gap-1'}>
             {!isUk && (
               <div className="px-1 mt-1 relative z-[9999]">
                 <VariantSelect
@@ -813,7 +813,7 @@ export default function RoutePage() {
 
         {/* Alerts tab */}
         {tab === 'alerts' && (
-          <div className="flex flex-col gap-3">
+          <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2 flex flex-col gap-3' : 'flex flex-col gap-3'}>
             {!announcements && !announcementsError && <p className="text-text-secondary text-sm">{t('common.loading')}</p>}
             {!announcements && announcementsError && (
               <ErrorRetry message={t('common.error', 'Duyurular yüklenemedi')} onRetry={refreshAnnouncements} />

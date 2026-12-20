@@ -326,7 +326,7 @@ export default function WelcomeOnboardingModal({
                 {t('onboarding.continueWithoutGps')}
               </button>
               <a
-                href="https://pcislocked.net/kvkk/#iett-pwa"
+                href="/privacy"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full text-center text-xs text-text-secondary hover:text-brand-400 underline decoration-slate-600 underline-offset-2 transition-colors pt-1"

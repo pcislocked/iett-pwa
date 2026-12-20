@@ -100,7 +100,7 @@ export function DpadMapController({ stops, buses, onStop, onBus, onPickCenter }:
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLButtonElement>) {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+    if (e.altKey || e.ctrlKey || e.metaKey) return
     const delta = arrows[e.key]
     if (e.key === 'Enter' || e.key === ' ') {
       if (!e.repeat) activate()

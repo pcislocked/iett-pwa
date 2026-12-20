@@ -18,6 +18,7 @@ import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
 import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import SearchPage from '@/pages/SearchPage'
+import PrivacyPolicyPage from '@/pages/PrivacyPolicyPage'
 
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
 const RoutePage = lazyWithRetry(() => import('@/pages/RoutePage'))
@@ -73,6 +74,7 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/share-target"    element={<LazyRoute><ShareTargetPage /></LazyRoute>} />
       <Route path="/announcements"   element={<LazyRoute><AnnouncementsPage /></LazyRoute>} />
       <Route path="/changelog"       element={<LazyRoute><ChangelogPage /></LazyRoute>} />
+      <Route path="/privacy"         element={<PrivacyPolicyPage />} />
     </Routes>
   )
 }
@@ -268,7 +270,7 @@ function AppShell() {
       <InstallPromptContext.Provider value={install}>
         <AnimatedMain />
       </InstallPromptContext.Provider>
-      {!hideAppBar && <AppBar />}
+      {!hideAppBar && location.pathname !== '/privacy' && <AppBar />}
     </div>
   )
 }

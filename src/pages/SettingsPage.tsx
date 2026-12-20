@@ -20,6 +20,7 @@ import { useMapTiles } from '@/hooks/useMapTiles'
 import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
 import { DpadMapController } from '@/components/DpadMapController'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
 
@@ -233,10 +234,23 @@ export default function SettingsPage() {
     setMapColorFilter,
   } = useUserPrefs()
   const [showResetModal, setShowResetModal] = useState(false)
+  const resetDialogRef = useRef<HTMLDivElement>(null)
+  const resetCancelRef = useRef<HTMLButtonElement>(null)
+  const resetOpenerRef = useRef<HTMLButtonElement>(null)
   const [resetting, setResetting] = useState(false)
   const [resetFailed, setResetFailed] = useState(false)
   const resetController = useRef<AbortController | null>(null)
   useEffect(() => () => resetController.current?.abort(), [])
+  useModalFocusTrap(resetDialogRef, showResetModal, {
+    initialFocusRef: resetCancelRef,
+    restoreFocusRef: resetOpenerRef,
+    onEscape: () => {
+      if (!resetting) {
+        setShowResetModal(false)
+        setResetFailed(false)
+      }
+    },
+  })
   const [showWelcomeModal, setShowWelcomeModal] = useState(false)
 
   const handleFactoryReset = async () => {
@@ -960,6 +974,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 data-testid="factory-reset-btn"
+                ref={resetOpenerRef}
                 onClick={() => setShowResetModal(true)}
                 className="py-2.5 px-3 rounded-xl text-xs font-bold border border-red-500/50 bg-red-950/40 text-red-300 hover:bg-red-900/50 transition-colors w-full"
               >
@@ -996,6 +1011,7 @@ export default function SettingsPage() {
       {showResetModal && (
         <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
           <div
+            ref={resetDialogRef}
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="factory-reset-modal-title"
@@ -1015,6 +1031,7 @@ export default function SettingsPage() {
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
+                ref={resetCancelRef}
                 disabled={resetting}
                 onClick={() => { setShowResetModal(false); setResetFailed(false) }}
                 className="flex-1 py-2 text-xs font-semibold border border-surface-border bg-surface-muted text-text-primary"

@@ -129,7 +129,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
                 {t('nearby.denyPermission')}
               </button>
               <a
-                href="https://pcislocked.net/kvkk#iett-pwa"
+                href="/privacy"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full text-center text-xs text-text-muted hover:text-brand-400 underline decoration-slate-600 underline-offset-2 transition-colors pt-1"

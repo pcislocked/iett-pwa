@@ -99,8 +99,8 @@ export default function SettingsMenu({ language, gpsConsent }: {
           title={t('settings.changelog')} subtitle={t('announcements.changelogDesc')}>
           <path d="M3 5v5h5M3 10a9 9 0 1 1 1.8 7.5M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
         </MenuRow>
-        <MenuRow to="https://pcislocked.net/kvkk#iett-pwa" color="#ed3b52"
-          title={t('settings.privacyPolicy')} subtitle="pcislocked.net">
+        <MenuRow to="/privacy" color="#ed3b52"
+          title={t('settings.privacyPolicy')} subtitle="İETT PWA">
           <path fillRule="evenodd" d="M12 2a6 6 0 0 0-6 6v2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2V8a6 6 0 0 0-6-6Zm0 2.5A3.5 3.5 0 0 1 15.5 8v2h-7V8A3.5 3.5 0 0 1 12 4.5Zm0 9a1.7 1.7 0 0 0-1 3.1V19h2v-2.4a1.7 1.7 0 0 0-1-3.1Z" />
         </MenuRow>
         <MenuRow to="https://github.com/pcislocked/iett-pwa" color="#59677b"
