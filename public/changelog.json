@@ -2,6 +2,25 @@
   "updatedAt": "2026-12-20",
   "releases": [
     {
+      "version": "0.5.0.4",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "Ana Sayfa / Favoriler İçin HTTP/2 Bağlantı ve Hız Limiti Kalibrasyonu",
+        "en": "Home & Favorites HTTP/2 Connection and Rate-Limit Calibration"
+      },
+      "changes": {
+        "tr": [
+          "Çoklu favori/sabit durak bulunan kullanıcıların art arda sayfa yenilemesinde yanlış 429 almaması için genel /v1/ Nginx bağlantı tavanı 64'e, hız limiti 40r/s burst=240'a yükseltildi.",
+          "Canlı hat konumları ve araç sorgulama (/v1/routes/*/buses, /v1/arac/) için sıkı 3r/s burst=15 ve limit_conn 24 koruması korundu."
+        ],
+        "en": [
+          "Raised general /v1/ Nginx connection cap to 64 and burst rate to 40r/s burst=240 so rapid Home/Favorites HTTP/2 refreshes no longer trigger false-positive 429s.",
+          "Preserved tight 3r/s burst=15 and limit_conn 24 protection on live route bus positions and ARAC endpoints."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.4"
+    },
+    {
       "version": "0.5.0.3",
       "date": "2026-12-20",
       "title": {

@@ -3,6 +3,11 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.0.4] - 2026-12-20
+
+### Changed
+- **Home/Favorites HTTP/2 Multiplexing Limit Calibration:** Raised general `/v1/` Nginx `limit_conn` from `24` to `64` and `iett_api_limit` from `20r/s burst=120` to `40r/s burst=240` to eliminate false-positive `429`s during multi-favorite Home refreshes while keeping `/v1/routes/*/buses` and `/v1/arac/` tight at `3r/s burst=15` and `limit_conn 24`.
+
 ## [0.5.0.3] - 2026-12-20
 
 ### Changed
