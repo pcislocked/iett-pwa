@@ -3,6 +3,12 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.0.3] - 2026-12-20
+
+### Changed
+- **CGNAT-Friendly Nginx Rate Limits & Log Hygiene:** Relaxed `iett_api_limit` to `20r/s burst=120`, `iett_live_route_limit` to `3r/s burst=15`, and `limit_conn` to `24` while lowering `limit_req_log_level` / `limit_conn_log_level` to `notice` and rejecting `X-API-Key` requests on the PWA ingress.
+- **In-App Announcement & Agent Docs:** Updated `public/announcements.json` (2-day window highlighting restricted anonymous REST API + new public MCP endpoint), synced `README.md`, and added an External AI Agents & API Consumers section to `AGENTS.md`.
+
 ## [0.5.0] - 2026-12-06
 
 ### Breaking & Behavioral Changes

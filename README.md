@@ -1,5 +1,5 @@
-﻿> **⚠️ Dış API Erişimi Kapatıldı:**
-> Yoğun kötüye kullanım nedeniyle dış erişim kalıcı olarak kapatılmıştır. Normal uygulama kullanımı etkilenmez. Kendi projeleriniz için [iett-middle](https://github.com/pcislocked/iett-middle)'ı kendi sunucunuzda self-host edebilirsiniz.
+﻿> **ℹ️ Kontrollü Dış API & Genel MCP Erişimi:**
+> Kötüye kullanım nedeniyle anonim dış REST API erişimi kapatılmıştır; normal `iett-pwa` kullanımı etkilenmez. Yapay zeka asistanları için hız sınırlı Streamable HTTP MCP uç noktası (`https://iettapi.pcislocked.net/mcp` — rehber: `https://iettapi.pcislocked.net/llms.txt`) açılmıştır. Kendi projeleriniz için [iett-middle](https://github.com/pcislocked/iett-middle)'ı self-host edebilir veya düşük hacimli kişisel/topluluk kullanımı için API anahtarı talep edebilirsiniz.
 
 # iett-pwa
 
@@ -7,7 +7,7 @@
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa)](https://web.dev/progressive-web-apps/)
-[![Version](https://img.shields.io/badge/version-0.5.0.2-orange)](https://github.com/pcislocked/iett-pwa/releases)
+[![Version](https://img.shields.io/badge/version-0.5.0.3-orange)](https://github.com/pcislocked/iett-pwa/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY%204.0-blue)](https://data.ibb.gov.tr/license)
 
 [🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english)

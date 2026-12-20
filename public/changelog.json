@@ -2,6 +2,27 @@
   "updatedAt": "2026-12-20",
   "releases": [
     {
+      "version": "0.5.0.3",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "CGNAT Dostu Hız Limitleri, Log Hijyeni ve MCP Duyurusu",
+        "en": "CGNAT-Friendly Rate Limits, Log Hygiene, and MCP Announcement"
+      },
+      "changes": {
+        "tr": [
+          "Ortak CGNAT/mobil ağlarda eşzamanlı kullanıcıların yanlış 429 almaması için Nginx hız/bağlantı limitleri gevşetildi (genel /v1/ 20r/s burst=120, canlı hat/araç 3r/s burst=15, limit_conn 24).",
+          "Nginx 429/limit_conn log seviyesi notice'e çekilerek Better Stack hata logu gürültüsü azaltıldı ve PWA yüzeyinde harici X-API-Key kullanımı kapatıldı.",
+          "Uygulama içi API duyurusu yeni yapay zeka asistanları için açılan MCP uç noktası (iettapi.pcislocked.net/mcp) bilgisiyle 2 günlük süreli olacak şekilde güncellendi."
+        ],
+        "en": [
+          "Relaxed Nginx rate and connection limits for shared CGNAT/mobile networks (20r/s burst=120 on general /v1/, 3r/s burst=15 on live route/ARAC endpoints, limit_conn 24).",
+          "Lowered Nginx limit_req/limit_conn error log level to notice to cut Better Stack log noise and rejected external X-API-Key headers on the PWA ingress.",
+          "Updated the in-app announcement (2-day window) to reflect the new public MCP endpoint for AI assistants alongside restricted anonymous REST access."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.3"
+    },
+    {
       "version": "0.5.0.2",
       "date": "2026-12-20",
       "title": {

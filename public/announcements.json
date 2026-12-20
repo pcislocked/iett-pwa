@@ -24,11 +24,11 @@
       "id": 20261220,
       "date": "2026-12-20",
       "startDate": "2026-12-20T09:00:00+03:00",
-      "endDate": "2027-01-20T23:59:59+03:00",
-      "title": "Dış API Erişimi Kapatıldı",
+      "endDate": "2026-12-22T23:59:59+03:00",
+      "title": "API Kısıtlaması ve Yeni MCP Desteği",
       "isIgnorable": true,
       "isSingleShow": false,
-      "content": "Yoğun kötüye kullanım nedeniyle dış erişim kalıcı olarak kapatılmıştır. Normal uygulama kullanımı etkilenmez. Kendi projeleriniz için iett-middle'ı kendi sunucunuzda self-host edebilirsiniz."
+      "content": "Kötüye kullanım nedeniyle anonim dış API erişimi kapatılmıştır; normal uygulama kullanımı etkilenmez. Yapay zeka asistanları için iettapi.pcislocked.net/mcp uç noktası açılmıştır. Kendi projeleriniz için iett-middle'ı self-host edebilir veya API anahtarı talep edebilirsiniz."
     }
   ]
 }
