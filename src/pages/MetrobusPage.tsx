@@ -199,7 +199,7 @@ export default function MetrobusPage() {
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Overlap the scroll layer by 1px so fractional zoom cannot expose a row above the sticky filters. */}
       <div className="shrink-0 z-40 bg-surface-card shadow-[0_1px_0_var(--color-surface-card)] ios-top-safe">
-        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+        <div className="page-container px-4 py-3 flex items-center gap-2">
           <CompactBackButton alwaysShow testId="metrobus-back-btn" />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">

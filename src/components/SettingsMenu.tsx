@@ -57,8 +57,8 @@ export default function SettingsMenu({ language, gpsConsent }: {
   return (
     <>
       <header className="relative flex flex-col items-center pb-1 text-center">
-        <CompactBackButton className="absolute left-1.5 top-0" testId="settings-back-btn" />
-        <AppLogo className="mb-1.5 size-14 max-[300px]:size-10" />
+        <CompactBackButton alwaysShow className="absolute left-1 top-0" testId="settings-back-btn" />
+        <AppLogo className="mt-1 mb-1.5 size-14 max-[300px]:size-10" />
         <h1 className="text-xl font-bold leading-6 text-text-primary">{t('nav.settings')}</h1>
         <p className="mt-0.5 text-[13px] leading-[18px] text-text-secondary">
           iett-pwa · v{__APP_VERSION__}

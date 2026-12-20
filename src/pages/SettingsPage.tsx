@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
 import SettingsMenu from '@/components/SettingsMenu'
+import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import WelcomeOnboardingModal, { type OnboardingLocationChoice } from '@/components/WelcomeOnboardingModal'
 import { useTranslation } from 'react-i18next'
@@ -199,7 +200,6 @@ function MockLocationPicker({
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
-  const navigate = useNavigate()
   const { section } = useParams<{ section?: string }>()
   const activeSection: SettingsSection | null =
     section && VALID_SECTIONS.has(section) ? (section as SettingsSection) : null
@@ -344,26 +344,17 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="settings-page ios-top-safe min-h-full shrink-0">
-      <div className="page-container px-3 pt-4 pb-6-safe flex flex-col gap-3">
+    <div className={`settings-page ios-top-safe shrink-0 ${activeSection === null ? 'min-h-[calc(100%+1.5rem)]' : 'min-h-full'}`}>
+      <div className="page-container px-3 pt-3 pb-6-safe flex flex-col gap-3">
       {activeSection === null ? (
         <SettingsMenu language={currentLangOption.label} gpsConsent={prefs.gpsConsent} />
       ) : (
-        <header className="flex items-center gap-2.5 min-h-[44px]">
-          <button
-            type="button"
-            data-testid="settings-sub-back-btn"
-            onClick={() => {
-              triggerHaptic('selection', prefs.hapticFeedback)
-              navigate('/settings')
-            }}
-            aria-label={t('nav.back', { defaultValue: 'Geri' })}
-            className="shrink-0 size-11 -ml-1.5 flex items-center justify-center rounded-full text-text-primary hover:bg-surface-muted transition-colors"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="size-5" aria-hidden="true">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-            </svg>
-          </button>
+        <header className="flex items-center gap-2 pl-1">
+          <CompactBackButton
+            alwaysShow
+            testId="settings-sub-back-btn"
+            onBeforeBack={() => triggerHaptic('selection', prefs.hapticFeedback)}
+          />
           <h1 className="text-xl font-bold text-text-primary">{sectionTitles[activeSection]}</h1>
         </header>
       )}

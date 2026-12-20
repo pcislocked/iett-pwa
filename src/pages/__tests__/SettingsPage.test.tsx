@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, within } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from '@/pages/SettingsPage'
+import AppBar from '@/components/AppBar'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
 
@@ -23,10 +24,14 @@ function renderSettings(initialEntry = '/settings') {
 describe('SettingsPage', () => {
   beforeEach(() => {
     localStorage.clear()
+    vi.stubGlobal('__APP_VERSION__', '1.0.0')
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
   })
 
   it('renders the categorized settings hub and navigates cleanly into sub-menus', () => {
-    vi.stubGlobal('__APP_VERSION__', '1.0.0')
     localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'denied' }))
     renderSettings('/settings')
     expect(screen.getByRole('heading', { name: 'Ayarlar' })).toBeInTheDocument()
@@ -48,7 +53,61 @@ describe('SettingsPage', () => {
     expect(screen.getByTestId('toggle-home-compact-rows')).toBeInTheDocument()
     fireEvent.click(screen.getByTestId('settings-sub-back-btn'))
     expect(screen.getByTestId('settings-menu-language')).toBeInTheDocument()
-    vi.unstubAllGlobals()
+  })
+
+  it.each([false, true])('keeps the hub back button and scroll allowance with hideBottomBar=%s', (hideBottomBar) => {
+    localStorage.setItem('iett-prefs', JSON.stringify({ hideBottomBar }))
+    const { container } = renderSettings()
+    const back = screen.getByTestId('settings-back-btn')
+    expect(back).toHaveAccessibleName('Geri')
+    expect(container.querySelector('.settings-page')).toHaveClass('min-h-[calc(100%+1.5rem)]')
+
+    fireEvent.click(screen.getByTestId('settings-menu-map'))
+    const sectionBack = screen.getByTestId('settings-sub-back-btn')
+    expect(sectionBack).toHaveAccessibleName('Geri')
+    expect(sectionBack.querySelector('svg')?.outerHTML).toEqual(back.querySelector('svg')?.outerHTML)
+    expect(container.querySelector('.settings-page')).toHaveClass('min-h-full')
+  })
+
+  it.each(['header', 'bar', 'settings'])('returns through the hub only once using %s navigation', (source) => {
+    const historyState = vi.spyOn(window.history, 'state', 'get').mockReturnValue({ idx: 1 })
+    try {
+      const { container } = render(
+        <MemoryRouter initialEntries={['/search', '/settings']}>
+          <Routes>
+            <Route path="/search" element={<p>Previous screen</p>} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Routes>
+          <AppBar />
+        </MemoryRouter>,
+      )
+      const bar = within(container.querySelector<HTMLElement>('[data-dpad-bar]')!)
+      expect(screen.getByTestId('settings-back-btn')).toBeVisible()
+      fireEvent.click(screen.getByTestId('settings-menu-language'))
+      fireEvent.click(source === 'header'
+        ? screen.getByTestId('settings-sub-back-btn')
+        : bar.getByRole('button', { name: source === 'bar' ? 'Geri' : 'Ayarlar' }))
+      fireEvent.click(screen.getByTestId('settings-back-btn'))
+      expect(screen.getByText('Previous screen')).toBeInTheDocument()
+    } finally {
+      historyState.mockRestore()
+    }
+  })
+
+  it.each(['/settings/language', '/settings/'])('goes home via the hub on direct entry at %s', (path) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/" element={<p>Home screen</p>} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:section" element={<SettingsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    if (path === '/settings/language') fireEvent.click(screen.getByTestId('settings-sub-back-btn'))
+    fireEvent.click(screen.getByTestId('settings-back-btn'))
+    expect(screen.getByText('Home screen')).toBeInTheDocument()
   })
 
   it('shows a previously hidden bottom bar as off and preserves the saved preference format', () => {
@@ -73,7 +132,6 @@ describe('SettingsPage', () => {
   })
 
   it('resets hidden announcements without rewinding the version banner (BUG-1)', () => {
-    vi.stubGlobal('__APP_VERSION__', '1.0.0')
     localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify([1, 2]))
     localStorage.setItem(SEEN_SINGLE_STORAGE_KEY, JSON.stringify([3]))
     localStorage.setItem(PREVIOUS_VERSION_KEY, '0.5.0')
@@ -90,12 +148,9 @@ describe('SettingsPage', () => {
     expect(localStorage.getItem(SEEN_SINGLE_STORAGE_KEY)).toBeNull()
     expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe('1.0.0')
     expect(screen.getByText('✓ Sıfırlandı')).toBeInTheDocument()
-
-    vi.unstubAllGlobals()
   })
 
   it('allows clearing refreshInterval input without snapping back and clamps on blur', () => {
-    vi.stubGlobal('__APP_VERSION__', '1.0.0')
     renderSettings('/settings/advanced')
 
     const input = screen.getByDisplayValue('20') as HTMLInputElement
@@ -107,14 +162,11 @@ describe('SettingsPage', () => {
     fireEvent.blur(input)
     expect(input.value).toBe('5')
     expect(JSON.parse(localStorage.getItem('iett_settings') || '{}').refreshInterval).toBe(5)
-    vi.unstubAllGlobals()
   })
 
   it('opens factory reset confirmation modal in Advanced sub-menu', () => {
-    vi.stubGlobal('__APP_VERSION__', '1.0.0')
     renderSettings('/settings/advanced')
     fireEvent.click(screen.getByTestId('factory-reset-btn'))
     expect(screen.getByTestId('factory-reset-dialog')).toBeInTheDocument()
-    vi.unstubAllGlobals()
   })
 })

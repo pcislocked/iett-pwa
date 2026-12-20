@@ -1,5 +1,5 @@
-import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useAppBack } from '@/hooks/useAppBack'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 
 export interface CompactBackButtonProps {
@@ -7,40 +7,38 @@ export interface CompactBackButtonProps {
   className?: string
   /** Always render on detail views, regardless of AppBar visibility. */
   alwaysShow?: boolean
+  onBeforeBack?: () => void
 }
 
 /**
  * Shared accessible back button rendered on detail screens (`alwaysShow`) or whenever
  * the bottom AppBar is hidden (ultra-compact viewports / user hideBottomBar pref).
- * Falls back safely to '/' if the page was opened via direct deep-link / reload.
  */
 export default function CompactBackButton({
   testId,
   className = '',
   alwaysShow = false,
+  onBeforeBack,
 }: CompactBackButtonProps) {
   const hideAppBar = useIsAppBarHidden()
-  const navigate = useNavigate()
+  const goBack = useAppBack()
   const { t } = useTranslation()
 
   if (!alwaysShow && !hideAppBar) return null
 
-  const handleBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx
-    if (typeof idx === 'number' && idx > 0) {
-      navigate(-1)
-    } else {
-      navigate('/')
-    }
-  }
+  // Both sizes keep the chevron centered 12px inside the header's content edge.
+  const size = alwaysShow ? 'size-11 -ml-2.5' : 'size-9 max-[300px]:size-8 -ml-1.5'
 
   return (
     <button
       type="button"
       data-testid={testId}
-      onClick={handleBack}
+      onClick={() => {
+        onBeforeBack?.()
+        goBack()
+      }}
       aria-label={t('nav.back', { defaultValue: 'Geri' })}
-      className={`shrink-0 w-9 h-9 max-[300px]:w-8 max-[300px]:h-8 -ml-1.5 flex items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors ${className}`}
+      className={`shrink-0 ${size} flex items-center justify-center rounded-full text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors ${className}`}
     >
       <svg
         viewBox="0 0 24 24"

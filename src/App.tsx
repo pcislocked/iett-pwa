@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route, useLocation, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import OrientationGuard from '@/components/OrientationGuard'
@@ -10,6 +10,7 @@ import { useKioskMode } from '@/hooks/useKioskMode'
 import { useEmbedConfig } from '@/hooks/useEmbedConfig'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
+import { useAppBack } from '@/hooks/useAppBack'
 import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
@@ -212,21 +213,11 @@ function InstallBannerWrapper() {
 }
 
 function AppShell() {
-  const navigate = useNavigate()
+  const goBack = useAppBack()
   const location = useLocation()
   useViewportLock()
   useDpadNavigation({
-    onBack:
-      window.self === window.top && location.pathname !== '/'
-        ? () => {
-            const idx = (window.history.state as { idx?: number } | null)?.idx
-            if (typeof idx === 'number' && idx > 0) {
-              navigate(-1)
-            } else {
-              navigate('/')
-            }
-          }
-        : undefined,
+    onBack: window.self === window.top && location.pathname !== '/' ? goBack : undefined,
   })
   const isKiosk = useKioskMode()
   const embedConfig = useEmbedConfig()

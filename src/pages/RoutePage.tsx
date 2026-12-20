@@ -455,14 +455,8 @@ export default function RoutePage() {
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
         <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
-          <div className="flex items-center justify-between px-4 h-14">
-            <div className="flex items-center gap-3">
-              <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-            </div>
+          <div className="page-container px-4 py-3 flex items-center">
+            <CompactBackButton alwaysShow testId="route-back-btn" />
           </div>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
@@ -497,7 +491,7 @@ export default function RoutePage() {
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* Header */}
       <div className="shrink-0 z-40 bg-surface-card border-b border-surface-muted ios-top-safe">
-        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+        <div className="page-container px-4 py-3 flex items-center gap-2">
           {!isKiosk && <CompactBackButton alwaysShow testId="route-back-btn" />}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">

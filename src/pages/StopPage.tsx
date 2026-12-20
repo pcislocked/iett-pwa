@@ -32,6 +32,7 @@ import { DpadMapController } from '@/hooks/useDpadMapNavigation'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
 import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
 import MetrobusIcon from '@/components/MetrobusIcon'
+import CompactBackButton from '@/components/CompactBackButton'
 import {
   findMetrobusStationByStopCode,
   getMetrobusPlatformDirectionHint,
@@ -1207,14 +1208,8 @@ export default function StopPage() {
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
         <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
-          <div className="flex items-center justify-between px-4 h-14">
-            <div className="flex items-center gap-3">
-              <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-            </div>
+          <div className="page-container px-4 py-3 flex items-center">
+            <CompactBackButton alwaysShow testId="stop-back-btn" />
           </div>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
@@ -1234,19 +1229,8 @@ export default function StopPage() {
       {/* Header — z-[1100] stays above Leaflet map panes (z-400) & controls (z-1000) */}
       {showHeader && (
       <div className="bg-surface-card border-b border-surface-muted shrink-0 sticky top-0 z-[1100] ios-top-safe">
-        <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
-          {!isKiosk && (
-            <button
-              type="button"
-              aria-label={t('nav.back', { defaultValue: 'Geri' })}
-              onClick={() => navigate(-1)}
-              className="text-text-secondary hover:text-text-primary p-1 -ml-1 rounded-lg transition-colors"
-            >
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-              </svg>
-            </button>
-          )}
+        <div className="page-container px-4 py-3 flex items-center gap-2">
+          {!isKiosk && <CompactBackButton alwaysShow testId="stop-back-btn" />}
 
           <div className={`flex-1 min-w-0 ${isKiosk ? 'flex flex-col items-center justify-center text-center w-full py-1' : ''}`}>
             <h1 className={`${isKiosk ? 'text-lg sm:text-xl font-extrabold tracking-tight' : 'text-base font-bold'} text-text-primary truncate`}>{stopName}</h1>
