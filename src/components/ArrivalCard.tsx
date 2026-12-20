@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { type Arrival } from '@/api/client'
 import { etaBadgeClass } from '@/utils/etaColor'
 
@@ -7,6 +8,9 @@ interface Props {
 }
 
 export default function ArrivalCard({ arrival, highlighted = false }: Props) {
+  const { t } = useTranslation()
+  const minUnit = t('common.min', { defaultValue: 'dk' })
+
   return (
     <div className={`card flex items-center gap-4 transition-all ${
       highlighted ? 'ring-2 ring-brand-500' : ''
@@ -25,7 +29,7 @@ export default function ArrivalCard({ arrival, highlighted = false }: Props) {
       {/* ETA */}
       <div className="shrink-0 text-right">
         <span className={etaBadgeClass(arrival.eta_minutes)}>
-          {arrival.eta_minutes !== null ? `${arrival.eta_minutes} dk` : arrival.eta_raw}
+          {arrival.eta_minutes !== null ? `${arrival.eta_minutes} ${minUnit}` : arrival.eta_raw}
         </span>
       </div>
     </div>

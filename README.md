@@ -81,7 +81,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 | `/map` | **Filo Haritası** — Hat/plaka filtreli tam ekran canlı otobüs takibi ve bölgesel durak arama kapsülü |
 | `/changelog` | **Sürüm Geçmişi** — İki dilli sürüm notları ve güncelleme geçmişi |
 | `/settings` | **Ayarlar** — Tema, dil, zaman barı formatı, ekranı açık tutma, haptik geri bildirim, GPS/sahte konum ve v2 tam yedekleme |
-| `?kiosk=1` | **Akıllı Durak Kiosk Modu** — Herhangi bir durak sayfasını tam ekran, dokunulmaz bilgilendirme ekranına dönüştürür |
+| `/embed/stops/:dcode` / `?kiosk=1` | **Headless / Embed & Kiosk Modu** — Durak ekranını URL parametreleriyle (`theme`, `lang`, `map`, `density`, `routes`, `refresh`, `max` vb.) özelleştirilebilir panoya dönüştürür ([URL Parametre Dokümantasyonu](docs/EMBED_KIOSK.md)) |
 
 ---
 
@@ -201,7 +201,7 @@ Frontend component of a three-repository stack:
 | `/tile-demo` | **Tile Lab** *(Dev/Testing)* — Experimental tile provider and bandwidth inspection page |
 | `/changelog` | **Changelog** — Bilingual release notes and version history |
 | `/settings` | **Settings** — Theme, language, timebar format, wake lock, haptics, mock GPS, and v2 full backup |
-| `?kiosk=1` | **Smart Display Kiosk Mode** — Turns any stop page into a non-interactive public display board |
+| `/embed/stops/:dcode` / `?kiosk=1` | **Headless / Embed & Kiosk Mode** — Turns any stop page into a URL-configurable transit display board (`theme`, `lang`, `map`, `density`, `routes`, `refresh`, `max`, etc. — see [URL Parameter Reference](docs/EMBED_KIOSK.md)) |
 
 ---
 

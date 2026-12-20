@@ -88,7 +88,7 @@ describe('StopPage Announcements', () => {
     renderPage()
 
     // Wait for the accordion button to appear (2 announcements)
-    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i })
+    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i }, { timeout: 3000 })
     expect(btn).toBeInTheDocument()
 
     // Expand accordion

@@ -16,6 +16,7 @@ export interface TimestampInfoModalProps {
   iettUpdatedAt?: string | null
   maxGpsTime?: string | null
   timestampMode?: 'relative' | 'absolute' | 'both'
+  context?: 'stop' | 'vehicle'
 }
 
 export default function TimestampInfoModal({
@@ -28,6 +29,7 @@ export default function TimestampInfoModal({
   iettUpdatedAt,
   maxGpsTime,
   timestampMode,
+  context = 'stop',
 }: TimestampInfoModalProps) {
   const { t } = useTranslation()
   const modalRef = useRef<HTMLDivElement>(null)
@@ -36,7 +38,20 @@ export default function TimestampInfoModal({
 
   const [serverOffsetMs, setServerOffsetMs] = useState<number | null>(() => getServerOffsetMs())
   const [serverTimeLoading, setServerTimeLoading] = useState(() => getServerOffsetMs() === null)
+  const [isWideScreen, setIsWideScreen] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 640px)').matches
+      : false,
+  )
   const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia('(min-width: 640px)')
+    const onChange = (e: MediaQueryListEvent) => setIsWideScreen(e.matches)
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
 
   useEffect(() => {
     isMountedRef.current = true
@@ -175,34 +190,64 @@ export default function TimestampInfoModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 10 }}
         transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-        className="relative w-full max-w-sm bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-4 sm:p-5 max-h-[92vh] flex flex-col"
+        className="relative w-full max-w-sm sm:max-w-md bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-4 sm:p-6 max-h-[92vh] flex flex-col"
       >
-        <h2 id="info-title" className="text-base font-bold text-text-primary mb-2 shrink-0">
+        <h2 id="info-title" className="text-base sm:text-lg font-bold text-text-primary mb-2 sm:mb-3 shrink-0">
           {t('stops.timestamps')}
         </h2>
 
-        {/* Compact horizontal architecture flow strip (saves vertical space on tiny viewports) */}
-        <div className="px-2.5 py-2 mb-2.5 bg-surface-muted/30 border border-surface-border rounded-xl shrink-0">
-          <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
-            <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none" aria-hidden="true">🚌</span>
-              <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett.istanbul</span>
-              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.fieldNodeSub')}</span>
+        {isWideScreen ? (
+          /* Classic spacious triangle architecture diagram on wider viewports (>= 640px) */
+          <div
+            data-testid="timestamp-flow-wide"
+            className="flex flex-col items-center p-3 mb-3.5 bg-surface-muted/30 border border-surface-border rounded-xl shrink-0"
+          >
+            <div className="flex flex-col items-center text-center">
+              <span className="text-2xl leading-none" aria-hidden="true">☁️</span>
+              <span className="text-[11px] font-bold text-brand-400 font-mono mt-1">iett-middle</span>
+              <span className="text-[9.5px] text-text-muted leading-tight">{t('stops.serverNodeSub')}</span>
             </div>
-            <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
-            <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none" aria-hidden="true">☁️</span>
-              <span className="text-[10px] font-bold text-brand-400 font-mono truncate w-full mt-0.5">iett-middle</span>
-              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.serverNodeSub')}</span>
+            <div className="w-full flex items-center justify-around px-10 my-1 text-text-muted text-sm font-mono" aria-hidden="true">
+              <span>↙</span>
+              <span>↖</span>
             </div>
-            <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
-            <div className="flex flex-col items-center min-w-0">
-              <span className="text-base leading-none" aria-hidden="true">📱</span>
-              <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett-pwa</span>
-              <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.clientNodeSub')}</span>
+            <div className="w-full flex items-center justify-between px-4">
+              <div className="flex flex-col items-center text-center max-w-[120px]">
+                <span className="text-xl leading-none" aria-hidden="true">📱</span>
+                <span className="text-[11px] font-bold text-text-primary font-mono mt-0.5">iett-pwa</span>
+                <span className="text-[9.5px] text-text-muted leading-tight">{t('stops.clientNodeSub')}</span>
+              </div>
+              <div className="flex flex-col items-center text-center max-w-[120px]">
+                <span className="text-xl leading-none" aria-hidden="true">🚌</span>
+                <span className="text-[11px] font-bold text-text-primary font-mono mt-0.5">iett.istanbul</span>
+                <span className="text-[9.5px] text-text-muted leading-tight">{t('stops.fieldNodeSub')}</span>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          /* Compact horizontal architecture flow strip on small screens */
+          <div className="px-2.5 py-2 mb-2.5 bg-surface-muted/30 border border-surface-border rounded-xl shrink-0">
+            <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-1 text-center">
+              <div className="flex flex-col items-center min-w-0">
+                <span className="text-base leading-none" aria-hidden="true">🚌</span>
+                <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett.istanbul</span>
+                <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.fieldNodeSub')}</span>
+              </div>
+              <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
+              <div className="flex flex-col items-center min-w-0">
+                <span className="text-base leading-none" aria-hidden="true">☁️</span>
+                <span className="text-[10px] font-bold text-brand-400 font-mono truncate w-full mt-0.5">iett-middle</span>
+                <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.serverNodeSub')}</span>
+              </div>
+              <span className="text-text-muted text-xs font-mono shrink-0" aria-hidden="true">→</span>
+              <div className="flex flex-col items-center min-w-0">
+                <span className="text-base leading-none" aria-hidden="true">📱</span>
+                <span className="text-[10px] font-bold text-text-primary font-mono truncate w-full mt-0.5">iett-pwa</span>
+                <span className="text-[8.5px] text-text-muted leading-tight truncate w-full">{t('stops.clientNodeSub')}</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div tabIndex={0} className="text-[11px] text-text-secondary space-y-2 mb-3 overflow-y-auto min-h-0 flex-1 pr-0.5">
           {/* Live current device clock & Server clock */}
@@ -254,10 +299,10 @@ export default function TimestampInfoModal({
               <span className="font-mono text-brand-400 shrink-0">{resolvedGpsTime}</span>
             </div>
             <p className="text-[10px] text-text-muted leading-snug">
-              {t('stops.gpsTimeDesc')}
+              {context === 'vehicle' ? t('arac.gpsTimeDesc') : t('stops.gpsTimeDesc')}
               {(resolvedGpsTime === '--:--:--' || resolvedGpsTime === '-' || !resolvedGpsTime) && (
                 <span className="block mt-1 text-amber-400/90 font-medium">
-                  {t('stops.gpsTimeNoBusesNote')}
+                  {context === 'vehicle' ? t('arac.gpsTimeEmptyNote') : t('stops.gpsTimeNoBusesNote')}
                 </span>
               )}
             </p>

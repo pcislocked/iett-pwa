@@ -5,7 +5,7 @@ import { PINNED_STOPS_MAX, useUserPrefs, type PinnedStop } from '@/hooks/useUser
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
-import LocationConsentModal from '@/components/LocationConsentModal'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { etaTextClass } from '@/utils/etaColor'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -123,10 +123,12 @@ function minutesToNextDeparture(schedule: ScheduledDeparture[], dayType: 'H' | '
   return best
 }
 
-function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon: string }) {
+function RouteTickerRow({ code, name, icon, compact = false }: { code: string; name: string; icon: string; compact?: boolean }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const nowMs = useSharedRouteTickerNowMs()
   const { data, loading } = useRouteTickerData(code)
+  const minUnit = t('common.min', { defaultValue: 'dk' })
 
   const ticker = useMemo(() => {
     if (!data) return [] as Array<{ dir: string; label: string; eta: string; etaMinutes: number | null }>
@@ -139,40 +141,48 @@ function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon
 
     return dirs.map((dir) => {
       const mins = minutesToNextDeparture(schedule, dayType, dir, new Date(nowMs))
-      const eta = mins === null ? '--' : mins > 30 ? '30+' : `${mins}dk`
+      const eta = mins === null ? '--' : mins > 30 ? '30+' : `${mins}${minUnit}`
       return { dir, label: getDirectionLabel(dir, metadata, hasMetadata), eta, etaMinutes: mins }
     })
-  }, [data, nowMs])
+  }, [data, nowMs, minUnit])
 
   return (
     <button
       onClick={() => navigate(`/routes/${code}`)}
-      className="w-full px-4 py-2.5 min-h-[64px] bg-surface-card active:bg-surface-muted transition-colors text-left"
+      data-compact={compact || undefined}
+      className={`w-full bg-surface-card active:bg-surface-muted transition-colors text-left ${
+        compact ? 'px-3 py-1.5 min-h-[46px]' : 'px-4 py-2.5 min-h-[64px]'
+      }`}
     >
-      <div className="flex items-center gap-2.5">
-        <span className="text-base shrink-0 leading-none">{icon}</span>
-        <span className="flex-1 text-[13px] font-bold text-text-primary truncate leading-tight font-mono">{code}</span>
+      <div className="flex items-center gap-2">
+        <span className={`${compact ? 'text-sm' : 'text-base'} shrink-0 leading-none`}>{icon}</span>
+        <span className={`${compact ? 'text-xs' : 'text-[13px]'} font-bold text-text-primary truncate leading-tight font-mono ${compact ? 'shrink-0' : 'flex-1'}`}>{code}</span>
+        {compact && (
+          <span className="flex-1 text-[10px] text-text-muted truncate leading-tight">{name}</span>
+        )}
         <svg className="w-3.5 h-3.5 text-text-muted shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
         </svg>
       </div>
 
-      <div className="mt-0.5 pl-[26px]">
-        <span className="text-[11px] text-text-secondary truncate block leading-tight">{name}</span>
-      </div>
+      {!compact && (
+        <div className="mt-0.5 pl-[26px]">
+          <span className="text-[11px] text-text-secondary truncate block leading-tight">{name}</span>
+        </div>
+      )}
 
-      <div className="mt-1 pl-[26px] flex items-center gap-x-2.5 min-h-[18px] overflow-hidden whitespace-nowrap">
+      <div className={`${compact ? 'mt-0.5 pl-[22px] gap-x-2 min-h-[15px]' : 'mt-1 pl-[26px] gap-x-2.5 min-h-[18px]'} flex items-center overflow-hidden whitespace-nowrap`}>
         {loading && ticker.length === 0 ? (
           <>
-            <span className="w-20 h-4 rounded-full bg-surface-muted animate-pulse" />
-            <span className="w-20 h-4 rounded-full bg-surface-muted animate-pulse opacity-50" />
+            <span className="w-20 h-3.5 rounded-full bg-surface-muted animate-pulse" />
+            <span className="w-20 h-3.5 rounded-full bg-surface-muted animate-pulse opacity-50" />
           </>
         ) : ticker.length > 0 ? (
-          ticker.map((t) => {
-            const color = t.etaMinutes === null ? 'text-text-muted' : etaTextClass(Math.min(t.etaMinutes, 30))
+          ticker.map((item) => {
+            const color = item.etaMinutes === null ? 'text-text-muted' : etaTextClass(Math.min(item.etaMinutes, 30))
             return (
-              <span key={`${code}-${t.dir}`} className={`text-[11px] font-bold font-mono ${color} max-w-[48%] truncate`}>
-                {t.label}:{t.eta}
+              <span key={`${code}-${item.dir}`} className={`${compact ? 'text-[10.5px]' : 'text-[11px]'} font-bold font-mono ${color} max-w-[48%] truncate`}>
+                {item.label}:{item.eta}
               </span>
             )
           })
@@ -201,7 +211,7 @@ export default function Home() {
   const navigate = useNavigate()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const { prefs, setGpsConsent } = useUserPrefs()
+  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
   const {
     transition: versionTransition,
     isVisible: isUpdateBannerVisible,
@@ -243,7 +253,7 @@ export default function Home() {
       .catch((err) => {
         if (abort.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
         console.error(err)
-        setApiError('Duraklar yüklenemedi.')
+        setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
       })
       .finally(() => {
         if (!abort.signal.aborted) {
@@ -251,7 +261,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location])
+  }, [location, t])
 
   useEffect(() => {
     fetchNearby()
@@ -431,7 +441,7 @@ export default function Home() {
         {pinnedStops.length > 0 ? (
           <div>
             {pinnedStops.map((p: PinnedStop) => (
-              <PinnedStopRow key={p.dcode} dcode={p.dcode} nick={p.nick} icon="📌" />
+              <PinnedStopRow key={p.dcode} dcode={p.dcode} nick={p.nick} icon="📌" compact={prefs.homeCompactMode} />
             ))}
           </div>
         ) : (
@@ -485,6 +495,7 @@ export default function Home() {
               icon="📍"
               distLabel={distanceLabel(s.distance_m)}
               direction={s.direction}
+              compact={prefs.homeCompactMode}
             />
           ))
         ) : (
@@ -513,6 +524,7 @@ export default function Home() {
                   dcode={f.dcode}
                   nick={f.name}
                   icon="⭐"
+                  compact={prefs.homeCompactMode}
                 />
               ) : (
                 <RouteTickerRow
@@ -520,6 +532,7 @@ export default function Home() {
                   code={f.hat_kodu}
                   name={f.name}
                   icon="🚌"
+                  compact={prefs.homeCompactMode}
                 />
               )
             ))}
@@ -548,6 +561,8 @@ export default function Home() {
                   dcode={r.code}
                   nick={r.name}
                   icon="📍"
+                  direction={r.direction}
+                  compact={prefs.homeCompactMode}
                 />
               ) : (
                 <RouteTickerRow
@@ -555,6 +570,7 @@ export default function Home() {
                   code={r.code}
                   name={r.name}
                   icon="🚌"
+                  compact={prefs.homeCompactMode}
                 />
               )
             ))}
@@ -692,13 +708,15 @@ export default function Home() {
         </div>
       </footer>
 
-      {prefs.gpsConsent === 'pending' && (
-        <LocationConsentModal
-          onConfirm={() => {
+      {!isKiosk && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending' && (
+        <WelcomeOnboardingModal
+          onGrantGps={() => {
+            setOnboardingCompleted(true)
             setGpsConsent('granted')
             requestLocation()
           }}
-          onDismiss={() => {
+          onUseMockLocation={() => {
+            setOnboardingCompleted(true)
             setGpsConsent('denied')
             requestLocation()
           }}

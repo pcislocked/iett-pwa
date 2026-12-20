@@ -1,6 +1,8 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
+// CARTO raster tiles (basemaps.cartocdn.com) serve .png / @2x.png only
+// (verified live: .jpg, .jpeg, and .webp endpoints return HTTP 404).
 export const TILE_URLS = {
   light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
   dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
@@ -63,13 +65,22 @@ export function applySatelliteMode(enabled: boolean): void {
   })
 }
 
-export function useMapTiles() {
+export interface UseMapTilesOptions {
+  /** Override satellite mode (e.g. in kiosk/embed URLs) without touching localStorage */
+  overrideSatellite?: boolean
+}
+
+export function useMapTiles(options?: UseMapTilesOptions) {
   const { theme } = useTheme()
-  const [satellite, setSatellite] = useState<boolean>(readStoredSatellite)
+  const [storedSatellite, setStoredSatellite] = useState<boolean>(readStoredSatellite)
+  const satellite = options?.overrideSatellite !== undefined ? options.overrideSatellite : storedSatellite
   const satelliteRef = useRef(satellite)
+  useEffect(() => {
+    satelliteRef.current = satellite
+  }, [satellite])
   const syncListener = useCallback((next: boolean) => {
     satelliteRef.current = next
-    setSatellite(next)
+    setStoredSatellite(next)
   }, [])
 
   useEffect(() => {

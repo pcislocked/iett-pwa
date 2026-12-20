@@ -133,7 +133,7 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
               <>
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">{t('routes.duration', { defaultValue: 'Sefer Süresi' })}</span>
-                  <span className="text-base text-text-primary">{data.trip_duration_min ? `${data.trip_duration_min} ${t('common.minutes', { defaultValue: 'dk' })}` : '-'}</span>
+                  <span className="text-base text-text-primary">{data.trip_duration_min ? `${data.trip_duration_min} ${t('common.min', { defaultValue: 'dk' })}` : '-'}</span>
                 </div>
                 <div className="flex flex-col gap-1">
                   <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">{t('routes.type', { defaultValue: 'Hat Tipi' })}</span>

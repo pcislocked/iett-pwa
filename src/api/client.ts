@@ -497,7 +497,7 @@ export const api = {
     segments: (init?: RequestInit) => get<TrafficSegment[]>('/v1/traffic/segments', init),
   },
   arac: {
-    suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
+    suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string; source?: 'arac' | 'cache' }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
     captcha: (init?: RequestInit) => post<AracCaptchaResponse>('/v1/arac/session/captcha', undefined, init),
     createSession: (payload: AracSessionCreateRequest, init?: RequestInit) =>
       post<AracSessionCreateResponse>('/v1/arac/session/create', payload, init),

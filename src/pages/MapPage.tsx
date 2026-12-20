@@ -12,6 +12,7 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 import CanvasFleetLayer from '@/components/CanvasFleetLayer'
 import MapSearchPanel from '@/components/MapSearchPanel'
 import MapTileToggle from '@/components/MapTileToggle'
+import MapDpadControls, { type DpadMapPin } from '@/components/MapDpadControls'
 import CompactBackButton from '@/components/CompactBackButton'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import MapStopCard from '@/components/MapStopCard'
@@ -655,9 +656,50 @@ export default function MapPage() {
         )}
       </MapContainer>
 
+      {/* ── D-pad Map Navigation Controls (top-right, outside .leaflet-container) ── */}
+      <div className="absolute top-3 right-3 z-[1000] pointer-events-auto max-w-[calc(100%-5rem)]">
+        <MapDpadControls
+          mapRef={mapRef}
+          compact
+          pins={[
+            ...unifiedStops.slice(0, 40).map((s): DpadMapPin => ({
+              id: `stop-${s.stop_code}`,
+              label: s.stop_name,
+              lat: s.latitude,
+              lon: s.longitude,
+              kind: 'stop',
+              onSelect: () => {
+                setSelectedKapino(null)
+                setSelectedStop(s)
+              },
+            })),
+            ...displayBuses.slice(0, 60).map((b): DpadMapPin => ({
+              id: `bus-${b.kapino}`,
+              label: `${b.route_code ?? ''} ${b.kapino}`.trim(),
+              lat: b.latitude,
+              lon: b.longitude,
+              kind: 'bus',
+              onSelect: () => {
+                setSelectedStop(null)
+                setSelectedKapino(b.kapino)
+              },
+            })),
+          ]}
+        />
+      </div>
+
       {/* ── 🚕 Bottom Controls Overlay ── */}
       {selectedKapino && (
-        <div className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2">
+        <div
+          data-dpad-escape-trap="true"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              setSelectedKapino(null)
+            }
+          }}
+          className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2"
+        >
           <div className="pointer-events-auto w-full max-w-2xl bg-surface-card border border-surface-border rounded-xl shadow-2xl overflow-hidden pb-3">
 
             {/* Header */}

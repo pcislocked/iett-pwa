@@ -46,6 +46,8 @@ export interface UserPrefs {
   hideBottomBar: boolean
   stopMapSplitMode: StopMapSplitMode
   arrivalListDensity: ArrivalListDensity
+  homeCompactMode: boolean
+  onboardingCompleted: boolean
   pageTransitions: boolean
   mapColorFilter: boolean
   exportedAt?: string
@@ -83,6 +85,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   hideBottomBar: false,
   stopMapSplitMode: 'auto',
   arrivalListDensity: 'comfortable',
+  homeCompactMode: false,
+  onboardingCompleted: false,
   pageTransitions: true,
   mapColorFilter: true,
 }
@@ -197,6 +201,11 @@ export function coercePrefs(raw: unknown): UserPrefs {
       r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
         ? r.arrivalListDensity
         : 'comfortable',
+    homeCompactMode: typeof r.homeCompactMode === 'boolean' ? r.homeCompactMode : false,
+    onboardingCompleted:
+      typeof r.onboardingCompleted === 'boolean'
+        ? r.onboardingCompleted
+        : (r.gpsConsent === 'granted' || r.gpsConsent === 'denied'),
     pageTransitions:
       typeof r.pageTransitions === 'boolean'
         ? r.pageTransitions
@@ -400,6 +409,14 @@ export function useUserPrefs() {
 
   const setArrivalListDensity = useCallback((density: ArrivalListDensity) => {
     patch((p) => ({ ...p, arrivalListDensity: density }))
+  }, [patch])
+
+  const setHomeCompactMode = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, homeCompactMode: enabled }))
+  }, [patch])
+
+  const setOnboardingCompleted = useCallback((completed: boolean) => {
+    patch((p) => ({ ...p, onboardingCompleted: completed }))
   }, [patch])
 
   const setPageTransitions = useCallback((enabled: boolean) => {
@@ -759,6 +776,8 @@ export function useUserPrefs() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setHomeCompactMode,
+    setOnboardingCompleted,
     setPageTransitions,
     setMapColorFilter,
     resetConsent,

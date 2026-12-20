@@ -7,7 +7,6 @@ import {
   Popup,
   Marker,
   useMap,
-  useMapEvents,
 } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
@@ -20,6 +19,8 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
+import MapDpadControls, { MapInstanceBridge, type DpadMapPin } from '@/components/MapDpadControls'
+import MockLocationPicker from '@/components/MockLocationPicker'
 import PullToRefresh from '@/components/PullToRefresh'
 
 interface NearbyStop extends ApiNearbyStop {
@@ -68,18 +69,33 @@ function NearbyMapView({
   })
 
   const selectedStop = stops.find((s) => s.stop_code === selectedCode) ?? null
+  const mapRef = useRef<L.Map | null>(null)
+  const stopPins = useMemo<DpadMapPin[]>(
+    () =>
+      stops.slice(0, 20).map((s) => ({
+        id: `nearby-${s.stop_code}`,
+        label: s.stop_name,
+        lat: s.latitude,
+        lon: s.longitude,
+        kind: 'stop' as const,
+        onSelect: () => onSelect(s.stop_code),
+      })),
+    [stops, onSelect],
+  )
 
   return (
-    <MapContainer
-      center={[userLat, userLon]}
-      zoom={15}
-      minZoom={MAP_MIN_ZOOM}
-      maxZoom={MAP_MAX_ZOOM}
-      maxBounds={ISTANBUL_BOUNDS}
-      maxBoundsViscosity={1.0}
-      style={{ height: '100%', width: '100%' }}
-      className={mapClassName}
-    >
+    <div className="relative w-full h-full">
+      <MapContainer
+        center={[userLat, userLon]}
+        zoom={15}
+        minZoom={MAP_MIN_ZOOM}
+        maxZoom={MAP_MAX_ZOOM}
+        maxBounds={ISTANBUL_BOUNDS}
+        maxBoundsViscosity={1.0}
+        style={{ height: '100%', width: '100%' }}
+        className={mapClassName}
+      >
+        <MapInstanceBridge mapRef={mapRef} />
         <TileLayer
           key={currentUrl}
           className={tileClassName}
@@ -90,9 +106,6 @@ function NearbyMapView({
           updateWhenIdle={true}
           updateWhenZooming={false}
         />
-        <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
-          <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
-        </div>
 
       {/* Smoothly pan to selected stop or user location */}
       <MapPanner
@@ -148,7 +161,14 @@ function NearbyMapView({
           </CircleMarker>
         )
       })}
-    </MapContainer>
+      </MapContainer>
+      <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
+        <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
+      </div>
+      <div className="absolute top-2 right-2 z-[1000] pointer-events-auto max-w-[calc(100%-3rem)]">
+        <MapDpadControls mapRef={mapRef} pins={stopPins} compact />
+      </div>
+    </div>
   )
 }
 
@@ -165,13 +185,6 @@ function NearbyLocationModal({
 }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<[number, number]>([currentLat, currentLon])
-  const pickedIcon = useMemo(() => L.divIcon({
-    className: '',
-    html: '<div style="background:#ef4444;border-radius:50%;width:20px;height:20px;border:3px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5)"></div>',
-    iconSize: [20, 20],
-    iconAnchor: [10, 10],
-  }), [])
-  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } = useMapTiles()
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -181,22 +194,13 @@ function NearbyLocationModal({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
 
-  function MapClickHandler() {
-    useMapEvents({
-      click: (e) => {
-        setPicked([e.latlng.lat, e.latlng.lng])
-      },
-    })
-    return null
-  }
-
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="nearby-modal-title"
-        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 h-[460px]"
+        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <h2 id="nearby-modal-title" className="text-sm font-bold text-text-primary">
@@ -215,52 +219,29 @@ function NearbyLocationModal({
           {t('nearby.mapInstruction', 'Haritaya uzun bas veya tıkla → pin bırak, sonra aramayı başlat')}
         </p>
 
-        <div className="flex-1 rounded-xl overflow-hidden border border-surface-border relative">
-          <MapContainer
-            center={picked}
-            zoom={14}
-            minZoom={MAP_MIN_ZOOM}
-            maxZoom={MAP_MAX_ZOOM}
-            maxBounds={ISTANBUL_BOUNDS}
-            style={{ height: '100%', width: '100%' }}
-            className={mapClassName}
-          >
-            <TileLayer
-              key={currentUrl}
-              className={tileClassName}
-              attribution={currentAttribution}
-              url={currentUrl}
-              {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
-              keepBuffer={1}
-              updateWhenIdle={true}
-              updateWhenZooming={false}
-            />
-            <MapClickHandler />
-            <Marker position={picked} icon={pickedIcon} />
-          </MapContainer>
-        </div>
+        <MockLocationPicker
+          initialLat={picked[0]}
+          initialLon={picked[1]}
+          heightClassName="h-[280px]"
+          onPick={(lat, lon) => setPicked([lat, lon])}
+        />
 
-        <div className="flex items-center justify-between pt-1">
-          <span className="text-[11px] font-mono text-text-muted">
-            {picked[0].toFixed(4)}, {picked[1].toFixed(4)}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onClose}
-              className="px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary rounded-lg border border-surface-border"
-            >
-              {t('nearby.closeModal', 'İptal')}
-            </button>
-            <button
-              onClick={() => {
-                onSelect(picked[0], picked[1])
-                onClose()
-              }}
-              className="px-4 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-500 rounded-lg shadow cursor-pointer"
-            >
-              {t('nearby.selectThisPoint', 'Bu Noktayı Seç')}
-            </button>
-          </div>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            onClick={onClose}
+            className="px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary rounded-lg border border-surface-border"
+          >
+            {t('nearby.closeModal', 'İptal')}
+          </button>
+          <button
+            onClick={() => {
+              onSelect(picked[0], picked[1])
+              onClose()
+            }}
+            className="px-4 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-500 rounded-lg shadow cursor-pointer"
+          >
+            {t('nearby.selectThisPoint', 'Bu Noktayı Seç')}
+          </button>
         </div>
       </div>
     </div>
@@ -559,6 +540,7 @@ export default function NearbyPage() {
 
             {allStops.map((stop) => {
               const isSel = stop.stop_code === selectedCode
+              const isCompact = prefs.arrivalListDensity === 'compact'
               return (
                 <div
                   key={stop.stop_code}
@@ -569,7 +551,10 @@ export default function NearbyPage() {
                 >
                   <Link
                     to={`/stops/${stop.stop_code}`}
-                    className={`flex items-center gap-3 px-4 py-3.5 border-b transition-colors ${
+                    data-compact={isCompact || undefined}
+                    className={`flex items-center border-b transition-colors ${
+                      isCompact ? 'gap-2 px-3 py-2' : 'gap-3 px-4 py-3.5'
+                    } ${
                       isSel
                         ? 'bg-orange-950/30 border-orange-800/40'
                         : 'border-surface-muted active:bg-surface-muted/50'
@@ -580,25 +565,43 @@ export default function NearbyPage() {
                       setSelectedCode(stop.stop_code)
                     }}
                   >
-                    {/* Distance badge */}
-                    <div className={`shrink-0 text-xs font-bold px-2.5 py-1.5 rounded-xl min-w-[58px] text-center ${
-                      stop.distance_m < 200
-                        ? 'bg-emerald-500/20 text-emerald-400'
-                        : stop.distance_m < 500
-                        ? 'bg-amber-500/20 text-amber-400'
-                        : 'bg-surface-muted text-text-secondary'
-                    }`}>
-                      {distanceLabel(stop.distance_m)}
-                    </div>
+                    {/* In compact mode replace distance badge with inline direction to save vertical space */}
+                    {!isCompact && (
+                      <div className={`shrink-0 text-xs font-bold px-2.5 py-1.5 rounded-xl min-w-[58px] text-center ${
+                        stop.distance_m < 200
+                          ? 'bg-emerald-500/20 text-emerald-400'
+                          : stop.distance_m < 500
+                          ? 'bg-amber-500/20 text-amber-400'
+                          : 'bg-surface-muted text-text-secondary'
+                      }`}>
+                        {distanceLabel(stop.distance_m)}
+                      </div>
+                    )}
 
                     {/* Stop info */}
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-semibold truncate ${isSel ? 'text-orange-300' : 'text-text-primary'}`}>
-                        {stop.stop_name}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className={`${isCompact ? 'text-xs' : 'text-sm'} font-semibold truncate flex-1 ${isSel ? 'text-orange-300' : 'text-text-primary'}`}>
+                          {stop.stop_name}
+                        </p>
+                        {isCompact && (
+                          stop.direction ? (
+                            <span
+                              data-testid="nearby-compact-direction"
+                              className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0 max-w-[45%] truncate"
+                            >
+                              &#8594;&nbsp;{stop.direction}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0">
+                              {distanceLabel(stop.distance_m)}
+                            </span>
+                          )
+                        )}
+                      </div>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                         <span className="text-[10px] text-text-muted font-mono">#{stop.stop_code}</span>
-                        {stop.direction && (
+                        {!isCompact && stop.direction && (
                           <span className="text-[10px] text-text-muted">&#8594;&nbsp;{stop.direction}</span>
                         )}
                         {stop.routes.slice(0, 5).map((r) => (

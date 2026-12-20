@@ -1,20 +1,21 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useContext } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { ensureCurrentVersionStored, resetVersionBannerStorage } from '@/hooks/useVersionBanner'
+import { QueryClientContext } from '@tanstack/react-query'
+import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
+import MockLocationPicker from '@/components/MockLocationPicker'
 import { useTranslation } from 'react-i18next'
 import { useTheme, type Theme } from '@/hooks/useTheme'
-import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
-import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
-import * as L from 'leaflet'
 import { DEFAULT_MOCK_LOCATION } from '@/hooks/useLocationManager'
 import LocationConsentModal from '@/components/LocationConsentModal'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { triggerHaptic } from '@/utils/haptics'
+import { nukeAllAppData } from '@/utils/nukeAppData'
 
 function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) {
   const { theme, setTheme } = useTheme()
@@ -56,56 +57,97 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
   )
 }
 
-function MockLocationPicker({ initialLat, initialLon, onPick }: { initialLat: number, initialLon: number, onPick: (lat: number, lon: number) => void }) {
-  
-  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } = useMapTiles()
-  const customIcon = L.divIcon({
-    className: '',
-    html: `<div style="background:#f97316;border-radius:50%;width:18px;height:18px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(249,115,22,0.35)"></div>`,
-    iconSize: [18, 18],
-    iconAnchor: [9, 9],
-  })
+function NukeConfirmModal({
+  onCancel,
+  onConfirm,
+}: {
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const { t } = useTranslation()
+  const cancelBtnRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
-  function PickerEvents() {
-    useMapEvents({
-      click(e) {
-        onPick(e.latlng.lat, e.latlng.lng)
+  useEffect(() => {
+    const prev = document.activeElement
+    cancelBtnRef.current?.focus()
+    return () => {
+      if (prev instanceof HTMLElement && document.contains(prev)) prev.focus()
+    }
+  }, [])
+
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onCancel()
+        return
       }
-    })
-    return null
-  }
+      if (e.key !== 'Tab' || !dialogRef.current) return
+      const focusable = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled])'),
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onCancel])
 
-  return (
-    <div style={{ height: 200, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--color-border)', zIndex: 0 }}>
-      <MapContainer
-        center={[initialLat, initialLon]}
-        zoom={13}
-        minZoom={MAP_MIN_ZOOM}
-        maxZoom={MAP_MAX_ZOOM}
-        maxBounds={ISTANBUL_BOUNDS}
-        maxBoundsViscosity={1.0}
-        style={{ height: '100%', width: '100%' }}
-        className={mapClassName}
+  const modal = (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm px-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="nuke-confirm-title"
+        data-testid="nuke-confirm-modal"
+        className="bg-surface-card border border-red-500/40 rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-2xl"
       >
-        <TileLayer
-          key={currentUrl}
-          className={tileClassName}
-          attribution={currentAttribution}
-          url={currentUrl}
-          {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
-          keepBuffer={2}
-          updateWhenIdle={true}
-          updateWhenZooming={false}
-        />
-        <Marker position={[initialLat, initialLon]} icon={customIcon} />
-        <PickerEvents />
-      </MapContainer>
+        <div className="flex items-center gap-2.5 text-red-400">
+          <span className="text-xl" aria-hidden="true">⚠️</span>
+          <h2 id="nuke-confirm-title" className="text-base font-bold">
+            {t('settings.nukeConfirmTitle')}
+          </h2>
+        </div>
+        <p className="text-xs text-text-secondary leading-relaxed">
+          {t('settings.nukeConfirmDesc')}
+        </p>
+        <div className="flex gap-2">
+          <button
+            ref={cancelBtnRef}
+            type="button"
+            onClick={onCancel}
+            className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-surface-muted hover:bg-surface-border text-text-primary transition-colors"
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            data-testid="nuke-confirm-btn"
+            onClick={onConfirm}
+            className="flex-1 py-2.5 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 text-white transition-colors"
+          >
+            {t('settings.nukeConfirmBtn')}
+          </button>
+        </div>
+      </div>
     </div>
   )
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal
 }
 
 export default function SettingsPage() {
   const { t, i18n } = useTranslation()
+  const queryClient = useContext(QueryClientContext)
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
@@ -127,6 +169,7 @@ export default function SettingsPage() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setHomeCompactMode,
     setPageTransitions,
     setMapColorFilter,
   } = useUserPrefs()
@@ -135,6 +178,7 @@ export default function SettingsPage() {
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
   const [importNotice, setImportNotice] = useState<string | null>(null)
   const [showConsentModal, setShowConsentModal] = useState(false)
+  const [showNukeConfirm, setShowNukeConfirm] = useState(false)
   const [resetAnnouncementsOk, setResetAnnouncementsOk] = useState(false)
   const resetAnnouncementsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -149,12 +193,17 @@ export default function SettingsPage() {
   const handleResetHiddenAnnouncements = () => {
     triggerHaptic('success', prefs.hapticFeedback)
     resetDismissedPwaAnnouncements()
-    resetVersionBannerStorage()
     setResetAnnouncementsOk(true)
     if (resetAnnouncementsTimer.current) clearTimeout(resetAnnouncementsTimer.current)
     resetAnnouncementsTimer.current = setTimeout(() => {
       setResetAnnouncementsOk(false)
     }, 2500)
+  }
+
+  const handleNukeEverything = async () => {
+    setShowNukeConfirm(false)
+    await nukeAllAppData(queryClient)
+    window.location.replace('/')
   }
 
   const isWakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator
@@ -180,8 +229,8 @@ export default function SettingsPage() {
     lastSavedRef.current = serialized
     saveSettings(settings)
     setSaved(true)
-    const t = setTimeout(() => setSaved(false), 1500)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setSaved(false), 1500)
+    return () => clearTimeout(timer)
   }, [settings])
 
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
@@ -211,13 +260,18 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="page-container px-4 py-8 pb-6 flex flex-col gap-6">
+    <div className="page-container px-4 py-8 pb-6 flex flex-col gap-5">
       <div className="flex items-center gap-3">
         <CompactBackButton testId="settings-back-btn" />
         <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
       </div>
 
-      <div className="card flex flex-col gap-4">
+      {/* ── Category 1: Appearance & Language ────────────────────────────── */}
+      <section className="card flex flex-col gap-4" aria-labelledby="cat-appearance">
+        <h2 id="cat-appearance" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.categoryAppearance')}
+        </h2>
+
         <div>
           <label className="text-sm text-text-secondary block mb-1">
             {t('settings.language', { defaultValue: 'Dil / Language' })}
@@ -234,11 +288,580 @@ export default function SettingsPage() {
           >
             <option value="tr" className="bg-surface-card">Türkçe</option>
             <option value="en" className="bg-surface-card">English</option>
-            <option value="ku" className="bg-surface-card">Kürtçe</option>
+            <option value="ku" className="bg-surface-card">Kurdî</option>
           </select>
         </div>
 
         <ThemeSwitcher hapticFeedback={prefs.hapticFeedback} />
+
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-surface-muted/60">
+          <div>
+            <p id="homeCompactMode-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.homeCompactMode')}
+            </p>
+            <p id="homeCompactMode-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.homeCompactModeDesc')}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-home-compact"
+            role="switch"
+            aria-checked={prefs.homeCompactMode}
+            aria-labelledby="homeCompactMode-label"
+            aria-describedby="homeCompactMode-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setHomeCompactMode(!prefs.homeCompactMode)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.homeCompactMode ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.homeCompactMode ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <ArrivalDensityPicker
+          value={prefs.arrivalListDensity}
+          onChange={setArrivalListDensity}
+          hapticFeedback={prefs.hapticFeedback}
+        />
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p id="hideBottomBar-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.hideBottomBar', { defaultValue: 'Alt Gezinme Çubuğunu Gizle' })}
+            </p>
+            <p id="hideBottomBar-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.hideBottomBarDesc', { defaultValue: 'Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.' })}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.hideBottomBar}
+            aria-labelledby="hideBottomBar-label"
+            aria-describedby="hideBottomBar-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setHideBottomBar(!prefs.hideBottomBar)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.hideBottomBar ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.hideBottomBar ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p id="pageTransitions-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.pageTransitions', { defaultValue: 'Sayfa Geçiş Animasyonları' })}
+            </p>
+            <p id="pageTransitions-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.pageTransitionsDesc', {
+                defaultValue:
+                  'Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.',
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-page-transitions"
+            role="switch"
+            aria-checked={prefs.pageTransitions}
+            aria-labelledby="pageTransitions-label"
+            aria-describedby="pageTransitions-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setPageTransitions(!prefs.pageTransitions)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.pageTransitions ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.pageTransitions ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
+      {/* ── Category 2: Stop Screen & Time Bar ───────────────────────────── */}
+      <section className="card flex flex-col gap-4" aria-labelledby="cat-stop-view">
+        <h2 id="cat-stop-view" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.categoryStopView')}
+        </h2>
+
+        <div>
+          <p id="stopMapSplitMode-label" className="text-sm text-text-secondary font-medium">
+            {t('settings.stopMapSplitMode', { defaultValue: 'Durak Haritası Bölünmüş Görünümü' })}
+          </p>
+          <p className="text-xs text-text-muted mt-0.5 mb-2.5">
+            {t('settings.stopMapSplitModeDesc', {
+              defaultValue: 'Otomatik modda küçük ekranlarda harita gizlenip tam liste açılır; tek tıkla haritaya geçilebilir.',
+            })}
+          </p>
+          <div role="radiogroup" aria-labelledby="stopMapSplitMode-label" className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { value: 'auto', label: t('settings.splitAuto', { defaultValue: 'Otomatik' }) },
+                { value: 'always-split', label: t('settings.splitAlways', { defaultValue: 'Her Zaman' }) },
+                { value: 'list-first', label: t('settings.splitListFirst', { defaultValue: 'Önce Liste' }) },
+              ] as { value: StopMapSplitMode; label: string }[]
+            ).map((opt) => {
+              const active = prefs.stopMapSplitMode === opt.value
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => {
+                    triggerHaptic('selection', prefs.hapticFeedback)
+                    setStopMapSplitMode(opt.value)
+                  }}
+                  className={`px-2 py-2 rounded-lg text-xs font-semibold border transition-colors text-center ${
+                    active
+                      ? 'bg-brand-600 text-white border-brand-500'
+                      : 'bg-surface border-surface-border text-text-secondary hover:border-text-muted/60'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-surface-muted/60">
+          <div>
+            <p id="showTimebar-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.showTimebar', { defaultValue: 'Zaman & Yenileme Çubuğunu Göster' })}
+            </p>
+            <p id="showTimebar-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.showTimebarDesc', {
+                defaultValue: 'Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.',
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={prefs.showTimebar}
+            aria-labelledby="showTimebar-label"
+            aria-describedby="showTimebar-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setShowTimebar(!prefs.showTimebar)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.showTimebar ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.showTimebar ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p id="showRouteRibbon-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.showRouteRibbon', { defaultValue: 'Durak Hat Filtre Şeridi' })}
+            </p>
+            <p id="showRouteRibbon-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.showRouteRibbonDesc', {
+                defaultValue:
+                  'Durak ekranının altındaki hat filtreleme butonlarını gösterir (kapatılırsa hat filtreleme gizlenir; eski sürümden geçişlerde açık kalır).',
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-route-ribbon"
+            role="switch"
+            aria-checked={prefs.showRouteRibbon}
+            aria-labelledby="showRouteRibbon-label"
+            aria-describedby="showRouteRibbon-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setShowRouteRibbon(!prefs.showRouteRibbon)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.showRouteRibbon ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.showRouteRibbon ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className={`flex flex-col gap-4 transition-opacity ${prefs.showTimebar ? '' : 'opacity-50'}`}>
+          <div>
+            <label htmlFor="timestampMode" className="text-sm text-text-secondary block mb-1">
+              {t('settings.timestampMode', { defaultValue: 'Güncelleme Zamanı Gösterimi' })}
+            </label>
+            <select
+              id="timestampMode"
+              value={prefs.timestampMode}
+              onChange={(e) => setTimestampMode(e.target.value as 'relative' | 'absolute' | 'both')}
+              className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
+            >
+              <option value="both">{t('settings.timestampBoth', { defaultValue: 'Her İkisi (2 dk önce - 14:05)' })}</option>
+              <option value="relative">{t('settings.timestampRelative', { defaultValue: 'Sadece Göreceli (2 dk önce)' })}</option>
+              <option value="absolute">{t('settings.timestampAbsolute', { defaultValue: 'Sadece Tam Saat (14:05)' })}</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="timebarFormat" className="text-sm text-text-secondary block mb-1">
+              {t('settings.timebarFormat', { defaultValue: 'Zaman Barı Formatı' })}
+            </label>
+            <select
+              id="timebarFormat"
+              value={prefs.timebarFormat}
+              onChange={(e) => setTimebarFormat(e.target.value as 'standard' | 'compact' | 'emoji')}
+              className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
+            >
+              <option value="standard">{t('settings.timebarStandard', { defaultValue: 'Standart / Uzun (güncelleme: 4 sn önce)' })}</option>
+              <option value="compact">{t('settings.timebarCompact', { defaultValue: 'Kısa Format (-4s)' })}</option>
+              <option value="emoji">{t('settings.timebarEmoji', { defaultValue: 'Emoji Formatı (🔄 -4s / 📡 -12s)' })}</option>
+            </select>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div>
+              <p id="showCurrentTime-label" className="text-sm text-text-secondary font-medium">
+                {t('settings.showCurrentTime', { defaultValue: 'Canlı Saati Göster (hh:mm:ss)' })}
+              </p>
+              <p className="text-xs text-text-muted mt-0.5">
+                {t('settings.showCurrentTimeDesc', { defaultValue: 'Durak ve Araç zaman barında mevcut saati canlı gösterir' })}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.showCurrentTime}
+              aria-labelledby="showCurrentTime-label"
+              onClick={() => setShowCurrentTime(!prefs.showCurrentTime)}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                prefs.showCurrentTime ? 'bg-brand-600' : 'bg-surface-muted'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                  prefs.showCurrentTime ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between pt-1 border-t border-surface-muted/60">
+          <div>
+            <p id="keepScreenAwake-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.keepScreenAwake', { defaultValue: 'Ekranı Açık Tut (Durak Ekranı)' })}
+            </p>
+            <p className="text-xs text-text-muted mt-0.5">
+              {isWakeLockSupported
+                ? t('settings.keepScreenAwakeDesc', { defaultValue: 'Durak sayfasındayken cihaz ekranının uyku moduna geçmesini engeller (30 dk emniyet zaman aşımı).' })
+                : t('settings.keepScreenAwakeNotSupported', { defaultValue: 'Cihazınız veya tarayıcınız ekran kilidi desteği sunmuyor.' })}
+            </p>
+          </div>
+          <button
+            role="switch"
+            disabled={!isWakeLockSupported}
+            aria-checked={prefs.keepScreenAwake}
+            aria-labelledby="keepScreenAwake-label"
+            onClick={() => {
+              triggerHaptic('medium', prefs.hapticFeedback)
+              setKeepScreenAwake(!prefs.keepScreenAwake)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              !isWakeLockSupported ? 'opacity-40 cursor-not-allowed bg-surface-muted' :
+              prefs.keepScreenAwake ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.keepScreenAwake ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
+      {/* ── Category 3: Map & Nearby Stops ───────────────────────────────── */}
+      <section className="card flex flex-col gap-4" aria-labelledby="cat-map-nearby">
+        <h2 id="cat-map-nearby" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.categoryMapNearby')}
+        </h2>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p id="useSatellite-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.useSatellite', { defaultValue: 'Uydu Haritası Kullan' })}
+            </p>
+            <p id="useSatellite-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.useSatelliteDesc', {
+                defaultValue:
+                  'Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur.',
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-satellite-map"
+            role="switch"
+            aria-checked={satellite}
+            aria-labelledby="useSatellite-label"
+            aria-describedby="useSatellite-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setSatelliteMode(!satellite)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              satellite ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                satellite ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p id="mapColorFilter-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.mapColorFilter', { defaultValue: 'Harita Renk Filtresi' })}
+            </p>
+            <p id="mapColorFilter-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.mapColorFilterDesc', {
+                defaultValue:
+                  'Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.',
+              })}
+            </p>
+          </div>
+          <button
+            type="button"
+            data-testid="toggle-map-color-filter"
+            role="switch"
+            aria-checked={prefs.mapColorFilter}
+            aria-labelledby="mapColorFilter-label"
+            aria-describedby="mapColorFilter-desc"
+            onClick={() => {
+              triggerHaptic('selection', prefs.hapticFeedback)
+              setMapColorFilter(!prefs.mapColorFilter)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.mapColorFilter ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.mapColorFilter ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="pt-2 border-t border-surface-muted/60 flex flex-col gap-4">
+          <div>
+            <label className="text-sm text-text-secondary block mb-1">
+              {t('settings.nearbyRadius', 'Yakın Duraklar: Arama Yarıçapı (metre)')}
+            </label>
+            <input
+              type="number"
+              min={100}
+              max={3000}
+              step={100}
+              value={prefs.nearbyRadius}
+              onChange={(e) => setNearbySettings(Number(e.target.value), prefs.nearbyMax)}
+              className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
+            />
+          </div>
+          <div>
+            <label className="text-sm text-text-secondary block mb-1">
+              {t('settings.nearbyMaxStops', 'Yakın Duraklar: Maksimum Durak Sayısı')}
+            </label>
+            <input
+              type="number"
+              min={5}
+              max={50}
+              step={1}
+              value={prefs.nearbyMax}
+              onChange={(e) => setNearbySettings(prefs.nearbyRadius, Number(e.target.value))}
+              className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* ── Category 4: GPS & Mock Location ──────────────────────────────── */}
+      <section className="card flex flex-col gap-3" aria-labelledby="cat-gps">
+        <h2 id="cat-gps" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.gpsAndMock', 'GPS ve Sahte Konum')}
+        </h2>
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-text-secondary font-medium">
+            {prefs.gpsConsent === 'granted' ? t('settings.gpsConsentGranted', 'Konum İzni: Verildi') : prefs.gpsConsent === 'denied' ? t('settings.gpsConsentDenied', 'Konum İzni: Reddedildi') : t('settings.gpsConsentWaiting', 'Konum İzni: Bekliyor')}
+          </p>
+          {prefs.gpsConsent !== 'granted' && (
+            <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
+              {t('settings.gpsMockWarning', 'Eğer gerçek konumunuzu paylaşmak istemiyorsanız, uygulama aşağıdaki sahte konumu kullanır. Haritaya dokunarak konumunuzu değiştirebilirsiniz.')}
+            </p>
+          )}
+        </div>
+
+        {prefs.gpsConsent !== 'granted' && (
+          <div className="mt-1 relative z-0">
+            <MockLocationPicker
+              initialLat={prefs.mockLocation?.[0] ?? DEFAULT_MOCK_LOCATION[0]}
+              initialLon={prefs.mockLocation?.[1] ?? DEFAULT_MOCK_LOCATION[1]}
+              onPick={(lat, lon) => setMockLocation(lat, lon)}
+            />
+          </div>
+        )}
+
+        {prefs.gpsConsent !== 'granted' ? (
+          <button
+            onClick={() => setShowConsentModal(true)}
+            className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition-colors w-full"
+          >
+            {t('settings.requestGpsModal', 'Konum İznini İste')}
+          </button>
+        ) : (
+          <button
+            onClick={() => {
+              setGpsConsent('denied')
+              setTimeout(() => window.location.reload(), 100)
+            }}
+            className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors w-full"
+          >
+            {t('settings.revokeGpsModal', 'İzni İptal Et (Sahte Konuma Dön)')}
+          </button>
+        )}
+      </section>
+
+      {/* ── Category 5: Notifications & Interaction ──────────────────────── */}
+      <section className="card flex flex-col gap-4" aria-labelledby="cat-notifications">
+        <h2 id="cat-notifications" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.categoryNotifications')}
+        </h2>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <p id="hapticFeedback-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.hapticFeedback', { defaultValue: 'Dokunsal Geri Bildirim (Haptik)' })}
+            </p>
+            <p className="text-xs text-text-muted mt-0.5">
+              {isHapticsSupported
+                ? t('settings.hapticFeedbackDesc', { defaultValue: 'Önemli butonlara ve seçimlere dokunulduğunda hafif titreşim verir.' })
+                : t('settings.hapticFeedbackNotSupported', { defaultValue: 'Cihazınız dokunsal geri bildirimi desteklemiyor.' })}
+            </p>
+          </div>
+          <button
+            role="switch"
+            disabled={!isHapticsSupported}
+            aria-checked={prefs.hapticFeedback}
+            aria-labelledby="hapticFeedback-label"
+            onClick={() => {
+              triggerHaptic('medium', true)
+              setHapticFeedback(!prefs.hapticFeedback)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              !isHapticsSupported ? 'opacity-40 cursor-not-allowed bg-surface-muted' :
+              prefs.hapticFeedback ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.hapticFeedback ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <p id="showUpdateBanner-label" className="text-sm text-text-secondary font-medium">
+              {t('settings.showUpdateBanner', { defaultValue: 'Güncelleme Bildirimi Çubuğu' })}
+            </p>
+            <p id="showUpdateBanner-desc" className="text-xs text-text-muted mt-0.5">
+              {t('settings.showUpdateBannerDesc', { defaultValue: 'Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster' })}
+            </p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={prefs.showUpdateBanner}
+            aria-labelledby="showUpdateBanner-label"
+            aria-describedby="showUpdateBanner-desc"
+            onClick={() => {
+              triggerHaptic('medium', prefs.hapticFeedback)
+              setShowUpdateBanner(!prefs.showUpdateBanner)
+            }}
+            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+              prefs.showUpdateBanner ? 'bg-brand-600' : 'bg-surface-muted'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
+                prefs.showUpdateBanner ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="pt-2 border-t border-surface-muted/60 flex flex-col gap-2">
+          <p className="text-xs text-text-muted leading-relaxed">
+            {t('settings.resetHiddenAnnouncementsDesc', {
+              defaultValue: 'Kapatılan uygulama duyurularını yeniden görünür yapar.',
+            })}
+          </p>
+          <button
+            type="button"
+            onClick={handleResetHiddenAnnouncements}
+            data-testid="reset-hidden-announcements-btn"
+            className="flex items-center justify-between py-2.5 px-3 bg-surface-muted hover:bg-surface-border
+                       rounded-xl text-sm text-text-primary transition-colors w-full cursor-pointer"
+          >
+            <span className="flex items-center gap-3">
+              <span className="text-base" aria-hidden="true">&#x1F514;</span>
+              <span>{t('settings.resetHiddenAnnouncements', { defaultValue: 'Gizlenen Duyuruları Sıfırla' })}</span>
+            </span>
+            {resetAnnouncementsOk && (
+              <span className="text-xs font-semibold text-emerald-400">
+                {t('settings.resetOk', { defaultValue: '✓ Sıfırlandı' })}
+              </span>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {/* ── Category 6: Connection & Server ──────────────────────────────── */}
+      <section className="card flex flex-col gap-4" aria-labelledby="cat-connection">
+        <h2 id="cat-connection" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.categoryConnection')}
+        </h2>
 
         <div>
           <label className="text-sm text-text-secondary block mb-1">
@@ -288,516 +911,17 @@ export default function SettingsPage() {
                        focus:outline-none focus:ring-1 focus:ring-brand-500"
           />
         </div>
-
-        {/* Nearby Settings */}
-        <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
-          <div>
-            <label className="text-sm text-text-secondary block mb-1">
-              {t('settings.nearbyRadius', 'Yakın Duraklar: Arama Yarıçapı (metre)')}
-            </label>
-            <input
-              type="number"
-              min={100}
-              max={3000}
-              step={100}
-              value={prefs.nearbyRadius}
-              onChange={(e) => setNearbySettings(Number(e.target.value), prefs.nearbyMax)}
-              className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
-            />
-          </div>
-          <div>
-            <label className="text-sm text-text-secondary block mb-1">
-              {t('settings.nearbyMaxStops', 'Yakın Duraklar: Maksimum Durak Sayısı')}
-            </label>
-            <input
-              type="number"
-              min={5}
-              max={50}
-              step={1}
-              value={prefs.nearbyMax}
-              onChange={(e) => setNearbySettings(prefs.nearbyRadius, Number(e.target.value))}
-              className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
-            />
-          </div>
-        </div>
-        {/* Timestamp Settings */}
-        <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="showTimebar-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.showTimebar', { defaultValue: 'Zaman & Yenileme Çubuğunu Göster' })}
-              </p>
-              <p id="showTimebar-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.showTimebarDesc', {
-                  defaultValue: 'Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.',
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.showTimebar}
-              aria-labelledby="showTimebar-label"
-              aria-describedby="showTimebar-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setShowTimebar(!prefs.showTimebar)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.showTimebar ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.showTimebar ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="showRouteRibbon-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.showRouteRibbon', { defaultValue: 'Durak Hat Filtre Şeridi' })}
-              </p>
-              <p id="showRouteRibbon-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.showRouteRibbonDesc', {
-                  defaultValue:
-                    'Durak ekranının altındaki hat filtreleme butonlarını gösterir (kapatılırsa hat filtreleme gizlenir; eski sürümden geçişlerde açık kalır).',
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="toggle-route-ribbon"
-              role="switch"
-              aria-checked={prefs.showRouteRibbon}
-              aria-labelledby="showRouteRibbon-label"
-              aria-describedby="showRouteRibbon-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setShowRouteRibbon(!prefs.showRouteRibbon)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.showRouteRibbon ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.showRouteRibbon ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className={`flex flex-col gap-4 transition-opacity ${prefs.showTimebar ? '' : 'opacity-50'}`}>
-            <div>
-              <label htmlFor="timestampMode" className="text-sm text-text-secondary block mb-1">
-                {t('settings.timestampMode', { defaultValue: 'Güncelleme Zamanı Gösterimi' })}
-              </label>
-              <select
-                id="timestampMode"
-                value={prefs.timestampMode}
-                onChange={(e) => setTimestampMode(e.target.value as 'relative' | 'absolute' | 'both')}
-                className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
-              >
-                <option value="both">{t('settings.timestampBoth', { defaultValue: 'Her İkisi (2 dk önce - 14:05)' })}</option>
-                <option value="relative">{t('settings.timestampRelative', { defaultValue: 'Sadece Göreceli (2 dk önce)' })}</option>
-                <option value="absolute">{t('settings.timestampAbsolute', { defaultValue: 'Sadece Tam Saat (14:05)' })}</option>
-              </select>
-            </div>
-            <div>
-              <label htmlFor="timebarFormat" className="text-sm text-text-secondary block mb-1">
-                {t('settings.timebarFormat', { defaultValue: 'Zaman Barı Formatı' })}
-              </label>
-              <select
-                id="timebarFormat"
-                value={prefs.timebarFormat}
-                onChange={(e) => setTimebarFormat(e.target.value as 'standard' | 'compact' | 'emoji')}
-                className="bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500 w-full"
-              >
-                <option value="standard">{t('settings.timebarStandard', { defaultValue: 'Standart / Uzun (güncelleme: 4 sn önce)' })}</option>
-                <option value="compact">{t('settings.timebarCompact', { defaultValue: 'Kısa Format (-4s)' })}</option>
-                <option value="emoji">{t('settings.timebarEmoji', { defaultValue: 'Emoji Formatı (🔄 -4s / 📡 -12s)' })}</option>
-              </select>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <p id="showCurrentTime-label" className="text-sm text-text-secondary font-medium">
-                  {t('settings.showCurrentTime', { defaultValue: 'Canlı Saati Göster (hh:mm:ss)' })}
-                </p>
-                <p className="text-xs text-text-muted mt-0.5">
-                  {t('settings.showCurrentTimeDesc', { defaultValue: 'Durak ve Araç zaman barında mevcut saati canlı gösterir' })}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={prefs.showCurrentTime}
-                aria-labelledby="showCurrentTime-label"
-                onClick={() => setShowCurrentTime(!prefs.showCurrentTime)}
-                className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                  prefs.showCurrentTime ? 'bg-brand-600' : 'bg-surface-muted'
-                }`}
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                    prefs.showCurrentTime ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-surface-muted flex flex-col gap-4">
-            <div>
-              <p id="stopMapSplitMode-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.stopMapSplitMode', { defaultValue: 'Durak Haritası Bölünmüş Görünümü' })}
-              </p>
-              <p className="text-xs text-text-muted mt-0.5 mb-2.5">
-                {t('settings.stopMapSplitModeDesc', {
-                  defaultValue: 'Otomatik modda küçük ekranlarda harita gizlenip tam liste açılır; tek tıkla haritaya geçilebilir.',
-                })}
-              </p>
-              <div role="radiogroup" aria-labelledby="stopMapSplitMode-label" className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { value: 'auto', label: t('settings.splitAuto', { defaultValue: 'Otomatik' }) },
-                    { value: 'always-split', label: t('settings.splitAlways', { defaultValue: 'Her Zaman' }) },
-                    { value: 'list-first', label: t('settings.splitListFirst', { defaultValue: 'Önce Liste' }) },
-                  ] as { value: StopMapSplitMode; label: string }[]
-                ).map((opt) => {
-                  const active = prefs.stopMapSplitMode === opt.value
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => {
-                        triggerHaptic('selection', prefs.hapticFeedback)
-                        setStopMapSplitMode(opt.value)
-                      }}
-                      className={`px-2 py-2 rounded-lg text-xs font-semibold border transition-colors text-center ${
-                        active
-                          ? 'bg-brand-600 text-white border-brand-500'
-                          : 'bg-surface border-surface-border text-text-secondary hover:border-text-muted/60'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <ArrivalDensityPicker
-              value={prefs.arrivalListDensity}
-              onChange={setArrivalListDensity}
-              hapticFeedback={prefs.hapticFeedback}
-            />
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <p id="keepScreenAwake-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.keepScreenAwake', { defaultValue: 'Ekranı Açık Tut (Durak Ekranı)' })}
-              </p>
-              <p className="text-xs text-text-muted mt-0.5">
-                {isWakeLockSupported
-                  ? t('settings.keepScreenAwakeDesc', { defaultValue: 'Durak sayfasındayken cihaz ekranının uyku moduna geçmesini engeller (30 dk emniyet zaman aşımı).' })
-                  : t('settings.keepScreenAwakeNotSupported', { defaultValue: 'Cihazınız veya tarayıcınız ekran kilidi desteği sunmuyor.' })}
-              </p>
-            </div>
-            <button
-              role="switch"
-              disabled={!isWakeLockSupported}
-              aria-checked={prefs.keepScreenAwake}
-              aria-labelledby="keepScreenAwake-label"
-              onClick={() => {
-                triggerHaptic('medium', prefs.hapticFeedback)
-                setKeepScreenAwake(!prefs.keepScreenAwake)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                !isWakeLockSupported ? 'opacity-40 cursor-not-allowed bg-surface-muted' :
-                prefs.keepScreenAwake ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.keepScreenAwake ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <p id="hapticFeedback-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.hapticFeedback', { defaultValue: 'Dokunsal Geri Bildirim (Haptik)' })}
-              </p>
-              <p className="text-xs text-text-muted mt-0.5">
-                {isHapticsSupported
-                  ? t('settings.hapticFeedbackDesc', { defaultValue: 'Önemli butonlara ve seçimlere dokunulduğunda hafif titreşim verir.' })
-                  : t('settings.hapticFeedbackNotSupported', { defaultValue: 'Cihazınız dokunsal geri bildirimi desteklemiyor.' })}
-              </p>
-            </div>
-            <button
-              role="switch"
-              disabled={!isHapticsSupported}
-              aria-checked={prefs.hapticFeedback}
-              aria-labelledby="hapticFeedback-label"
-              onClick={() => {
-                triggerHaptic('medium', true)
-                setHapticFeedback(!prefs.hapticFeedback)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                !isHapticsSupported ? 'opacity-40 cursor-not-allowed bg-surface-muted' :
-                prefs.hapticFeedback ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.hapticFeedback ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="hideBottomBar-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.hideBottomBar', { defaultValue: 'Alt Gezinme Çubuğunu Gizle' })}
-              </p>
-              <p id="hideBottomBar-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.hideBottomBarDesc', { defaultValue: 'Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.' })}
-              </p>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.hideBottomBar}
-              aria-labelledby="hideBottomBar-label"
-              aria-describedby="hideBottomBar-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setHideBottomBar(!prefs.hideBottomBar)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.hideBottomBar ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.hideBottomBar ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="pageTransitions-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.pageTransitions', { defaultValue: 'Sayfa Geçiş Animasyonları' })}
-              </p>
-              <p id="pageTransitions-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.pageTransitionsDesc', {
-                  defaultValue:
-                    'Arama, durak ve hat ekranları arasındaki geçiş animasyonlarını açar. Varsayılan olarak tarayıcınızın hareket tercihine uyar.',
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="toggle-page-transitions"
-              role="switch"
-              aria-checked={prefs.pageTransitions}
-              aria-labelledby="pageTransitions-label"
-              aria-describedby="pageTransitions-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setPageTransitions(!prefs.pageTransitions)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.pageTransitions ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.pageTransitions ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="mapColorFilter-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.mapColorFilter', { defaultValue: 'Harita Renk Filtresi' })}
-              </p>
-              <p id="mapColorFilter-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.mapColorFilterDesc', {
-                  defaultValue:
-                    'Harita ve uydu karolarında tema uyumlu parlaklık, kontrast ve doygunluk ayarlarını uygular.',
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="toggle-map-color-filter"
-              role="switch"
-              aria-checked={prefs.mapColorFilter}
-              aria-labelledby="mapColorFilter-label"
-              aria-describedby="mapColorFilter-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setMapColorFilter(!prefs.mapColorFilter)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.mapColorFilter ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.mapColorFilter ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p id="useSatellite-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.useSatellite', { defaultValue: 'Uydu Haritası Kullan' })}
-              </p>
-              <p id="useSatellite-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.useSatelliteDesc', {
-                  defaultValue:
-                    'Haritalarda varsayılan olarak uydu görünümünü kullanır. Standart harita da raster karo indirdiği için veri kullanımında aşırı bir fark yoktur.',
-                })}
-              </p>
-            </div>
-            <button
-              type="button"
-              data-testid="toggle-satellite-map"
-              role="switch"
-              aria-checked={satellite}
-              aria-labelledby="useSatellite-label"
-              aria-describedby="useSatellite-desc"
-              onClick={() => {
-                triggerHaptic('selection', prefs.hapticFeedback)
-                setSatelliteMode(!satellite)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                satellite ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  satellite ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <div>
-              <p id="showUpdateBanner-label" className="text-sm text-text-secondary font-medium">
-                {t('settings.showUpdateBanner', { defaultValue: 'Güncelleme Bildirimi Çubuğu' })}
-              </p>
-              <p id="showUpdateBanner-desc" className="text-xs text-text-muted mt-0.5">
-                {t('settings.showUpdateBannerDesc', { defaultValue: 'Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster' })}
-              </p>
-            </div>
-            <button
-              role="switch"
-              aria-checked={prefs.showUpdateBanner}
-              aria-labelledby="showUpdateBanner-label"
-              aria-describedby="showUpdateBanner-desc"
-              onClick={() => {
-                triggerHaptic('medium', prefs.hapticFeedback)
-                setShowUpdateBanner(!prefs.showUpdateBanner)
-              }}
-              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
-                prefs.showUpdateBanner ? 'bg-brand-600' : 'bg-surface-muted'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow ring-0 transition-transform ${
-                  prefs.showUpdateBanner ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-      </div>
+      </section>
 
       {saved && (
         <p className="text-sm text-eta-soon text-center">{t('settings.saved', { defaultValue: '✓ Ayarlar kaydedildi' })}</p>
       )}
 
-      {/* Location consent & Mock location */}
-      <div className="card flex flex-col gap-3">
-        <p className="text-sm font-semibold text-text-secondary">{t('settings.gpsAndMock', 'GPS ve Sahte Konum')}</p>
-        <div className="flex flex-col gap-1">
-          <p className="text-sm text-text-secondary font-medium">
-            {prefs.gpsConsent === 'granted' ? t('settings.gpsConsentGranted', 'Konum İzni: Verildi') : prefs.gpsConsent === 'denied' ? t('settings.gpsConsentDenied', 'Konum İzni: Reddedildi') : t('settings.gpsConsentWaiting', 'Konum İzni: Bekliyor')}
-          </p>
-          {prefs.gpsConsent !== 'granted' && (
-            <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-              {t('settings.gpsMockWarning', 'Eğer gerçek konumunuzu paylaşmak istemiyorsanız, uygulama aşağıdaki sahte konumu kullanır. Haritaya dokunarak konumunuzu değiştirebilirsiniz.')}
-            </p>
-          )}
-        </div>
-
-        {prefs.gpsConsent !== 'granted' && (
-          <div className="mt-2 relative z-0">
-            <MockLocationPicker
-              initialLat={prefs.mockLocation?.[0] ?? DEFAULT_MOCK_LOCATION[0]}
-              initialLon={prefs.mockLocation?.[1] ?? DEFAULT_MOCK_LOCATION[1]}
-              onPick={(lat, lon) => setMockLocation(lat, lon)}
-            />
-          </div>
-        )}
-
-        {prefs.gpsConsent !== 'granted' ? (
-          <button
-            onClick={() => setShowConsentModal(true)}
-            className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition-colors w-full"
-          >
-            {t('settings.requestGpsModal', 'Konum İznini İste')}
-          </button>
-        ) : (
-          <button
-            onClick={() => {
-              setGpsConsent('denied')
-              setTimeout(() => window.location.reload(), 100)
-            }}
-            className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors w-full"
-          >
-            {t('settings.revokeGpsModal', 'İzni İptal Et (Sahte Konuma Dön)')}
-          </button>
-        )}
-      </div>
-
-      {showConsentModal && (
-        <LocationConsentModal
-          onConfirm={() => {
-            setGpsConsent('granted')
-            setShowConsentModal(false)
-            setTimeout(() => window.location.reload(), 100)
-          }}
-          onDismiss={() => {
-            setGpsConsent('denied')
-            setShowConsentModal(false)
-          }}
-        />
-      )}
-
-      {/* Data backup */}
-      <div className="card flex flex-col gap-3">
-        <p className="text-sm font-semibold text-text-secondary">{t('settings.dataBackup', { defaultValue: 'Veri Yedekleme' })}</p>
+      {/* ── Category 7: Data Backup & Danger Zone ("Nuke Everything") ────── */}
+      <section className="card flex flex-col gap-3" aria-labelledby="cat-backup">
+        <h2 id="cat-backup" className="text-xs font-bold uppercase tracking-wider text-text-muted">
+          {t('settings.dataBackup', { defaultValue: 'Veri Yedekleme' })}
+        </h2>
         <button
           onClick={() => {
             triggerHaptic('success', prefs.hapticFeedback)
@@ -825,40 +949,55 @@ export default function SettingsPage() {
           </p>
         )}
         <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
-      </div>
 
-      {/* Announcements & Notifications Reset */}
-      <div className="card flex flex-col gap-3">
-        <p className="text-sm font-semibold text-text-secondary">
-          {t('settings.announcementsSection', { defaultValue: 'Duyurular ve Bildirimler' })}
-        </p>
-        <p className="text-xs text-text-muted leading-relaxed">
-          {t('settings.resetHiddenAnnouncementsDesc', {
-            defaultValue: 'Kapatılan uygulama duyurularını ve sürüm güncelleme bildirimini yeniden görünür yapar.',
-          })}
-        </p>
-        <button
-          type="button"
-          onClick={handleResetHiddenAnnouncements}
-          data-testid="reset-hidden-announcements-btn"
-          className="flex items-center justify-between py-2.5 px-3 bg-surface-muted hover:bg-surface-border
-                     rounded-xl text-sm text-text-primary transition-colors w-full cursor-pointer"
-        >
-          <span className="flex items-center gap-3">
-            <span className="text-base" aria-hidden="true">&#x1F514;</span>
-            <span>{t('settings.resetHiddenAnnouncements', { defaultValue: 'Gizlenen Duyuruları Sıfırla' })}</span>
-          </span>
-          {resetAnnouncementsOk && (
-            <span className="text-xs font-semibold text-emerald-400">
-              {t('settings.resetOk', { defaultValue: '✓ Sıfırlandı' })}
-            </span>
-          )}
-        </button>
-      </div>
+        <div className="pt-3 mt-1 border-t border-red-900/40 flex flex-col gap-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-red-400">
+            {t('settings.categoryDanger')}
+          </p>
+          <p className="text-xs text-text-muted leading-relaxed">
+            {t('settings.nukeAllDesc')}
+          </p>
+          <button
+            type="button"
+            data-testid="nuke-all-btn"
+            onClick={() => {
+              triggerHaptic('warning', prefs.hapticFeedback)
+              setShowNukeConfirm(true)
+            }}
+            className="flex items-center gap-3 py-2.5 px-3 bg-red-950/50 hover:bg-red-900/60 border border-red-800/50
+                       rounded-xl text-sm font-semibold text-red-300 transition-colors w-full text-left cursor-pointer"
+          >
+            <span className="text-base" aria-hidden="true">🗑️</span>
+            <span>{t('settings.nukeAll')}</span>
+          </button>
+        </div>
+      </section>
 
-      <div className="card text-xs text-text-muted flex flex-col gap-3">
+      {showConsentModal && (
+        <LocationConsentModal
+          onConfirm={() => {
+            setGpsConsent('granted')
+            setShowConsentModal(false)
+            setTimeout(() => window.location.reload(), 100)
+          }}
+          onDismiss={() => {
+            setGpsConsent('denied')
+            setShowConsentModal(false)
+          }}
+        />
+      )}
+
+      {showNukeConfirm && (
+        <NukeConfirmModal
+          onCancel={() => setShowNukeConfirm(false)}
+          onConfirm={() => { void handleNukeEverything() }}
+        />
+      )}
+
+      {/* ── Category 8: About ────────────────────────────────────────────── */}
+      <section className="card text-xs text-text-muted flex flex-col gap-3" aria-labelledby="cat-about">
         <div className="flex items-center justify-between">
-          <p className="font-semibold text-text-secondary text-sm">{t('settings.about', { defaultValue: 'Hakkında' })}</p>
+          <h2 id="cat-about" className="font-semibold text-text-secondary text-sm">{t('settings.about', { defaultValue: 'Hakkında' })}</h2>
           <span className="text-text-muted">v{__APP_VERSION__}</span>
         </div>
         <p className="text-text-secondary leading-relaxed">
@@ -908,7 +1047,7 @@ export default function SettingsPage() {
             📋 {t('settings.changelog', { defaultValue: 'Sürüm Geçmişi' })}
           </Link>
         </div>
-      </div>
+      </section>
     </div>
   )
 }

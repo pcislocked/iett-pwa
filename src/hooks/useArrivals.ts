@@ -9,7 +9,7 @@ function isAbortErr(err: unknown): boolean {
   )
 }
 
-export function useArrivals(dcode: string, via?: string) {
+export function useArrivals(dcode: string, via?: string, refetchIntervalMs = 20_000) {
   const queryClient = useQueryClient()
   const forceAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
@@ -25,7 +25,7 @@ export function useArrivals(dcode: string, via?: string) {
   const query = useQuery({
     queryKey: ['arrivals', dcode, via],
     queryFn: ({ signal }) => api.stops.arrivals(dcode, via, { signal }),
-    refetchInterval: 20_000,
+    refetchInterval: refetchIntervalMs,
     enabled: !!dcode,
   })
 

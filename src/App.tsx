@@ -6,7 +6,7 @@ import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import InstallBanner from '@/components/InstallBanner'
 import { useInstallBanner } from '@/hooks/useInstallBanner'
-import { useKioskMode } from '@/hooks/useKioskMode'
+import { useEmbedConfig } from '@/hooks/useKioskMode'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import { useViewportLock } from '@/hooks/useViewportLock'
@@ -32,9 +32,10 @@ const AnnouncementsPage = lazyWithRetry(() => import('@/pages/AnnouncementsPage'
 const ChangelogPage = lazyWithRetry(() => import('@/pages/ChangelogPage'))
 
 function RouteFallback() {
+  const { t } = useTranslation()
   return (
     <div className="flex-1 min-h-0 flex items-center justify-center bg-[var(--color-bg)] text-text-secondary text-sm">
-      Yükleniyor…
+      {t('common.loading', { defaultValue: 'Yükleniyor…' })}
     </div>
   )
 }
@@ -55,8 +56,10 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/search"          element={<LazyRoute><SearchPage /></LazyRoute>} />
       <Route path="/"                element={<Home />} />
       <Route path="/nearby"          element={<LazyRoute><NearbyPage /></LazyRoute>} />
-      <Route path="/stops/:dcode"    element={<LazyRoute><StopPage /></LazyRoute>} />
-      <Route path="/routes/:hatKodu" element={<LazyRoute><RoutePage /></LazyRoute>} />
+      <Route path="/stops/:dcode"       element={<LazyRoute><StopPage /></LazyRoute>} />
+      <Route path="/embed/stops/:dcode" element={<LazyRoute><StopPage /></LazyRoute>} />
+      <Route path="/routes/:hatKodu"    element={<LazyRoute><RoutePage /></LazyRoute>} />
+      <Route path="/embed/routes/:hatKodu" element={<LazyRoute><RoutePage /></LazyRoute>} />
       <Route path="/map"             element={<LazyRoute><MapPage /></LazyRoute>} />
       <Route path="/arac/bus/:kapino" element={<LazyRoute><AracBusOverlayPage /></LazyRoute>} />
       <Route path="/arac-sorgu"      element={<LazyRoute><AracQueryPage /></LazyRoute>} />
@@ -115,7 +118,13 @@ export function AnimatedMain() {
       (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
       (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
 
+    const isWideDesktop =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(min-width: 768px)').matches
+
     const isFade =
+      isWideDesktop ||
       isHomeSearchPair ||
       isSearchDetailPair ||
       locTransition === 'fade' ||
@@ -209,7 +218,29 @@ function AppShell() {
           }
         : undefined,
   })
-  const isKiosk = useKioskMode()
+  const embedConfig = useEmbedConfig()
+  const isKiosk = embedConfig.enabled
+  const { i18n } = useTranslation()
+
+  // Apply session-only embed URL overrides (?theme=... & ?lang=...) without modifying saved prefs
+  useEffect(() => {
+    if (!embedConfig.enabled || !embedConfig.theme) return
+    const prevTheme = document.documentElement.getAttribute('data-theme')
+    document.documentElement.setAttribute('data-theme', embedConfig.theme)
+    return () => {
+      if (prevTheme) {
+        document.documentElement.setAttribute('data-theme', prevTheme)
+      }
+    }
+  }, [embedConfig.enabled, embedConfig.theme])
+
+  useEffect(() => {
+    if (!embedConfig.enabled || !embedConfig.lang) return
+    if (i18n.language !== embedConfig.lang) {
+      void i18n.changeLanguage(embedConfig.lang)
+    }
+  }, [embedConfig.enabled, embedConfig.lang, i18n])
+
   const hideAppBar = useIsAppBarHidden()
   const isInstalledIOS =
     isIOSDevice() &&

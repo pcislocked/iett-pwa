@@ -11,16 +11,27 @@ interface PinnedStopRowProps {
   icon?: string
   distLabel?: string   // e.g. "220m" — for nearby rows
   direction?: string | null  // optional override — skips the stops.detail() fetch
+  compact?: boolean    // compact home/row mode: replaces distance badge with inline direction
 }
 
 /**
  * A single pinned-stop or nearby-stop row on the Home page.
- * 3-line layout:
+ * Standard 3-line layout:
  *   Line 1 — icon + stop name + distance badge + chevron
  *   Line 2 — → direction (if available)
  *   Line 3 — arrival pills (up to 4)
+ * Compact 2-line layout (`compact={true}`):
+ *   Line 1 — icon + stop name + inline → direction (replaces distance badge) + chevron
+ *   Line 2 — compact arrival pills
  */
-export default function PinnedStopRow({ dcode, nick, icon = '📌', distLabel, direction: directionProp }: PinnedStopRowProps) {
+export default function PinnedStopRow({
+  dcode,
+  nick,
+  icon = '📌',
+  distLabel,
+  direction: directionProp,
+  compact = false,
+}: PinnedStopRowProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: arrivals, loading } = useArrivals(dcode)
@@ -47,18 +58,36 @@ export default function PinnedStopRow({ dcode, nick, icon = '📌', distLabel, d
   return (
     <button
       onClick={() => navigate(`/stops/${dcode}`)}
-      className="w-full px-4 py-2.5 min-h-[64px]
-                 bg-surface-card
-                 active:bg-surface-muted transition-colors text-left"
+      data-compact={compact || undefined}
+      className={`w-full bg-surface-card active:bg-surface-muted transition-colors text-left ${
+        compact ? 'px-3 py-1.5 min-h-[46px]' : 'px-4 py-2.5 min-h-[64px]'
+      }`}
     >
-      {/* Line 1: icon + name + distance + chevron */}
-      <div className="flex items-center gap-2.5">
-        <span className="text-base shrink-0 leading-none">{icon}</span>
-        <span className="flex-1 text-[13px] font-bold text-text-primary truncate leading-tight">{nick}</span>
-        {distLabel && (
-          <span className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0">
-            {distLabel}
-          </span>
+      {/* Line 1: icon + name + (inline direction in compact mode OR distance badge) + chevron */}
+      <div className="flex items-center gap-2">
+        <span className={`${compact ? 'text-sm' : 'text-base'} shrink-0 leading-none`}>{icon}</span>
+        <span className={`flex-1 ${compact ? 'text-xs' : 'text-[13px]'} font-bold text-text-primary truncate leading-tight`}>
+          {nick}
+        </span>
+        {compact ? (
+          resolvedDirection ? (
+            <span
+              data-testid="compact-direction-badge"
+              className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0 max-w-[42%] truncate"
+            >
+              → {resolvedDirection}
+            </span>
+          ) : distLabel ? (
+            <span className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0">
+              {distLabel}
+            </span>
+          ) : null
+        ) : (
+          distLabel && (
+            <span className="text-[10px] text-text-muted bg-surface-muted px-1.5 py-0.5 rounded-full shrink-0">
+              {distLabel}
+            </span>
+          )
         )}
         <svg className="w-3.5 h-3.5 text-text-muted shrink-0" fill="none"
              viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
@@ -66,23 +95,25 @@ export default function PinnedStopRow({ dcode, nick, icon = '📌', distLabel, d
         </svg>
       </div>
 
-      {/* Line 2: direction */}
-      {resolvedDirection ? (
-        <div className="mt-0.5 pl-[26px]">
-          <span className="text-[10px] text-text-muted">→ {resolvedDirection}</span>
-        </div>
-      ) : !distLabel ? (
-        <div className="mt-0.5 pl-[26px]">
-          <span className="text-[10px] font-mono text-text-muted">{dcode}</span>
-        </div>
-      ) : null}
+      {/* Line 2: direction (standard layout only — compact puts direction inline on Line 1) */}
+      {!compact && (
+        resolvedDirection ? (
+          <div className="mt-0.5 pl-[26px]">
+            <span className="text-[10px] text-text-muted">→ {resolvedDirection}</span>
+          </div>
+        ) : !distLabel ? (
+          <div className="mt-0.5 pl-[26px]">
+            <span className="text-[10px] font-mono text-text-muted">{dcode}</span>
+          </div>
+        ) : null
+      )}
 
-      {/* Line 3: arrival pills */}
-      <div className="mt-1 pl-[26px] flex items-center flex-wrap gap-x-2.5 gap-y-0.5 min-h-[18px]">
+      {/* Arrival pills */}
+      <div className={`${compact ? 'mt-0.5 pl-[22px] gap-x-2 min-h-[15px]' : 'mt-1 pl-[26px] gap-x-2.5 min-h-[18px]'} flex items-center flex-wrap gap-y-0.5`}>
         {loading && top4.length === 0 ? (
           <>
-            <span className="w-14 h-4 rounded-full bg-surface-muted animate-pulse" />
-            <span className="w-14 h-4 rounded-full bg-surface-muted animate-pulse opacity-50" />
+            <span className="w-14 h-3.5 rounded-full bg-surface-muted animate-pulse" />
+            <span className="w-14 h-3.5 rounded-full bg-surface-muted animate-pulse opacity-50" />
           </>
         ) : top4.length > 0 ? (
           top4.map((a: Arrival) => {
@@ -91,7 +122,7 @@ export default function PinnedStopRow({ dcode, nick, icon = '📌', distLabel, d
             return (
               <span
                 key={`${a.route_code}-${a.eta_raw ?? ''}`}
-                className={`text-[11px] font-bold font-mono ${color}`}
+                className={`${compact ? 'text-[10.5px]' : 'text-[11px]'} font-bold font-mono ${color}`}
               >
                 {a.route_code}:{eta}
               </span>

@@ -1,0 +1,252 @@
+import type { Arrival, RouteMetadata, RouteStop, ScheduledDeparture } from '@/api/client'
+
+export type UkTripKind = 'full_ring' | 'uzuncayir_to_kadikoy' | 'kadikoy_to_uzuncayir'
+
+export const UK_TRIP_LABELS: Record<UkTripKind, string> = {
+  full_ring: 'Kadıköy > Uzunçayır > Kadıköy',
+  uzuncayir_to_kadikoy: 'Uzunçayır → Kadıköy',
+  kadikoy_to_uzuncayir: 'Kadıköy → Uzunçayır',
+}
+
+export const UK_TRIP_SHORT_LABELS: Record<UkTripKind, string> = {
+  full_ring: '🔄 Tam Ring',
+  uzuncayir_to_kadikoy: 'Uzunçayır → Kadıköy',
+  kadikoy_to_uzuncayir: 'Kadıköy → Uzunçayır',
+}
+
+export const UK_TRIP_BADGE_CLASSES: Record<UkTripKind, string> = {
+  full_ring: 'bg-brand-500/20 text-brand-300 border-brand-500/40',
+  uzuncayir_to_kadikoy: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  kadikoy_to_uzuncayir: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+}
+
+/**
+ * Fold Turkish characters to plain ASCII uppercase for robust place matching.
+ */
+function foldTr(raw: string | null | undefined): string {
+  if (!raw) return ''
+  return raw
+    .replace(/İ/g, 'I')
+    .replace(/ı/g, 'I')
+    .replace(/Ş/g, 'S')
+    .replace(/ş/g, 'S')
+    .replace(/Ğ/g, 'G')
+    .replace(/ğ/g, 'G')
+    .replace(/Ü/g, 'U')
+    .replace(/ü/g, 'U')
+    .replace(/Ö/g, 'O')
+    .replace(/ö/g, 'O')
+    .replace(/Ç/g, 'C')
+    .replace(/ç/g, 'C')
+    .toUpperCase()
+    .trim()
+}
+
+export function isUkRoute(routeCode: string | null | undefined): boolean {
+  if (!routeCode) return false
+  return routeCode.trim().toUpperCase() === 'UK'
+}
+
+function mentionsKadikoy(text: string): boolean {
+  return text.includes('KADIKOY')
+}
+
+function mentionsUzuncayir(text: string): boolean {
+  return text.includes('UZUNCAYIR')
+}
+
+/**
+ * Classify a UK route variant / direction / stop sequence into one of the 3
+ * canonical UK trip kinds:
+ *   1. `full_ring`: Kadıköy > Uzunçayır > Kadıköy
+ *   2. `uzuncayir_to_kadikoy`: Uzunçayır → Kadıköy
+ *   3. `kadikoy_to_uzuncayir`: Kadıköy → Uzunçayır
+ */
+export function classifyUkTrip(params: {
+  direction?: string | number | null
+  variantCode?: string | null
+  directionName?: string | null
+  destination?: string | null
+  stops?: RouteStop[] | null
+}): UkTripKind {
+  const { direction, variantCode, directionName, destination, stops } = params
+
+  // 1. Stop sequence is the highest-confidence signal when available
+  if (stops && stops.length >= 2) {
+    const first = foldTr(stops[0]?.stop_name)
+    const last = foldTr(stops[stops.length - 1]?.stop_name)
+    const hasUzuncayir = stops.some((s) => mentionsUzuncayir(foldTr(s.stop_name)))
+    if (mentionsKadikoy(first) && mentionsKadikoy(last)) {
+      return 'full_ring'
+    }
+    if (mentionsUzuncayir(first) && mentionsKadikoy(last)) {
+      return 'uzuncayir_to_kadikoy'
+    }
+    if (mentionsKadikoy(first) && mentionsUzuncayir(last)) {
+      return 'kadikoy_to_uzuncayir'
+    }
+    if (first === last && hasUzuncayir) {
+      return 'full_ring'
+    }
+  }
+
+  // 2. Parse metadata direction_name or arrival destination text
+  const combinedText = foldTr(directionName || destination)
+  if (combinedText) {
+    // Explicit ring phrasing or 3-part Kadıköy - Uzunçayır - Kadıköy
+    if (combinedText.includes('RING')) {
+      return 'full_ring'
+    }
+    const parts = combinedText
+      .split(/\s*(?:->|→|>|-)\s*/)
+      .map((p) => p.trim())
+      .filter(Boolean)
+    if (parts.length >= 2) {
+      const start = parts[0]
+      const end = parts[parts.length - 1]
+      if (mentionsKadikoy(start) && mentionsKadikoy(end)) {
+        return 'full_ring'
+      }
+      if (mentionsUzuncayir(start) && mentionsKadikoy(end)) {
+        return 'uzuncayir_to_kadikoy'
+      }
+      if (mentionsKadikoy(start) && mentionsUzuncayir(end)) {
+        return 'kadikoy_to_uzuncayir'
+      }
+    }
+    if (mentionsUzuncayir(combinedText) && !mentionsKadikoy(combinedText)) {
+      return 'kadikoy_to_uzuncayir'
+    }
+    if (mentionsKadikoy(combinedText) && !mentionsUzuncayir(combinedText)) {
+      return 'uzuncayir_to_kadikoy'
+    }
+  }
+
+  // 3. Variant code & direction fallback
+  const vc = foldTr(variantCode)
+  const dirUpper =
+    direction === 0 || direction === '0'
+      ? 'G'
+      : direction === 1 || direction === '1'
+        ? 'D'
+        : foldTr(typeof direction === 'string' ? direction : '')
+
+  if (vc.includes('_D_') || dirUpper === 'D') {
+    return 'uzuncayir_to_kadikoy'
+  }
+  if (vc && !vc.endsWith('_D0') && !vc.endsWith('_G0')) {
+    return 'kadikoy_to_uzuncayir'
+  }
+
+  return 'full_ring'
+}
+
+/**
+ * Classify a scheduled departure of the UK line using metadata & stops when present.
+ */
+export function classifyUkDeparture(
+  dep: ScheduledDeparture,
+  metadata?: RouteMetadata[] | null,
+  stops?: RouteStop[] | null,
+): UkTripKind {
+  const variantCode = dep.route_variant?.trim()
+  const meta = variantCode
+    ? metadata?.find((m) => m.variant_code === variantCode)
+    : metadata?.find((m) => (m.direction === 0 ? 'G' : 'D') === dep.direction)
+  const variantStops = variantCode
+    ? stops?.filter((s) => s.route_code === variantCode)
+    : stops?.filter((s) => s.direction === dep.direction)
+
+  return classifyUkTrip({
+    direction: dep.direction,
+    variantCode,
+    directionName: meta?.direction_name ?? dep.route_name,
+    stops: variantStops && variantStops.length >= 2 ? variantStops : undefined,
+  })
+}
+
+/**
+ * Build unified UK ring stop list preserving the closing Kadıköy terminal stop
+ * while avoiding unintended duplicate stops in the middle of the loop.
+ */
+export function buildUnifiedUkStops(
+  stops: RouteStop[],
+  tripFilter: 'all' | UkTripKind,
+  metadata?: RouteMetadata[] | null,
+): RouteStop[] {
+  if (!stops || stops.length === 0) return []
+
+  // Group by variant (route_code) or direction
+  const groups = new Map<string, RouteStop[]>()
+  for (const s of stops) {
+    const key = s.route_code && s.route_code.includes('_') ? s.route_code : `${s.route_code}_${s.direction}`
+    const arr = groups.get(key) ?? []
+    arr.push(s)
+    groups.set(key, arr)
+  }
+
+  const classified: Array<{ key: string; kind: UkTripKind; list: RouteStop[]; isCanonical: boolean }> = []
+  for (const [key, list] of groups.entries()) {
+    const sorted = [...list].sort((a, b) => a.sequence - b.sequence)
+    const meta = metadata?.find((m) => m.variant_code === key)
+    const kind = classifyUkTrip({
+      direction: sorted[0]?.direction,
+      variantCode: key,
+      directionName: meta?.direction_name,
+      stops: sorted,
+    })
+    const isCanonical = key.endsWith('_D0') || key.endsWith('_G0')
+    classified.push({ key, kind, list: sorted, isCanonical })
+  }
+
+  if (tripFilter !== 'all') {
+    const match =
+      classified.find((c) => c.kind === tripFilter && c.isCanonical) ??
+      classified.find((c) => c.kind === tripFilter)
+    if (match) return match.list
+  }
+
+  // Prefer canonical full ring if available
+  const fullRing =
+    classified.find((c) => c.kind === 'full_ring' && c.isCanonical) ??
+    classified.find((c) => c.kind === 'full_ring')
+  if (fullRing) return fullRing.list
+
+  // Otherwise stitch Kadıköy → Uzunçayır followed by Uzunçayır → Kadıköy into a single ring
+  const outbound = classified.find((c) => c.kind === 'kadikoy_to_uzuncayir')
+  const inbound = classified.find((c) => c.kind === 'uzuncayir_to_kadikoy')
+  if (outbound && inbound) {
+    const stitched = [...outbound.list]
+    const lastOutCode = stitched[stitched.length - 1]?.stop_code
+    for (const s of inbound.list) {
+      if (s.stop_code === lastOutCode && stitched.length === outbound.list.length) continue
+      stitched.push(s)
+    }
+    return stitched
+  }
+
+  return classified[0]?.list ?? stops
+}
+
+/**
+ * Format a UK arrival destination on StopPage into one of the 3 clean UK trip labels.
+ */
+export function formatUkArrivalLabel(arrival: Arrival): string {
+  const kind = classifyUkTrip({
+    destination: arrival.destination,
+  })
+  return UK_TRIP_LABELS[kind]
+}
+
+/**
+ * Determine whether a stop view should lock its direction presentation to the UK ring rule
+ * (when the active route filter is UK or all observed routes at the stop are exclusively UK).
+ */
+export function shouldLockStopForUk(
+  activeRoutes: Set<string>,
+  allRouteCodes: string[],
+): boolean {
+  if (activeRoutes.size === 1 && activeRoutes.has('UK')) return true
+  if (allRouteCodes.length > 0 && allRouteCodes.every((rc) => isUkRoute(rc))) return true
+  return false
+}
