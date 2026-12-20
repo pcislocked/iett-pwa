@@ -127,14 +127,28 @@ function combineSignals(
   }
 }
 
-async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data: T; headers: Headers }> {
+export interface ApiRequestInit extends RequestInit {
+  /**
+   * Optional synchronous pre-dispatch guard checked immediately before every network
+   * attempt (including same-origin fallback retries). Returning false aborts with AbortError.
+   */
+  beforeDispatch?: () => boolean
+}
+
+async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ data: T; headers: Headers }> {
   const configuredBase = getConfiguredBase()
 
   const execute = async (url: string): Promise<{ data: T; headers: Headers }> => {
-    const userSignal = init?.signal ?? undefined
+    if (init?.beforeDispatch && !init.beforeDispatch()) {
+      throw typeof DOMException !== 'undefined'
+        ? new DOMException('Dispatch cancelled by guard', 'AbortError')
+        : Object.assign(new Error('Dispatch cancelled by guard'), { name: 'AbortError' })
+    }
+    const { beforeDispatch: _ignoredGuard, ...fetchInit } = init ?? {}
+    const userSignal = fetchInit.signal ?? undefined
     const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, REQUEST_TIMEOUT_MS)
     try {
-      const requestInit = finalSignal ? { ...init, signal: finalSignal } : init
+      const requestInit = finalSignal ? { ...fetchInit, signal: finalSignal } : fetchInit
       const res = await fetch(url, requestInit)
       if (!res.ok) {
         const text = await res.text().catch(() => '')
@@ -179,16 +193,16 @@ async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data:
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: ApiRequestInit): Promise<T> {
   const { data } = await requestFull<T>(path, init)
   return data
 }
 
-async function get<T>(path: string, init?: RequestInit): Promise<T> {
+async function get<T>(path: string, init?: ApiRequestInit): Promise<T> {
   return request<T>(path, init)
 }
 
-async function post<T>(path: string, body?: unknown, init?: RequestInit): Promise<T> {
+async function post<T>(path: string, body?: unknown, init?: ApiRequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   if (body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
@@ -464,7 +478,7 @@ export const api = {
   },
   stops: {
     search: async (q: string, init?: RequestInit) => get<StopSearchResult[]>(`/v1/stops/search?q=${encodeURIComponent(q)}`, init),
-    nearby: async (lat: number, lon: number, limit: number = 15, radius: number = 500, init?: RequestInit) =>
+    nearby: async (lat: number, lon: number, limit: number = 15, radius: number = 500, init?: ApiRequestInit) =>
       get<NearbyStop[]>(`/v1/stops/nearby?lat=${lat}&lon=${lon}&radius=${radius}&limit=${limit}`, init),
     detail: async (dcode: string, init?: RequestInit) => get<StopDetail>(`/v1/stops/${encodeURIComponent(dcode)}`, init),
     arrivals: async (dcode: string, via?: string, init?: RequestInit, options?: { force?: boolean }) => {

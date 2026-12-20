@@ -19,9 +19,9 @@ import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
 import { formatGpsTimestamp } from '@/utils/dateUtils'
 import {
+  authorizeGpsDispatch,
   hasActivePersistedPrefsKey,
   prefersReducedMotionFromBrowser,
-  reconcileLiveConsentForGeolocation,
   useUserPrefs,
 } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -243,6 +243,7 @@ export default function MapPage() {
   useEffect(() => {
     return () => {
       areaAbortRef.current?.abort()
+      areaAbortRef.current = null
     }
   }, [])
 
@@ -268,13 +269,16 @@ export default function MapPage() {
         gpsLoc !== null &&
         Math.abs(center.lat - gpsLoc[0]) < 0.002 &&
         Math.abs(center.lng - gpsLoc[1]) < 0.002
-      if (
-        isGpsCentered &&
-        !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
-      ) {
+      const startedWithStoredKey = hasActivePersistedPrefsKey()
+      if (isGpsCentered && !authorizeGpsDispatch(startedWithStoredKey)) {
         return
       }
-      const stops = await api.stops.nearby(center.lat, center.lng, 1000, radius, { signal: controller.signal })
+      const stops = await api.stops.nearby(center.lat, center.lng, 1000, radius, {
+        signal: controller.signal,
+        ...(isGpsCentered
+          ? { beforeDispatch: () => authorizeGpsDispatch(startedWithStoredKey) }
+          : {}),
+      })
       if (!controller.signal.aborted) {
         setAreaStops(stops)
         setLastSearchedCenter({
@@ -610,17 +614,19 @@ export default function MapPage() {
       setNearbyStops([])
       return
     }
-    if (
-      prefs.gpsConsent === 'granted' &&
-      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
-    ) {
+    const startedWithStoredKey = hasActivePersistedPrefsKey()
+    const isGpsDerived = prefs.gpsConsent === 'granted'
+    if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey)) {
       setNearbyStops([])
       return
     }
     setNearbyStops([])
     const controller = new AbortController()
     gpsNearbyAbortRef.current = controller
-    api.stops.nearby(locLat, locLon, 15, 500, { signal: controller.signal })
+    api.stops.nearby(locLat, locLon, 15, 500, {
+      signal: controller.signal,
+      ...(isGpsDerived ? { beforeDispatch: () => authorizeGpsDispatch(startedWithStoredKey) } : {}),
+    })
       .then((stops) => {
         if (!controller.signal.aborted) setNearbyStops(stops)
       })
@@ -1061,7 +1067,7 @@ export default function MapPage() {
                   if (lastSearchedCenter) {
                     if (
                       lastSearchedCenter.source === 'gps' &&
-                      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
+                      !authorizeGpsDispatch(hasActivePersistedPrefsKey())
                     ) {
                       setLastSearchedCenter(null)
                       setAreaStops([])

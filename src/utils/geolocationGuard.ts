@@ -1,7 +1,7 @@
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
 import {
   hasActivePersistedPrefsKey,
-  readLivePersistedGpsConsent,
+  readPersistedPrefsStrict,
   reconcileLiveConsentForGeolocation,
   type ConsentMutationGuard,
   type UserPrefs,
@@ -39,7 +39,13 @@ export function startGuardedGeolocation(
 ): GuardedGeolocationHandle {
   const resetGen = getResetGeneration()
   const consentGen = getConsentGeneration()
-  const startPersistedConsent = readLivePersistedGpsConsent()
+  const startRead = readPersistedPrefsStrict()
+  const startPersistedConsent: UserPrefs['gpsConsent'] =
+    startRead.status === 'ok'
+      ? startRead.prefs.gpsConsent
+      : startRead.status === 'missing'
+        ? 'pending'
+        : 'denied'
   const startHadPersistedKey = hasActivePersistedPrefsKey()
   const guard: ConsentMutationGuard = {
     expectedResetGen: resetGen,
@@ -47,6 +53,22 @@ export function startGuardedGeolocation(
     expectedPersistedConsent: startPersistedConsent,
   }
   let cancelled = false
+
+  if (startRead.status === 'error') {
+    queueMicrotask(() => {
+      if (!cancelled) {
+        options.onRejected?.()
+      }
+    })
+    return {
+      cancel: () => {
+        cancelled = true
+      },
+      resetGen,
+      consentGen,
+      startPersistedConsent,
+    }
+  }
 
   const isValid = (): boolean => {
     if (

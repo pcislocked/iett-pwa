@@ -372,7 +372,7 @@ function readPersistedFavoritesStrict(): { ok: true; favorites: Favorite[] } | {
     }
     const valid: Favorite[] = []
     for (const item of parsed) {
-      if (!isPlainObject(item) || typeof item.name !== 'string') continue
+      if (!isPlainObject(item) || typeof item.name !== 'string') return { ok: false }
       if (item.kind === 'stop' && typeof item.dcode === 'string' && item.dcode.length > 0) {
         valid.push({ kind: 'stop', dcode: item.dcode, name: item.name })
       } else if (
@@ -381,6 +381,8 @@ function readPersistedFavoritesStrict(): { ok: true; favorites: Favorite[] } | {
         item.hat_kodu.length > 0
       ) {
         valid.push({ kind: 'route', hat_kodu: item.hat_kodu, name: item.name })
+      } else {
+        return { ok: false }
       }
     }
     return { ok: true, favorites: valid }

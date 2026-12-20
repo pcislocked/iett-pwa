@@ -30,27 +30,27 @@ export function markLocalResetBroadcastId(resetId: string): void {
   }
 }
 
-function reconcileStorageListenersFromLive(): boolean {
+function hydrateCoreStorageListenersFromLive(): boolean {
   let sawAnyPersisted = false
-  const liveEntries: Array<[string, string]> = []
+  const liveEntries: Array<[string, string | null]> = []
   for (const key of CORE_PERSISTED_KEYS) {
     try {
       const val = localStorage.getItem(key)
       if (val !== null) {
         sawAnyPersisted = true
-        liveEntries.push([key, val])
       }
+      liveEntries.push([key, val])
     } catch {
-      // ignore storage read error
+      // Do not emit synthetic null when storage read throws
     }
   }
   if (!sawAnyPersisted) return false
 
-  // Delayed BroadcastChannel reset arrived after newer persisted writes were committed.
-  // Clear obsolete tab-local session data without discarding newer persisted hook state,
-  // and reconcile subscribers directly from live localStorage.
-  clearAppOwnedSessionStorage()
-  stripUrlLocationParams()
+  // Separate pre-reset transient invalidation from persisted-state hydration:
+  // 1) Invalidate all pre-reset tokens, pending timers, session storage, URL coords, and generations.
+  notifyReset()
+
+  // 2) Reconcile ALL core persisted keys from live storage, including explicit null for absent keys.
   for (const [key, val] of liveEntries) {
     const ev = new StorageEvent('storage', { key, newValue: val })
     for (const listener of Array.from(storageListeners)) {
@@ -100,42 +100,21 @@ export function triggerAppResetSync(): void {
 }
 
 function handleWindowStorage(e: StorageEvent): void {
-  // Full clear or deletion of core preference storage triggers an app-wide reset signal,
-  // unless live localStorage already holds a newer `iett-prefs` write (superseded deletion event).
+  // Full clear or deletion of core preference storage always invalidates pre-reset transient state.
+  // If newer persisted writes already exist in live localStorage (superseded deletion event),
+  // immediately re-hydrate all core keys from live storage after invalidation.
   if (e.key === null || (e.key === 'iett-prefs' && e.newValue === null)) {
-    let livePrefsRaw: string | null = null
-    try {
-      livePrefsRaw = localStorage.getItem('iett-prefs')
-    } catch {
-      livePrefsRaw = null
-    }
-
-    if (livePrefsRaw === null) {
-      for (const listener of Array.from(storageListeners)) {
-        try {
-          listener(e)
-        } catch {
-          // ignore subscriber errors
-        }
-      }
-      notifyReset()
+    if (hydrateCoreStorageListenersFromLive()) {
       return
     }
-
-    // Superseded deletion event: live localStorage already holds a newer `iett-prefs` value.
-    // Re-sync listeners from live storage instead of wiping memory while storage stays populated.
-    const reconciledEvent = new StorageEvent('storage', {
-      key: 'iett-prefs',
-      newValue: livePrefsRaw,
-      oldValue: e.oldValue,
-    })
     for (const listener of Array.from(storageListeners)) {
       try {
-        listener(reconciledEvent)
+        listener(e)
       } catch {
         // ignore subscriber errors
       }
     }
+    notifyReset()
     return
   }
 
@@ -172,7 +151,7 @@ function ensureAttached(): void {
             if (seenBroadcastResetIds.has(resetId)) return
             markLocalResetBroadcastId(resetId)
           }
-          if (reconcileStorageListenersFromLive()) {
+          if (hydrateCoreStorageListenersFromLive()) {
             return
           }
           notifyReset()

@@ -404,7 +404,12 @@ export default function SettingsPage() {
     }
     setShowNukeConfirm(false)
     setNukeError(null)
-    const nukeResult = await nukeAllAppData(queryClient)
+    let nukeResult: { ok: boolean; remainingKeys: string[] }
+    try {
+      nukeResult = await nukeAllAppData(queryClient)
+    } catch {
+      nukeResult = { ok: false, remainingKeys: ['unexpected'] }
+    }
     if (!nukeResult.ok) {
       busyOpRef.current = 'idle'
       setNukeError(

@@ -80,18 +80,29 @@ function collectStorageKeys(storage: Storage): string[] {
   return Array.from(keys)
 }
 
-async function clearAppOwnedRuntimeCaches(): Promise<void> {
-  if (typeof window === 'undefined' || !('caches' in window)) return
+async function clearAppOwnedRuntimeCaches(): Promise<string[]> {
+  if (typeof window === 'undefined' || !('caches' in window)) return []
+  const failed: string[] = []
   try {
-    const cacheNames = await window.caches.keys()
+    const cacheStorage = window.caches
+    const cacheNames = await cacheStorage.keys()
+    const ownedNames = cacheNames.filter((name) => isAppOwnedRuntimeCache(name))
     await Promise.all(
-      cacheNames
-        .filter((name) => isAppOwnedRuntimeCache(name))
-        .map((name) => window.caches.delete(name)),
+      ownedNames.map(async (name) => {
+        try {
+          const deleted = await cacheStorage.delete(name)
+          if (!deleted) {
+            failed.push(`cache:${name}`)
+          }
+        } catch {
+          failed.push(`cache:${name}`)
+        }
+      }),
     )
   } catch {
-    // Ignore cache storage errors in restricted contexts
+    failed.push('cacheStorage')
   }
+  return failed
 }
 
 /**
@@ -99,23 +110,23 @@ async function clearAppOwnedRuntimeCaches(): Promise<void> {
  * IndexedDB store (which retains full request URLs including historical coordinates),
  * leaving unrelated same-origin cache entries untouched.
  */
-export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
-  if (typeof indexedDB === 'undefined') return
+export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<string[]> {
+  if (typeof indexedDB === 'undefined') return []
   try {
     // Avoid creating an empty DB when indexedDB.databases() tells us it doesn't exist
     if (typeof indexedDB.databases === 'function') {
       const existing = await indexedDB.databases()
       if (!existing.some((info) => info.name === WORKBOX_EXPIRATION_DB)) {
-        return
+        return []
       }
     }
 
-    await new Promise<void>((resolve) => {
+    const ok = await new Promise<boolean>((resolve) => {
       let settled = false
-      const done = () => {
+      const done = (success: boolean) => {
         if (!settled) {
           settled = true
-          resolve()
+          resolve(success)
         }
       }
       try {
@@ -134,8 +145,8 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
             }
           }
         }
-        req.onerror = () => done()
-        req.onblocked = () => done()
+        req.onerror = () => done(abortedEmptyCreate)
+        req.onblocked = () => done(false)
         req.onsuccess = () => {
           const db = req.result
           if (abortedEmptyCreate) {
@@ -144,15 +155,16 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
             } catch {
               // ignore
             }
-            done()
+            done(true)
             return
           }
           try {
             if (!db.objectStoreNames.contains(WORKBOX_EXPIRATION_STORE)) {
               db.close()
-              done()
+              done(true)
               return
             }
+            let cursorHadError = false
             const tx = db.transaction(WORKBOX_EXPIRATION_STORE, 'readwrite')
             const store = tx.objectStore(WORKBOX_EXPIRATION_STORE)
             const cursorReq = store.openCursor()
@@ -166,19 +178,19 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
               cursor.continue()
             }
             cursorReq.onerror = () => {
-              // Ignore cursor errors; tx.oncomplete/onerror will settle
+              cursorHadError = true
             }
             tx.oncomplete = () => {
               db.close()
-              done()
+              done(!cursorHadError)
             }
             tx.onerror = () => {
               db.close()
-              done()
+              done(false)
             }
             tx.onabort = () => {
               db.close()
-              done()
+              done(false)
             }
           } catch {
             try {
@@ -186,15 +198,16 @@ export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
             } catch {
               // ignore
             }
-            done()
+            done(false)
           }
         }
       } catch {
-        done()
+        done(false)
       }
     })
+    return ok ? [] : ['workbox-expiration']
   } catch {
-    // Ignore IndexedDB errors in restricted contexts
+    return ['workbox-expiration']
   }
 }
 
@@ -233,23 +246,34 @@ function broadcastAppReset(resetId: string): void {
   }
 }
 
-export function clearAppOwnedSessionStorage(): void {
+export function clearAppOwnedSessionStorage(): string[] {
+  const failed: string[] = []
+  let ss: Storage | null = null
   try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const ownedSessionKeys = collectStorageKeys(window.sessionStorage).filter(
-        isAppOwnedSessionStorageKey,
-      )
-      for (const key of ownedSessionKeys) {
-        try {
-          window.sessionStorage.removeItem(key)
-        } catch {
-          // continue attempting remaining session keys
-        }
-      }
-    }
+    ss = typeof window !== 'undefined' ? window.sessionStorage : null
   } catch {
-    // Ignore storage access errors in restricted contexts
+    return ['sessionStorage']
   }
+  if (!ss) return failed
+
+  let ownedSessionKeys: string[] = []
+  try {
+    ownedSessionKeys = collectStorageKeys(ss).filter(isAppOwnedSessionStorageKey)
+  } catch {
+    return ['sessionStorage']
+  }
+
+  for (const key of ownedSessionKeys) {
+    try {
+      ss.removeItem(key)
+      if (ss.getItem(key) !== null) {
+        failed.push(`sessionStorage:${key}`)
+      }
+    } catch {
+      failed.push(`sessionStorage:${key}`)
+    }
+  }
+  return failed
 }
 
 /**
@@ -262,26 +286,34 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
   const keysToVerify = new Set<string>(CRITICAL_NUKE_KEYS)
   const failedKeys = new Set<string>()
 
-  if (typeof window !== 'undefined' && window.localStorage) {
+  let ls: Storage | null = null
+  try {
+    ls = typeof window !== 'undefined' ? window.localStorage : null
+  } catch {
+    failedKeys.add('localStorage')
+  }
+
+  if (ls) {
     let ownedLocalKeys: string[] = []
     try {
-      ownedLocalKeys = collectStorageKeys(window.localStorage).filter(isAppOwnedLocalStorageKey)
+      ownedLocalKeys = collectStorageKeys(ls).filter(isAppOwnedLocalStorageKey)
     } catch {
       ownedLocalKeys = [...CRITICAL_NUKE_KEYS]
+      failedKeys.add('localStorage')
     }
     for (const key of ownedLocalKeys) {
       keysToVerify.add(key)
     }
     for (const key of keysToVerify) {
       try {
-        window.localStorage.removeItem(key)
+        ls.removeItem(key)
       } catch {
         failedKeys.add(key)
       }
     }
     for (const key of keysToVerify) {
       try {
-        if (window.localStorage.getItem(key) !== null) {
+        if (ls.getItem(key) !== null) {
           failedKeys.add(key)
         }
       } catch {
@@ -290,7 +322,9 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     }
   }
 
-  clearAppOwnedSessionStorage()
+  for (const sessionFailure of clearAppOwnedSessionStorage()) {
+    failedKeys.add(sessionFailure)
+  }
 
   const resetId = `rst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   // Notify in-memory hooks in this tab and other tabs immediately after storage wipe
@@ -303,12 +337,18 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
   }
 
   try {
-    await Promise.all([
+    const [cacheFailures, idbFailures] = await Promise.all([
       clearAppOwnedRuntimeCaches(),
       clearAppOwnedWorkboxExpirationMetadata(),
     ])
+    for (const failure of cacheFailures) {
+      failedKeys.add(failure)
+    }
+    for (const failure of idbFailures) {
+      failedKeys.add(failure)
+    }
   } catch {
-    // Ignore cache storage errors
+    failedKeys.add('cacheStorage')
   }
 
   const remainingKeys = Array.from(failedKeys)

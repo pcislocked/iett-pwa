@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   hasActivePersistedPrefsKey,
-  readLivePersistedGpsConsent,
+  readPersistedPrefsStrict,
   reconcileLiveConsentForGeolocation,
   useUserPrefs,
 } from '@/hooks/useUserPrefs'
@@ -23,7 +23,12 @@ export function useLocationManager() {
     resetGen: number
     consentGen: number
   } | null>(null)
+  const [legacyMigrationFailed, setLegacyMigrationFailed] = useState<{
+    resetGen: number
+    consentGen: number
+  } | null>(null)
   const [fixRevision, setFixRevision] = useState(0)
+  const legacyAttemptedKeyRef = useRef<string | null>(null)
   const isRequesting = useRef(false)
   const activeReqMetaRef = useRef<{ resetGen: number; consentGen: number } | null>(null)
   const requestSeqRef = useRef(0)
@@ -62,13 +67,29 @@ export function useLocationManager() {
 
   // Centrally resolve legacy returning users who completed onboarding (inferred from footprint)
   // with gpsConsent still 'pending'. Reads synchronous reset/consent generations from appResetBus
-  // (never passive refs) and guards the mutation itself against concurrent resets.
+  // (never passive refs), refuses to auto-grant when persisted prefs are unreadable/corrupt, and
+  // settles safely without retry loops if persisting the migrated grant fails (e.g. quota error).
   useEffect(() => {
     if (!prefs.onboardingCompleted || prefs.gpsConsent !== 'pending') return
-    let cancelled = false
+    const attemptKey = `${resetGeneration}:${consentGeneration}`
+    if (legacyAttemptedKeyRef.current === attemptKey) return
+
     const startResetGen = getResetGeneration()
     const startConsentGen = getConsentGeneration()
-    const startPersistedConsent = readLivePersistedGpsConsent()
+    const strictRead = readPersistedPrefsStrict()
+    if (strictRead.status === 'error') {
+      legacyAttemptedKeyRef.current = attemptKey
+      setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+      return
+    }
+    const startPersistedConsent =
+      strictRead.status === 'ok' ? strictRead.prefs.gpsConsent : 'pending'
+    if (startPersistedConsent !== 'pending') {
+      return
+    }
+
+    legacyAttemptedKeyRef.current = attemptKey
+    let cancelled = false
     const startHadPersistedKey = hasActivePersistedPrefsKey()
 
     const isStillCurrent = () =>
@@ -86,11 +107,16 @@ export function useLocationManager() {
           })
           if (!isStillCurrent()) return
           if (status.state === 'granted') {
-            setGpsConsent('granted', {
+            const ok = setGpsConsent('granted', {
               expectedResetGen: startResetGen,
               expectedConsentGen: startConsentGen,
               expectedPersistedConsent: startPersistedConsent,
             })
+            if (!ok && isMountedRef.current) {
+              // Persistence rejected the grant (e.g. QuotaExceededError): settle out of loading
+              // into a safe mock-location state without repeating the migration effect automatically.
+              setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+            }
             return
           }
         }
@@ -98,11 +124,14 @@ export function useLocationManager() {
         // Permissions API unsupported (e.g. Safari)
       }
       if (isStillCurrent() && consentRef.current === 'pending') {
-        setGpsConsent('denied', {
+        const ok = setGpsConsent('denied', {
           expectedResetGen: startResetGen,
           expectedConsentGen: startConsentGen,
           expectedPersistedConsent: startPersistedConsent,
         })
+        if (!ok && isMountedRef.current) {
+          setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+        }
       }
     }
     void resolveLegacyConsent()
@@ -229,10 +258,17 @@ export function useLocationManager() {
     gpsFallbackUsed !== null &&
     gpsFallbackUsed.resetGen === resetGeneration &&
     gpsFallbackUsed.consentGen === consentGeneration
+  const hasCurrentLegacyFailure =
+    prefs.gpsConsent === 'pending' &&
+    legacyMigrationFailed !== null &&
+    legacyMigrationFailed.resetGen === resetGeneration &&
+    legacyMigrationFailed.consentGen === consentGeneration
 
   const location: [number, number] | null =
     prefs.gpsConsent === 'pending'
-      ? null
+      ? hasCurrentLegacyFailure
+        ? currentMock
+        : null
       : prefs.gpsConsent === 'denied'
         ? currentMock
         : hasCurrentGpsFix
@@ -243,7 +279,7 @@ export function useLocationManager() {
 
   const loading =
     prefs.gpsConsent === 'pending'
-      ? true
+      ? !hasCurrentLegacyFailure
       : prefs.gpsConsent === 'denied'
         ? false
         : !hasCurrentGpsFix && !hasCurrentFallback

@@ -18,7 +18,7 @@ import {
   useUserPrefs,
   prefersReducedMotionFromBrowser,
   hasActivePersistedPrefsKey,
-  reconcileLiveConsentForGeolocation,
+  authorizeGpsDispatch,
 } from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
@@ -61,7 +61,7 @@ function NearbyMapView({
   userLat: number
   userLon: number
   selectedCode: string | null
-  onSelect: (code: string) => void
+  onSelect: (code: string, triggerEl?: HTMLElement | null) => void
 }) {
   const { t } = useTranslation()
   
@@ -88,7 +88,7 @@ function NearbyMapView({
         lat: s.latitude,
         lon: s.longitude,
         kind: 'stop' as const,
-        onSelect: () => onSelect(s.stop_code),
+        onSelect: (triggerEl?: HTMLElement | null) => onSelect(s.stop_code, triggerEl),
       })),
     [stops, onSelect],
   )
@@ -197,9 +197,11 @@ function NearbyLocationModal({
 }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<[number, number]>([currentLat, currentLon])
-  const [hasMoved, setHasMoved] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+
+  const normalizedInitialLat = Number(currentLat.toFixed(6))
+  const normalizedInitialLon = Number(currentLon.toFixed(6))
 
   useModalFocusTrap(dialogRef, true, {
     initialFocusRef: headingRef,
@@ -249,9 +251,6 @@ function NearbyLocationModal({
           heightClassName="h-[280px]"
           onPick={(lat, lon) => {
             setPicked([lat, lon])
-            if (Math.abs(lat - currentLat) > 1e-7 || Math.abs(lon - currentLon) > 1e-7) {
-              setHasMoved(true)
-            }
           }}
         />
 
@@ -266,7 +265,12 @@ function NearbyLocationModal({
           <button
             type="button"
             onClick={() => {
-              const isManualPick = hasMoved || !initialFromGps
+              // Compare the normalized (6-decimal) final point against the normalized GPS seed
+              // so unchanged rounded centers or moving away and returning preserve GPS provenance.
+              const sameAsNormalizedSeed =
+                Number(picked[0].toFixed(6)) === normalizedInitialLat &&
+                Number(picked[1].toFixed(6)) === normalizedInitialLon
+              const isManualPick = !initialFromGps || !sameAsNormalizedSeed
               onSelect(picked[0], picked[1], isManualPick)
               onClose()
             }}
@@ -358,6 +362,7 @@ export default function NearbyPage() {
 
   // ── Selection state ─────────────────────────────────────────────────────────
   const [selectedCode, setSelectedCode] = useState<string | null>(null)
+  const [mapSelectSeq, setMapSelectSeq] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map())
 
@@ -384,14 +389,19 @@ export default function NearbyPage() {
     }
   }, [])
 
-  // When selectedCode changes from a map click, scroll the list to that item.
-  // Guards against running during list-driven changes (isProgrammaticScrollRef
-  // is only true when the change originated from handleMapSelect).
+  // When a stop is selected from the map (including re-selecting an already-selected stop),
+  // scroll the list to that item and ALWAYS clear isProgrammaticScrollRef once settled.
   useEffect(() => {
     if (!isProgrammaticScrollRef.current) return
-    if (!selectedCode || !listRef.current) return
+    if (!selectedCode || !listRef.current) {
+      isProgrammaticScrollRef.current = false
+      return
+    }
     const el = itemRefs.current.get(selectedCode)
-    if (!el) return
+    if (!el) {
+      isProgrammaticScrollRef.current = false
+      return
+    }
     el.scrollIntoView({
       behavior: prefersReducedMotionFromBrowser() ? 'auto' : 'smooth',
       block: 'nearest',
@@ -399,7 +409,7 @@ export default function NearbyPage() {
     // Reset flag after smooth-scroll animation settles (~400ms)
     const t = window.setTimeout(() => { isProgrammaticScrollRef.current = false }, 400)
     return () => clearTimeout(t)
-  }, [selectedCode])
+  }, [selectedCode, mapSelectSeq])
 
   // Scroll handler: RAF-throttled, blocked during programmatic scroll,
   // no selectedCode dep needed because we read from a ref.
@@ -423,16 +433,34 @@ export default function NearbyPage() {
     })
   }, []) // stable: reads all state from refs
 
-  const handleMapSelect = useCallback((code: string) => {
+  const handleMapSelect = useCallback((code: string, triggerEl?: HTMLElement | null) => {
     isProgrammaticScrollRef.current = true
     setSelectedCode(code)
+    setMapSelectSeq((n) => n + 1)
+    if (triggerEl !== undefined) {
+      // Keyboard / D-pad pin activation removed the focused pan surface; move focus
+      // to the selected stop link (or restore the map trigger) so focus never drops to BODY.
+      const stopLink = itemRefs.current.get(code)?.querySelector<HTMLAnchorElement>('a') ?? null
+      if (stopLink && document.contains(stopLink)) {
+        stopLink.focus()
+      } else if (triggerEl && document.contains(triggerEl)) {
+        triggerEl.focus()
+      }
+    }
   }, [])
 
-  const fetchNearby = useCallback(async (lat: number, lon: number, signal?: AbortSignal) => {
+  const fetchNearby = useCallback(async (lat: number, lon: number, signal?: AbortSignal, isGpsDerived = false) => {
     setPhase('loading')
     setSelectedCode(null)
+    const startedWithStoredKey = hasActivePersistedPrefsKey()
+    const beforeDispatch = isGpsDerived
+      ? () => authorizeGpsDispatch(startedWithStoredKey)
+      : undefined
     try {
-      const nearby = await api.stops.nearby(lat, lon, prefs.nearbyMax, prefs.nearbyRadius, { signal })
+      const nearby = await api.stops.nearby(lat, lon, prefs.nearbyMax, prefs.nearbyRadius, {
+        signal,
+        ...(beforeDispatch ? { beforeDispatch } : {}),
+      })
       if (signal?.aborted) return
       const base: NearbyStop[] = [...nearby]
         .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
@@ -526,17 +554,14 @@ export default function NearbyPage() {
       setPhase('idle')
       return
     }
-    if (
-      isUsingGpsDerivedCoords &&
-      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
-    ) {
+    if (isUsingGpsDerivedCoords && !authorizeGpsDispatch(hasActivePersistedPrefsKey())) {
       nearbyAbortRef.current?.abort()
       return
     }
     nearbyAbortRef.current?.abort()
     const controller = new AbortController()
     nearbyAbortRef.current = controller
-    fetchNearby(effectiveLat, effectiveLon, controller.signal)
+    fetchNearby(effectiveLat, effectiveLon, controller.signal, isUsingGpsDerivedCoords)
     return () => {
       controller.abort()
     }
@@ -544,10 +569,7 @@ export default function NearbyPage() {
 
   const refetchWithCurrentLocation = useCallback(async () => {
     if (effectiveLat != null && effectiveLon != null) {
-      if (
-        isUsingGpsDerivedCoords &&
-        !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())
-      ) {
+      if (isUsingGpsDerivedCoords && !authorizeGpsDispatch(hasActivePersistedPrefsKey())) {
         nearbyAbortRef.current?.abort()
         setOverrideLocation((prev) => (prev?.source === 'gps' ? null : prev))
         return
@@ -555,7 +577,7 @@ export default function NearbyPage() {
       nearbyAbortRef.current?.abort()
       const controller = new AbortController()
       nearbyAbortRef.current = controller
-      await fetchNearby(effectiveLat, effectiveLon, controller.signal)
+      await fetchNearby(effectiveLat, effectiveLon, controller.signal, isUsingGpsDerivedCoords)
       return
     }
     requestLocation?.()

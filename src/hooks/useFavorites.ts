@@ -53,15 +53,24 @@ function loadStrict(): FavoritesReadResult {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return { status: 'error' }
-    return { status: 'ok', favorites: parsed.filter(isValidFavorite) }
+    // Reject any array containing malformed elements during read-modify-write paths
+    // so partially corrupt items are never silently discarded on mutation.
+    if (!parsed.every(isValidFavorite)) return { status: 'error' }
+    return { status: 'ok', favorites: parsed }
   } catch {
     return { status: 'error' }
   }
 }
 
-function load(): Favorite[] {
-  const res = loadStrict()
-  return res.status === 'ok' ? res.favorites : []
+function loadForDisplay(): Favorite[] {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw === null) return []
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter(isValidFavorite) : []
+  } catch {
+    return []
+  }
 }
 
 function save(favs: Favorite[]): boolean {
@@ -102,7 +111,7 @@ function broadcastFavorites(favs: Favorite[], hasPersistedKey: boolean) {
 }
 
 export function useFavorites() {
-  const [favorites, setFavorites] = useState<Favorite[]>(load)
+  const [favorites, setFavorites] = useState<Favorite[]>(loadForDisplay)
   const favoritesRef = useRef<Favorite[]>(favorites)
   const hadStoredFavKeyRef = useRef<boolean>(false)
   const hadPrefsKeyRef = useRef<boolean>(false)
