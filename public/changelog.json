@@ -5,17 +5,19 @@
       "version": "0.5.1.1",
       "date": "2026-12-21",
       "title": {
-        "tr": "Ayarlar Tema Renk Uyumu Düzeltmesi",
-        "en": "Settings Theme Palette Alignment"
+        "tr": "Ayarlar Tema Uyumu ve Araç Detay Kartı Animasyon Düzeltmesi",
+        "en": "Settings Theme Alignment & Bus Detail Sheet Animation Fix"
       },
       "changes": {
         "tr": [
           "Ayarlar sayfasındaki ayrı mavi-gri koyu tema ezmesi kaldırılarak arka plan, kart, kenarlık ve başlık renkleri uygulamanın genel Koyu, AMOLED ve Açık tema paletleriyle tam uyumlu hale getirildi.",
-          "Veri yedekleme düğmelerindeki sabit koyu hover rengi tema uyumlu yüzey kenarlığı ile değiştirildi."
+          "Veri yedekleme düğmelerindeki sabit koyu hover rengi tema uyumlu yüzey kenarlığı ile değiştirildi.",
+          "Durak ekranında araç detay kartı açılırken arka plandaki harita ve başlığın yukarı kaymasına neden olan odak/taşma animasyon hatası giderildi."
         ],
         "en": [
           "Removed the mismatched slate-blue Settings dark override so Settings backgrounds, cards, borders, and section headings match the shared Dark, AMOLED, and Light app theme tokens.",
-          "Replaced hardcoded dark hover backgrounds on backup export/import buttons with theme-aware surface tokens."
+          "Replaced hardcoded dark hover backgrounds on backup export/import buttons with theme-aware surface tokens.",
+          "Fixed the Stop page vehicle detail sheet open/close background map jump caused by unclipped overlay overflow and focus scrolling."
         ]
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.1.1"

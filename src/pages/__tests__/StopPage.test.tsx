@@ -367,16 +367,39 @@ describe('StopPage Announcements', () => {
     const etaChip = await screen.findByText('5 dk')
     const triggerBtn = etaChip.closest('button')
     expect(triggerBtn).toBeTruthy()
+    triggerBtn!.focus()
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
     fireEvent.click(triggerBtn!)
 
     const dialog = await screen.findByRole('dialog')
     expect(dialog.className).toContain('max-h-[94%]')
     expect(dialog.className).not.toContain('max-h-[92dvh]')
+    expect(dialog.parentElement?.className).toContain('overflow-hidden')
+
+    await waitFor(() => {
+      expect(
+        focusSpy.mock.calls.some(
+          (args, idx) => focusSpy.mock.contexts[idx] === dialog && args[0]?.preventScroll === true,
+        ),
+      ).toBe(true)
+    })
 
     const openRouteLink = screen.getByRole('link', { name: /Hattı Aç/i })
     const ctaWrapper = openRouteLink.parentElement?.parentElement
     expect(ctaWrapper?.className).toContain('pb-6-safe')
     expect(ctaWrapper?.className).not.toContain('safe-area-pb')
+
+    focusSpy.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
+    await waitFor(() => {
+      expect(
+        focusSpy.mock.calls.some(
+          (args, idx) =>
+            focusSpy.mock.contexts[idx] === triggerBtn && args[0]?.preventScroll === true,
+        ),
+      ).toBe(true)
+    })
+    focusSpy.mockRestore()
   })
 
   it('shows announcement error banner with retry button when stop announcements fail (BUG-5)', async () => {

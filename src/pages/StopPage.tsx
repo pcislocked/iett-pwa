@@ -222,13 +222,13 @@ function BusDetailSheet({
 
     const timer = setTimeout(() => {
       if (dialogRef.current) {
-        dialogRef.current.focus()
+        dialogRef.current.focus({ preventScroll: true })
       }
     }, 50)
     return () => {
       clearTimeout(timer)
       if (previouslyFocused.current instanceof HTMLElement) {
-        previouslyFocused.current.focus()
+        previouslyFocused.current.focus({ preventScroll: true })
       }
     }
   }, [])
@@ -315,7 +315,7 @@ function BusDetailSheet({
   const backdropOpacity = useTransform(y, [0, 800], [1, 0])
 
   return (
-    <div className="fixed inset-0 z-[2000] flex items-end pointer-events-none">
+    <div className="fixed inset-0 z-[2000] flex items-end overflow-hidden pointer-events-none">
       {/* Backdrop */}
       <motion.div
         className="absolute inset-0 bg-black/60 pointer-events-auto"
