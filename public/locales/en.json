@@ -609,7 +609,14 @@
     "europeDirection": "Beylikdüzü Bound",
     "anatoliaDirection": "Söğütlüçeşme Bound",
     "openCorridor": "Metrobüs Corridor Map",
-    "oppositePlatform": "Opposite Platform"
+    "oppositePlatform": "Opposite Platform",
+    "regimes": {
+      "night": "Night service",
+      "morning-peak": "Morning",
+      "daytime": "Daytime",
+      "evening-peak": "Evening peak",
+      "late-evening": "Evening / Late"
+    }
   },
   "onboarding": {
     "badge": "iett-pwa",

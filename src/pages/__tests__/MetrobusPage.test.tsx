@@ -83,7 +83,7 @@ describe('Metrobüs corridor', () => {
       }],
     })
     renderCorridor('/metrobus?tab=frequency')
-    fireEvent.click(await screen.findByRole('button', { name: /Gece işletmesi/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Gece İşletmesi/ }))
     const link = screen.getByRole('link', { name: /34G/ })
     expect(link).toHaveTextContent('4–8 dk')
     expect(link).toHaveAttribute('href', '/routes/34G')

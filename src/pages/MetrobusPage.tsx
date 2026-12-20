@@ -11,6 +11,7 @@ import CompactBackButton from '@/components/CompactBackButton'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import { triggerHaptic } from '@/utils/haptics'
 
 type MetrobusTab = 'corridor' | 'frequency' | 'alerts' | 'lines'
@@ -24,9 +25,12 @@ const DAY_TYPES: ReadonlyArray<{ key: 'H' | 'C' | 'P'; label: string }> = [
 ]
 
 function getDefaultDayType(): 'H' | 'C' | 'P' {
-  const day = new Date().getDay()
-  if (day === 0) return 'P'
-  if (day === 6) return 'C'
+  const weekday = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Istanbul',
+    weekday: 'short',
+  }).format(new Date())
+  if (weekday === 'Sun') return 'P'
+  if (weekday === 'Sat') return 'C'
   return 'H'
 }
 
@@ -64,6 +68,7 @@ function RailTransferBadge({ code }: { code: string }) {
 
 export default function MetrobusPage() {
   const { t, i18n } = useTranslation()
+  const { href: boardHref } = useBoardNavigation()
   const { prefs } = useUserPrefs()
   const [searchParams] = useSearchParams()
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
@@ -114,7 +119,7 @@ export default function MetrobusPage() {
     return (
       <Link
         key={code}
-        to={`/routes/${code}`}
+        to={boardHref(`/routes/${code}`)}
         onClick={() => triggerHaptic('selection', prefs.hapticFeedback)}
         className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted/40 active:bg-surface-muted transition-colors"
       >
@@ -612,7 +617,9 @@ export default function MetrobusPage() {
                                 </span>
                               )}
                             </div>
-                            <span className="text-sm text-text-secondary truncate">{reg.label}</span>
+                            <span className="text-sm text-text-secondary truncate">
+                              {t(`metrobus.regimes.${reg.id}`, { defaultValue: reg.label })}
+                            </span>
                           </div>
 
                           <div className="flex items-center gap-3 shrink-0">

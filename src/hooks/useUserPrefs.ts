@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { applyTheme, type Theme } from '@/hooks/useTheme'
 import i18n from '@/i18n'
-import { loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
+import { clampRefreshInterval, loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
@@ -693,7 +693,7 @@ export function useUserPrefs() {
           const safeApiBase = typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : ''
           const safeRefresh =
             typeof s.refreshInterval === 'number' && Number.isFinite(s.refreshInterval)
-              ? Math.min(120, Math.max(10, Math.round(s.refreshInterval)))
+              ? clampRefreshInterval(s.refreshInterval)
               : 20
           saveSettings({
             apiBase: safeApiBase,

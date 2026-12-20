@@ -609,7 +609,14 @@
     "europeDirection": "Beylikdüzü Yönü",
     "anatoliaDirection": "Söğütlüçeşme Yönü",
     "openCorridor": "Metrobüs Hat Haritası",
-    "oppositePlatform": "Karşı Peron"
+    "oppositePlatform": "Karşı Peron",
+    "regimes": {
+      "night": "Gece İşletmesi",
+      "morning-peak": "Sabah",
+      "daytime": "Gündüz",
+      "evening-peak": "Akşam Yoğun",
+      "late-evening": "Akşam / Geç Saat"
+    }
   },
   "onboarding": {
     "badge": "iett-pwa",

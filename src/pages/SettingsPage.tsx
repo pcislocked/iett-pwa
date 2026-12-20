@@ -794,10 +794,11 @@ export default function SettingsPage() {
               {t('settings.subNearby', { defaultValue: 'Yakın Durak Filtresi' })}
             </p>
             <div>
-              <label className="text-sm text-text-secondary block mb-1">
+              <label htmlFor="nearby-radius" className="text-sm text-text-secondary block mb-1">
                 {t('settings.nearbyRadius', 'Yakın Duraklar: Arama Yarıçapı (metre)')}
               </label>
               <input
+                id="nearby-radius"
                 type="number"
                 min={100}
                 max={3000}
@@ -808,10 +809,11 @@ export default function SettingsPage() {
               />
             </div>
             <div>
-              <label className="text-sm text-text-secondary block mb-1">
+              <label htmlFor="nearby-max-stops" className="text-sm text-text-secondary block mb-1">
                 {t('settings.nearbyMaxStops', 'Yakın Duraklar: Maksimum Durak Sayısı')}
               </label>
               <input
+                id="nearby-max-stops"
                 type="number"
                 min={5}
                 max={50}
@@ -834,28 +836,31 @@ export default function SettingsPage() {
             </p>
 
             <div>
-              <label className="text-sm text-text-secondary block mb-1">
+              <label htmlFor="api-base" className="text-sm text-text-secondary block mb-1">
                 {t('settings.apiBase', { defaultValue: 'iett-middle Sunucu Adresi' })}
               </label>
               <input
+                id="api-base"
                 type="url"
                 value={settings.apiBase}
                 onChange={(e) => setSettings((s) => ({ ...s, apiBase: e.target.value }))}
                 placeholder={t('settings.apiBasePlaceholder', {
                   defaultValue: 'https://iett-middle.yourdomain.com (boş = aynı origin)',
                 })}
+                aria-describedby="api-base-hint"
                 className="w-full bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
-              <p className="text-xs text-text-muted mt-1">
+              <p id="api-base-hint" className="text-xs text-text-muted mt-1">
                 {t('settings.apiBaseHint', { defaultValue: 'Boş bırakırsanız PWA ile aynı origin kullanılır' })}
               </p>
             </div>
 
             <div>
-              <label className="text-sm text-text-secondary block mb-1">
+              <label htmlFor="refresh-interval" className="text-sm text-text-secondary block mb-1">
                 {t('settings.refreshInterval', { defaultValue: 'Yenileme Aralığı (saniye)' })}
               </label>
               <input
+                id="refresh-interval"
                 type="number"
                 min={5}
                 max={300}

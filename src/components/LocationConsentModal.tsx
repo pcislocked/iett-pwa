@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import MockLocationNotice from '@/components/MockLocationNotice'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface Props {
   onConfirm: () => boolean | void
@@ -12,54 +13,24 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const { t } = useTranslation()
   const confirmRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<Element | null>(null)
+  const deniedTitleRef = useRef<HTMLHeadingElement>(null)
   const isMountedRef = useRef(true)
   const [deniedState, setDeniedState] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
 
-  useEffect(() => {
-    isMountedRef.current = true
-    previouslyFocused.current = document.activeElement
-    confirmRef.current?.focus()
-    return () => {
-      isMountedRef.current = false
-      if (previouslyFocused.current instanceof HTMLElement) {
-        previouslyFocused.current.focus()
-      }
-    }
-  }, [])
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: deniedState ? deniedTitleRef : confirmRef,
+    focusKey: deniedState ? 'denied' : 'prompt',
+    onEscape: onDismiss,
+  })
 
   useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onDismiss()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
-      }
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
     }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onDismiss])
+  }, [])
 
   const modalContent = (
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm px-4 pb-6 sm:pb-0">
@@ -139,7 +110,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
             </div>
           </>
         ) : (
-          <MockLocationNotice titleId="consent-title" onConfirm={onDismiss} />
+          <MockLocationNotice titleId="consent-title" titleRef={deniedTitleRef} onConfirm={onDismiss} />
         )}
       </div>
     </div>

@@ -35,9 +35,10 @@ const AnnouncementsPage = lazyWithRetry(() => import('@/pages/AnnouncementsPage'
 const ChangelogPage = lazyWithRetry(() => import('@/pages/ChangelogPage'))
 
 function RouteFallback() {
+  const { t } = useTranslation()
   return (
     <div className="flex-1 min-h-0 flex items-center justify-center bg-[var(--color-bg)] text-text-secondary text-sm">
-      Yükleniyor…
+      {t('common.loading', { defaultValue: 'Yükleniyor…' })}
     </div>
   )
 }
@@ -248,7 +249,7 @@ function AppShell() {
     }
   }, [embedConfig.lang, i18n])
   // An embedded document keeps its original framing policy across SPA navigation.
-  if (window.self !== window.top && !embedConfig.isEmbedPath) return null
+  if (window.self !== window.top && !embedConfig.isHeadless) return null
 
   const isInstalledIOS =
     isIOSDevice() &&

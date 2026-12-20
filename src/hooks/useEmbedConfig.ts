@@ -131,6 +131,16 @@ export function useBoardNavigation() {
   const config = useEmbedConfig()
   const { search } = useLocation()
   const locked = config.isHeadless && !config.interactive
-  const href = (path: string) => config.isHeadless ? `/embed${path}${search}` : path
+  const href = (path: string) => {
+    if (!config.isHeadless) return path
+    const params = new URLSearchParams(search)
+    const embedDocument = /^\/(?:stops|routes)\//.test(path)
+    if (embedDocument) return `/embed${path}${search}`
+    // Keep direct /embed/* boards embedded when a link targets a normal SPA page.
+    if (config.isEmbedPath && !params.has('embed')) params.set('embed', '1')
+    const query = params.toString()
+    const suffix = query ? `?${query}` : ''
+    return `${path}${suffix}`
+  }
   return { config, locked, href }
 }

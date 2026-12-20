@@ -609,7 +609,14 @@
     "europeDirection": "⠀",
     "anatoliaDirection": "⠀",
     "openCorridor": "⠀",
-    "oppositePlatform": "⠀"
+    "oppositePlatform": "⠀",
+    "regimes": {
+      "night": "⠀",
+      "morning-peak": "⠀",
+      "daytime": "⠀",
+      "evening-peak": "⠀",
+      "late-evening": "⠀"
+    }
   },
   "onboarding": {
     "badge": "⠀",

@@ -28,6 +28,7 @@ import MetrobusIcon from '@/components/MetrobusIcon'
 import { useVersionBanner } from '@/hooks/useVersionBanner'
 import UpdateBanner from '@/components/UpdateBanner'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
+import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import AnnouncementCard from '@/components/AnnouncementCard'
 import pkg from '../../package.json'
 
@@ -209,6 +210,7 @@ function RouteTickerRow({
 export default function Home() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { href: boardHref } = useBoardNavigation()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
   const { prefs, completeOnboarding, gpsDenialUnsaved } = useUserPrefs()
@@ -711,13 +713,13 @@ export default function Home() {
         <p className="metro-section">{t('home.quickAccess', { defaultValue: 'Hızlı Erişim' })}</p>
         <div>
           <QuickRow
-            to="/metrobus"
+            to={boardHref('/metrobus')}
             label={t('metrobus.title', { defaultValue: 'Metrobüs' })}
             sub={t('metrobus.quickSub')}
             icon={<MetrobusIcon />}
           />
           <QuickRow
-            to="/nearby"
+            to={boardHref('/nearby')}
             label={t('home.nearbyStops', { defaultValue: 'Yakın Duraklar' })}
             sub={t('home.nearbyStopsDesc', { defaultValue: 'Konuma yakın durakları gör' })}
             icon={
@@ -729,7 +731,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/pinned"
+            to={boardHref('/pinned')}
             label={t('home.managePinned', { defaultValue: 'Sabitlenmiş Durakları Yönet' })}
             sub={t('home.managePinnedDesc', { defaultValue: 'Sabitleme ekle, kaldır veya düzenle' })}
             icon={
@@ -740,7 +742,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/favorites"
+            to={boardHref('/favorites')}
             label={t('home.manageFavs', { defaultValue: 'Favori Durakları Yönet' })}
             sub={t('home.manageFavsDesc', { defaultValue: 'Favori durak ve hatlarını düzenle' })}
             icon={
@@ -751,7 +753,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/search"
+            to={boardHref('/search')}
             state={{ transition: 'fade' }}
             label={t('nav.search', { defaultValue: 'Arama' })}
             sub={t('home.searchDesc', { defaultValue: 'Hat veya durak ara' })}
@@ -763,7 +765,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/map"
+            to={boardHref('/map')}
             label={t('nav.map', { defaultValue: 'Filo Haritası' })}
             sub={t('home.mapDesc', { defaultValue: 'Tüm otobüsleri haritada gör' })}
             icon={
@@ -774,7 +776,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/arac-sorgu"
+            to={boardHref('/arac-sorgu')}
             label={t('nav.aracQuery', { defaultValue: 'Kapı No Sorgulama' })}
             sub={t('home.aracQueryDesc', { defaultValue: 'arac.iett.gov.tr üzerinden detaylı bilgi alın' })}
             icon={
@@ -784,7 +786,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/announcements"
+            to={boardHref('/announcements')}
             label={t('home.announcements', { defaultValue: 'Duyurular & Uyarılar' })}
             sub={t('home.announcementsDesc', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
             icon={
@@ -805,7 +807,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/settings"
+            to={boardHref('/settings')}
             label={t('nav.settings', { defaultValue: 'Ayarlar' })}
             sub={t('home.settingsDesc', { defaultValue: 'Uygulama ayarları ve veri yönetimi' })}
             icon={
