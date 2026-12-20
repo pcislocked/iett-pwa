@@ -48,7 +48,7 @@ When you open nearby stops, the browser's approximate latitude and longitude are
 
 Requests to `iett.pcislocked.net` and `iettapi.pcislocked.net` may expose an IP address or gateway client address, request time, URL path, method, status code, browser/client and protocol details, request identifiers, rate-limit fields, and other limited fields needed for security review. These records protect availability, prevent abuse and DDoS/bot attacks, protect upstream IETT/IBB services, enforce quotas, diagnose faults, and investigate incidents. They are not used for advertising or behavioral profiling.
 
-Routine security access logs are retained for up to 14 days. A legal obligation, active security investigation, abuse event, or dispute may require longer retention. Records are deleted or anonymized when the purpose ends. Monitoring or log-management providers process these records only as needed to operate and secure the hosted service.
+Routine security access logs follow the active hosting and observability configuration. The hosted service's documented routine target is no more than 14 days. A legal obligation, active security investigation, abuse event, or dispute may require longer retention. Records are deleted or anonymized when the purpose ends. Monitoring or log-management providers process these records only as needed to operate and secure the hosted service.
 
 ## 8. IETT, IBB, and other data providers
 
@@ -73,7 +73,7 @@ An X-API-Key used for low-volume external REST access may be associated with the
 | PWA preferences and history | Until the user or browser deletes them, or until factory reset |
 | API and map Cache Storage | For the bounded cache policy or until cleared by the user |
 | Hosted transit cache | Endpoint-specific bounded TTL for freshness and upstream protection |
-| Routine security access logs | Up to 14 days |
+| Routine security access logs | Active configuration, with a documented routine target of no more than 14 days |
 | Support and data-subject correspondence | As needed to answer the request, protect the service, and meet legal obligations |
 
 For deletion or anonymization requests, email [legal@pcislocked.net](mailto:legal@pcislocked.net). Browser-held data can be removed directly in browser controls without waiting for server-side action.

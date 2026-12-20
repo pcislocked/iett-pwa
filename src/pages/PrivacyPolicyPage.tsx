@@ -24,7 +24,7 @@ const trSections = [
   },
   {
     title: 'İstek kayıtları ve güvenlik',
-    body: 'Servis isteklerinde IP adresi, zaman, istenen yol, durum kodu, tarayıcı veya istemci bilgisi ve güvenlik için gerekli sınırlı teknik alanlar görülebilir. Bunlar hizmet sürekliliği, DDoS ve bot saldırılarını önleme ve hız sınırlarını uygulama amacıyla kullanılır. Rutin güvenlik kayıtları en fazla 14 gün tutulur. Yasal yükümlülük veya devam eden güvenlik incelemesi gerekli kılarsa daha uzun tutulabilir.',
+    body: 'Servis isteklerinde IP adresi, zaman, istenen yol, durum kodu, tarayıcı veya istemci bilgisi ve güvenlik için gerekli sınırlı teknik alanlar görülebilir. Bunlar hizmet sürekliliği, DDoS ve bot saldırılarını önleme ve hız sınırlarını uygulama amacıyla kullanılır. Rutin güvenlik kayıtları aktif log yapılandırmasına göre tutulur ve bu hizmet için hedeflenen rutin üst süre 14 gündür. Yasal yükümlülük veya devam eden güvenlik incelemesi gerekli kılarsa daha uzun tutulabilir.',
   },
   {
     title: 'Harita ve üçüncü taraf hizmetler',
@@ -63,7 +63,7 @@ const enSections = [
   },
   {
     title: 'Request logs and security',
-    body: 'Service requests may expose your IP address, time, requested path, status code, browser or client information and limited technical fields needed for security. We use these for availability, DDoS and bot prevention and rate-limit enforcement. Routine security logs are retained for up to 14 days. Legal obligations or an active security investigation may require longer retention.',
+    body: 'Service requests may expose your IP address, time, requested path, status code, browser or client information and limited technical fields needed for security. We use these for availability, DDoS and bot prevention and rate-limit enforcement. Routine security logs follow the active log configuration, with a documented routine target of no more than 14 days. Legal obligations or an active security investigation may require longer retention.',
   },
   {
     title: 'Maps and third parties',

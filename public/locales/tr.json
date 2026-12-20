@@ -637,7 +637,7 @@
     "locationStepDesc": "Konum izni verirseniz koordinatlarınız yakın durakları bulmak için iett-middle'e gönderilir. Middle önce kendi güncel durak dizinini kullanır; yalnızca gerekli veri yerel önbellekte yoksa ilgili İETT kaynağına iletir. Uygulamanın veritabanına konum geçmişi kaydedilmez.",
     "locationStepMockNote": "GPS paylaşmak istemezseniz sorun yok — varsayılan konumla devam edip Ayarlar'dan haritada istediğiniz noktayı seçebilirsiniz.",
     "privacyHighlight": "Hesap, kullanıcı veritabanı, reklam veya röntgenleyen analitik yok. Tercihleriniz tarayıcınızda kalır.",
-    "privacyLogsNote": "Standart güvenlik ve DDoS kayıtlarında IP adresiniz ve istek adresi en fazla 14 gün tutulabilir. Kimliğinizle ilişkilendirilmez.",
+    "privacyLogsNote": "Standart güvenlik ve DDoS kayıtlarında IP adresiniz ve istek adresi aktif log yapılandırmasına göre tutulabilir; hedeflenen rutin üst süre 14 gündür. Kimliğinizle ilişkilendirilmez.",
     "useMyLocation": "Konumumu Kullan",
     "continueWithoutGps": "GPS Olmadan Devam Et",
     "gpsDeniedNote": "Konum izni verilmedi. İsterseniz tarayıcı ayarlarından izin verebilir veya hemen aşağıdan GPS olmadan devam edebilirsiniz.",

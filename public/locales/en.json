@@ -637,7 +637,7 @@
     "locationStepDesc": "With your permission, your coordinates are sent to iett-middle to find nearby stops. Middle uses its current local stop index first and forwards the lookup to the relevant IETT source only when the required data is not available locally. Location history is never saved in the app database.",
     "locationStepMockNote": "Prefer not to share GPS? No problem — continue with the default location and pick any spot on the map in Settings.",
     "privacyHighlight": "No accounts, user database, ads, or snooping analytics. Your preferences stay in your browser.",
-    "privacyLogsNote": "Standard security & DDoS logs may retain your IP address and request URL for up to 14 days, never linked to a user identity.",
+    "privacyLogsNote": "Standard security and DDoS logs may retain your IP address and request URL according to the active log configuration. The documented routine target is no more than 14 days, and they are never linked to a user identity.",
     "useMyLocation": "Use My Location",
     "continueWithoutGps": "Continue Without GPS",
     "gpsDeniedNote": "Location permission was denied. You can enable it in browser settings or continue without GPS below.",

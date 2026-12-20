@@ -78,7 +78,7 @@ Bu kayıtlar hizmetin çalıştırılması, kötüye kullanımın ve DDoS/bot sa
 
 Barındırma veya WAF katmanı çalıştığı sürece, güvenlik amacıyla zorunlu teknik çerezler ya da benzeri kenar güvenlik belirteçleri kullanılabilir. Bunlar reklam veya izleme amacı taşımaz. Tarayıcı doğrudan harita karo sağlayıcısına bağlandığı için o sağlayıcının kendi çerez politikası ayrıca geçerli olabilir.
 
-Rutin güvenlik kayıtları en fazla 14 gün tutulur. Yasal yükümlülük, devam eden güvenlik incelemesi, kötüye kullanım olayı veya uyuşmazlığın ispatı için gerekli kayıtlar daha uzun tutulabilir. Amaç ortadan kalktığında kayıtlar silinir veya anonimleştirilir. Sunucu loglarının gözlemleme hizmetine aktarılması halinde bu hizmet yalnızca işletim ve güvenlik amacıyla kullanılır.
+Rutin güvenlik kayıtları aktif barındırma ve gözlemleme yapılandırmasına göre tutulur. Bu hizmet için hedeflenen rutin süre en fazla 14 gündür. Yasal yükümlülük, devam eden güvenlik incelemesi, kötüye kullanım olayı veya uyuşmazlığın ispatı için gerekli kayıtlar daha uzun tutulabilir. Amaç ortadan kalktığında kayıtlar silinir veya anonimleştirilir. Sunucu loglarının gözlemleme hizmetine aktarılması halinde bu hizmet yalnızca işletim ve güvenlik amacıyla kullanılır.
 
 ## 8. İETT, İBB ve diğer veri sağlayıcıları
 
@@ -116,7 +116,7 @@ API anahtarınızı tarayıcı istemcisine, herkese açık depoya veya URL'ye ko
 | PWA yerel tercihleri ve geçmişi | Kullanıcı veya tarayıcı silene kadar. Ayarlar sıfırlamasıyla silinebilir |
 | API ve harita Cache Storage | Önbellek politikasındaki sınırlı süre boyunca veya kullanıcı sıfırlayana kadar |
 | Canlı transit önbelleği | Güncelliği ve upstream korumasını sağlamak için endpoint'e göre sınırlı TTL |
-| Rutin güvenlik erişim logları | En fazla 14 gün |
+| Rutin güvenlik erişim logları | Aktif yapılandırmaya göre, hedeflenen rutin üst süre 14 gün |
 | KVKK/GDPR başvuru ve destek yazışmaları | Talebi, güvenliği ve yasal yükümlülüğü karşılamak için gereken süre |
 
 Silme veya anonimleştirme talebi için legal@pcislocked.net adresine yazabilirsiniz. Tarayıcıda duran verileri bizim sunucudan silmemizi beklemeden, site verilerini kendi tarayıcı ayarlarınızdan temizleyebilirsiniz.
