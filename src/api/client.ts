@@ -164,7 +164,7 @@ async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data:
       if (!res.ok) {
         const text = await res.text().catch(() => '')
         if (res.status === 429) {
-          console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + path + ':', text)
+          console.warn('[RateLimit] HTTP 429 Too Many Requests on %s:', path, text)
         }
         throw new ApiHttpError(path, res.status, text)
       }
