@@ -9,6 +9,7 @@ import {
   isPlaceholderStopName,
   resolveDisplayStopName,
 } from '@/utils/stopNameUtils'
+import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 
 interface PinnedStopRowProps {
   dcode: string
@@ -51,6 +52,7 @@ export default function PinnedStopRow({
 }: PinnedStopRowProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const { href: boardHref } = useBoardNavigation()
   const arrivalsQuery = useArrivals(skipAutoFetch ? '' : dcode)
   const [fetchedDetail, setFetchedDetail] = useState<StopDetail | null>(null)
 
@@ -93,7 +95,7 @@ export default function PinnedStopRow({
 
   return (
     <button
-      onClick={() => navigate(`/stops/${dcode}`)}
+      onClick={() => navigate(boardHref(`/stops/${dcode}`))}
       className={`w-full px-4 bg-surface-card active:bg-surface-muted transition-colors text-left ${
         compact ? 'py-1.5 min-h-[48px]' : 'py-2.5 min-h-[64px]'
       }`}

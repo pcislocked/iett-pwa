@@ -68,7 +68,7 @@ function RailTransferBadge({ code }: { code: string }) {
 
 export default function MetrobusPage() {
   const { t, i18n } = useTranslation()
-  const { href: boardHref } = useBoardNavigation()
+  const { href: boardHref, locked } = useBoardNavigation()
   const { prefs } = useUserPrefs()
   const [searchParams] = useSearchParams()
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
@@ -201,7 +201,10 @@ export default function MetrobusPage() {
   ]
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div
+      ref={(el) => { el?.toggleAttribute('inert', locked) }}
+      className={`flex-1 min-h-0 flex flex-col overflow-hidden ${locked ? 'pointer-events-none select-none' : ''}`}
+    >
       {/* Overlap the scroll layer by 1px so fractional zoom cannot expose a row above the sticky filters. */}
       <div className="shrink-0 z-40 bg-surface-card shadow-[0_1px_0_var(--color-surface-card)] ios-top-safe">
         <div className="page-container px-4 py-3 flex items-center gap-2">

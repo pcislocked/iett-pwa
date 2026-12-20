@@ -36,10 +36,12 @@ describe('Home bundle errors', () => {
     expect(bundle).toHaveBeenCalledTimes(1)
   })
 
-  it.each([429, 503])('does not request every row again on HTTP %i', async (status) => {
-    const { bundle, fetch } = renderWithUnsupportedBundle(status)
+  it.each([429, 503])('falls back to row requests on HTTP %i', async (status) => {
+    const arrivals = vi.spyOn(api.stops, 'arrivals').mockResolvedValue({ data: [], headers: new Headers() })
+    const { bundle } = renderWithUnsupportedBundle(status)
     expect(await screen.findByText('Tekrar Dene')).toBeInTheDocument()
     expect(bundle).toHaveBeenCalledTimes(1)
-    expect(fetch.mock.calls.filter(([url]) => String(url).includes('/v1/'))).toHaveLength(0)
+    await waitFor(() => expect(arrivals).toHaveBeenCalledTimes(1))
+    expect(arrivals.mock.calls[0][0]).toBe('401031')
   })
 })

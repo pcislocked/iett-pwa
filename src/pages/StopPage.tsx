@@ -506,13 +506,13 @@ function BusDetailSheet({
         {/* CTA */}
         <div className="px-4 pt-2 pb-6-safe">
           <div className="grid grid-cols-2 gap-2">
-            <Link
+            {!config.isHeadless && <Link
               to={href(`/routes/${encodeURIComponent(arrival.route_code)}`)}
               className={`${config.isHeadless ? 'col-span-2' : ''} block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors`}
               onClick={onClose}
             >
               {t('stops.openRoute')}
-            </Link>
+            </Link>}
 
             {!config.isHeadless && <button
               onClick={() => {
@@ -942,7 +942,7 @@ export default function StopPage() {
       },
       active: activeTab === 'gelis',
     },
-    {
+    ...(!isKiosk ? [{
       label: t('stops.routes'),
       icon: (
         <svg viewBox="0 0 24 24" fill={activeTab === 'hatlar' ? 'currentColor' : 'none'}
@@ -956,7 +956,7 @@ export default function StopPage() {
         setActiveTab('hatlar')
       },
       active: activeTab === 'hatlar',
-    },
+    }] : []),
     {
       label: t('stops.info'),
       icon: (
@@ -972,7 +972,7 @@ export default function StopPage() {
       },
       active: activeTab === 'bilgi',
     },
-  ], [activeTab, t, prefs.hapticFeedback])
+  ], [activeTab, isKiosk, t, prefs.hapticFeedback])
 
   useBottomBar(bottomBarTabs)
 
@@ -1507,7 +1507,7 @@ export default function StopPage() {
               {(routes ?? []).map((r) => (
                 <button
                   key={r}
-                  onClick={() => navigate(`/routes/${r}`)}
+                  onClick={() => navigate(href(`/routes/${r}`))}
                   className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-surface-muted
                              active:bg-surface-muted transition-colors text-left"
                 >

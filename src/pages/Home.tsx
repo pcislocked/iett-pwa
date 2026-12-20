@@ -144,6 +144,7 @@ function RouteTickerRow({
   skipAutoFetch?: boolean
 }) {
   const navigate = useNavigate()
+  const { href: boardHref } = useBoardNavigation()
   const { t } = useTranslation()
   const minUnit = t('common.min', { defaultValue: 'dk' })
   const nowMs = useSharedRouteTickerNowMs()
@@ -169,7 +170,7 @@ function RouteTickerRow({
 
   return (
     <button
-      onClick={() => navigate(`/routes/${code}`)}
+      onClick={() => navigate(boardHref(`/routes/${code}`))}
       className="w-full px-4 py-2.5 min-h-[64px] bg-surface-card active:bg-surface-muted transition-colors text-left"
     >
       <div className="flex items-center gap-2.5">
@@ -348,7 +349,7 @@ export default function Home() {
 
   const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
   const nearbyError = bundleActive ? (bundleError && !bundle ? t('common.error') : null) : apiError
-  const shouldUseBundle = (entry: unknown) => bundleActive && (!bundle || !!bundleError || !!entry)
+  const shouldUseBundle = (entry: unknown) => bundleActive && !!bundle && !!entry
   const compactRows = prefs.homeCompactRows
 
   return (
