@@ -343,11 +343,93 @@ function validateAndMergePrefsFields(
   }
 }
 
+function readPersistedFavoritesStrict(): { ok: true; favorites: Favorite[] } | { ok: false } {
+  let raw: string | null = null
+  try {
+    raw = localStorage.getItem('iett_favorites')
+  } catch {
+    // Never assume unreadable storage was empty; abort before mutating anything.
+    return { ok: false }
+  }
+  if (raw === null) return { ok: true, favorites: [] }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return { ok: true, favorites: [] }
+    const valid: Favorite[] = []
+    for (const item of parsed) {
+      if (!isPlainObject(item) || typeof item.name !== 'string') continue
+      if (item.kind === 'stop' && typeof item.dcode === 'string' && item.dcode.length > 0) {
+        valid.push({ kind: 'stop', dcode: item.dcode, name: item.name })
+      } else if (
+        item.kind === 'route' &&
+        typeof item.hat_kodu === 'string' &&
+        item.hat_kodu.length > 0
+      ) {
+        valid.push({ kind: 'route', hat_kodu: item.hat_kodu, name: item.name })
+      }
+    }
+    return { ok: true, favorites: valid }
+  } catch {
+    return { ok: true, favorites: [] }
+  }
+}
+
+function mergePartialFavoritesCategories(
+  existing: Favorite[],
+  suppliedStops: FavStop[] | undefined,
+  suppliedRoutes: string[] | undefined,
+): Favorite[] {
+  const existingStopNames = new Map<string, string>()
+  const existingRouteNames = new Map<string, string>()
+  for (const fav of existing) {
+    if (fav.kind === 'stop') existingStopNames.set(fav.dcode, fav.name)
+    if (fav.kind === 'route') existingRouteNames.set(fav.hat_kodu, fav.name)
+  }
+
+  const nextStops: Favorite[] =
+    suppliedStops !== undefined
+      ? (() => {
+          const seen = new Set<string>()
+          const out: Favorite[] = []
+          for (const s of suppliedStops) {
+            if (seen.has(s.dcode)) continue
+            seen.add(s.dcode)
+            const preservedName =
+              s.name === s.dcode && existingStopNames.has(s.dcode)
+                ? existingStopNames.get(s.dcode)!
+                : s.name
+            out.push({ kind: 'stop', dcode: s.dcode, name: preservedName })
+          }
+          return out
+        })()
+      : existing.filter((f) => f.kind === 'stop')
+
+  const nextRoutes: Favorite[] =
+    suppliedRoutes !== undefined
+      ? (() => {
+          const seen = new Set<string>()
+          const out: Favorite[] = []
+          for (const r of suppliedRoutes) {
+            if (seen.has(r)) continue
+            seen.add(r)
+            out.push({
+              kind: 'route',
+              hat_kodu: r,
+              name: existingRouteNames.get(r) ?? r,
+            })
+          }
+          return out
+        })()
+      : existing.filter((f) => f.kind === 'route')
+
+  return [...nextStops, ...nextRoutes]
+}
+
 export function validateV2BackupPayload(
   parsed: Record<string, unknown>,
   currentPrefs: UserPrefs,
   coercePrefs: (raw: unknown) => UserPrefs,
-): ValidatedV2Backup | { ok: false } {
+): ValidatedV2Backup | { ok: false; storageError?: boolean } {
   const rawPrefs = parsed.preferences
   if (!isPlainObject(rawPrefs)) return { ok: false }
 
@@ -427,14 +509,14 @@ export function validateV2BackupPayload(
       }
     }
     nextFavorites = checkedFavs
-  } else if (
-    (rawPrefs.favStops !== undefined || rawPrefs.favRoutes !== undefined) &&
-    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
-  ) {
-    nextFavorites = [
-      ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-      ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-    ]
+  } else if (rawPrefs.favStops !== undefined || rawPrefs.favRoutes !== undefined) {
+    const existingFavsRes = readPersistedFavoritesStrict()
+    if (!existingFavsRes.ok) return { ok: false, storageError: true }
+    nextFavorites = mergePartialFavoritesCategories(
+      existingFavsRes.favorites,
+      rawPrefs.favStops !== undefined ? coerced.favStops : undefined,
+      rawPrefs.favRoutes !== undefined ? coerced.favRoutes : undefined,
+    )
   }
 
   let nextSettings: Settings | null = null
@@ -550,7 +632,7 @@ export function validateV1BackupPayload(
   parsed: Record<string, unknown>,
   currentPrefs: UserPrefs,
   coercePrefs: (raw: unknown) => UserPrefs,
-): ValidatedV1Backup | { ok: false } {
+): ValidatedV1Backup | { ok: false; storageError?: boolean } {
   if (parsed._schemaVersion !== undefined && parsed._schemaVersion !== 1) {
     return { ok: false }
   }
@@ -566,14 +648,14 @@ export function validateV1BackupPayload(
   const { coerced } = prefRes
 
   let nextFavorites: Favorite[] | null = null
-  if (
-    (parsed.favStops !== undefined || parsed.favRoutes !== undefined) &&
-    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
-  ) {
-    nextFavorites = [
-      ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-      ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-    ]
+  if (parsed.favStops !== undefined || parsed.favRoutes !== undefined) {
+    const existingFavsRes = readPersistedFavoritesStrict()
+    if (!existingFavsRes.ok) return { ok: false, storageError: true }
+    nextFavorites = mergePartialFavoritesCategories(
+      existingFavsRes.favorites,
+      parsed.favStops !== undefined ? coerced.favStops : undefined,
+      parsed.favRoutes !== undefined ? coerced.favRoutes : undefined,
+    )
   }
 
   return {

@@ -12,7 +12,8 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useLocationManager, DEFAULT_MOCK_LOCATION } from '@/hooks/useLocationManager'
 import { loadAracSession } from '@/api/aracSession'
 import { APP_RESET_EVENT } from '@/utils/nukeAppData'
-import { getResetGeneration, triggerAppResetSync } from '@/utils/appResetBus'
+import { triggerAppResetSync } from '@/utils/appResetBus'
+import { registerEphemeralMapCoords } from '@/utils/ephemeralMapCoords'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import { resetPreBootstrapFootprint } from '@/utils/startupFootprint'
@@ -205,7 +206,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
     unmount()
 
     // Part B: Remounting Map's "Show as list" router entry after factory reset MUST NOT replay pre-reset coordinates
-    const preResetGen = getResetGeneration()
+    const preResetToken = registerEphemeralMapCoords(41.0555, 29.0555)
     window.history.replaceState(null, '', '/nearby?lat=41.0555&lon=29.0555')
     localStorage.clear()
     act(() => {
@@ -224,11 +225,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
             {
               pathname: '/nearby',
               state: {
-                mapAreaCoords: {
-                  lat: 41.0555,
-                  lon: 29.0555,
-                  resetGen: preResetGen,
-                },
+                mapAreaToken: preResetToken,
               },
             },
           ]}
@@ -708,13 +705,21 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
     expect(localStorage.getItem(SEEN_SINGLE_STORAGE_KEY)).toBe(JSON.stringify([303]))
 
     // Unreadable localStorage snapshot aborts import without writing anything
+    const origGetItem = Storage.prototype.getItem
+    let targetedReadAttempted = false
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem')
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation((key: string) => {
-      if (key === LAST_SEEN_VERSION_KEY) throw new Error('storage read error')
-      return null
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+      if (key === LAST_SEEN_VERSION_KEY) {
+        targetedReadAttempted = true
+        throw new Error('storage read error')
+      }
+      return origGetItem.call(this, key)
     })
     const unreadableRes = await act(async () => result.current.importAllData(partialAnnFile))
+    expect(targetedReadAttempted).toBe(true)
     expect(unreadableRes.success).toBe(false)
+    expect(unreadableRes.cancelled).toBeFalsy()
+    expect(unreadableRes.error).toBeTruthy()
     expect(setItemSpy).not.toHaveBeenCalled()
   })
 })

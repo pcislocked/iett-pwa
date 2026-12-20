@@ -19,6 +19,7 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { getConsentGeneration, getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+import { readEphemeralMapCoords } from '@/utils/ephemeralMapCoords'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -283,17 +284,13 @@ interface NearbyOverride {
 }
 
 interface NearbyRouterState {
-  mapAreaCoords?: {
-    lat: number
-    lon: number
-    resetGen: number
-  }
+  mapAreaToken?: string
 }
 
 // ─── Main page ─────────────────────────────────────────────────────────────────
 export default function NearbyPage() {
   const { t } = useTranslation()
-  const { prefs, resetGeneration, consentGeneration, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const { prefs, resetGeneration, consentGeneration, completeOnboardingWithConsent } = useUserPrefs()
   const isKiosk = useKioskMode()
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
 
@@ -304,17 +301,12 @@ export default function NearbyPage() {
     const liveResetGen = getResetGeneration()
     const liveConsentGen = getConsentGeneration()
 
-    // Prefer ephemeral router state passed from MapPage "Show as list" (bound to resetGen so
-    // history remounts after a factory reset NEVER replay pre-reset coordinates).
-    const stateCoords = (routerLocation.state as NearbyRouterState | null)?.mapAreaCoords
-    if (
-      stateCoords &&
-      stateCoords.resetGen === liveResetGen &&
-      Number.isFinite(stateCoords.lat) &&
-      Number.isFinite(stateCoords.lon) &&
-      stateCoords.lat !== 0 &&
-      stateCoords.lon !== 0
-    ) {
+    // Resolve ephemeral opaque token passed from MapPage "Show as list".
+    // Coordinates live only in JS heap memory and are invalidated by BOTH factory reset
+    // AND full document reload, preventing browser history replay.
+    const stateToken = (routerLocation.state as NearbyRouterState | null)?.mapAreaToken
+    const stateCoords = readEphemeralMapCoords(stateToken)
+    if (stateCoords) {
       return {
         lat: stateCoords.lat,
         lon: stateCoords.lon,
@@ -617,13 +609,11 @@ export default function NearbyPage() {
         </div>
         {showOnboardingForPending && (
           <WelcomeOnboardingModal
-            onGrantGps={() => {
-              setOnboardingCompleted(true)
-              setGpsConsent('granted')
+            onGrantGps={(guard) => {
+              completeOnboardingWithConsent('granted', guard)
             }}
-            onUseMockLocation={() => {
-              setOnboardingCompleted(true)
-              setGpsConsent('denied')
+            onUseMockLocation={(guard) => {
+              completeOnboardingWithConsent('denied', guard)
             }}
           />
         )}

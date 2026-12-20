@@ -1,5 +1,13 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
+import {
+  subscribeAppReset,
+  subscribeStorageChange,
+  triggerAppResetSync,
+} from '@/utils/appResetBus'
+import {
+  hasPersistedPrefsKey,
+  reconcileRemoteResetIfNeeded,
+} from '@/hooks/useUserPrefs'
 
 export interface FavoriteStop {
   kind: 'stop'
@@ -29,10 +37,9 @@ function isValidFavorite(item: unknown): item is Favorite {
   return false
 }
 
-function load(): Favorite[] {
+function parseFavoritesRaw(raw: string | null): Favorite[] {
+  if (!raw) return []
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed.filter(isValidFavorite) : []
   } catch {
@@ -40,11 +47,27 @@ function load(): Favorite[] {
   }
 }
 
-function save(favs: Favorite[]) {
+function loadWithMeta(): { favorites: Favorite[]; hasKey: boolean } {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw === null) return { favorites: [], hasKey: false }
+    return { favorites: parseFavoritesRaw(raw), hasKey: true }
+  } catch {
+    return { favorites: [], hasKey: false }
+  }
+}
+
+function load(): Favorite[] {
+  return loadWithMeta().favorites
+}
+
+function save(favs: Favorite[]): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(favs))
+    return true
   } catch (e) {
     console.warn('Failed to save favorites to localStorage', e)
+    return false
   }
 }
 
@@ -55,12 +78,20 @@ function sameItem(a: Favorite, b: Favorite): boolean {
   return false
 }
 
-const favoritesListeners = new Set<(favs: Favorite[]) => void>()
+interface FavoritesBroadcast {
+  favorites: Favorite[]
+  hasPersistedKey: boolean
+}
 
-function broadcastFavorites(favs: Favorite[]) {
+const favoritesListeners = new Set<(payload: FavoritesBroadcast) => void>()
+let activeFavKeyKnown = false
+
+function broadcastFavorites(favs: Favorite[], hasPersistedKey: boolean) {
+  activeFavKeyKnown = hasPersistedKey
+  const payload: FavoritesBroadcast = { favorites: favs, hasPersistedKey }
   favoritesListeners.forEach((listener) => {
     try {
-      listener(favs)
+      listener(payload)
     } catch {
       // ignore
     }
@@ -70,52 +101,113 @@ function broadcastFavorites(favs: Favorite[]) {
 export function useFavorites() {
   const [favorites, setFavorites] = useState<Favorite[]>(load)
   const favoritesRef = useRef<Favorite[]>(favorites)
+  const hadStoredFavKeyRef = useRef<boolean>(false)
+  const hadPrefsKeyRef = useRef<boolean>(false)
 
   useEffect(() => {
     favoritesRef.current = favorites
   }, [favorites])
 
   useEffect(() => {
-    const sync = (next: Favorite[]) => {
-      favoritesRef.current = next
-      setFavorites(next)
+    const { hasKey } = loadWithMeta()
+    hadStoredFavKeyRef.current = hasKey || activeFavKeyKnown
+    if (hadStoredFavKeyRef.current) {
+      activeFavKeyKnown = true
+    }
+    hadPrefsKeyRef.current = hasPersistedPrefsKey()
+  }, [])
+
+  useEffect(() => {
+    const sync = (payload: FavoritesBroadcast) => {
+      favoritesRef.current = payload.favorites
+      hadStoredFavKeyRef.current = payload.hasPersistedKey
+      setFavorites(payload.favorites)
     }
     favoritesListeners.add(sync)
 
     const unsubStorage = subscribeStorageChange((e) => {
       if (e.key === null || e.key === KEY) {
-        if (!e.newValue) {
-          sync([])
-        } else {
-          try {
-            const parsed: unknown = JSON.parse(e.newValue)
-            sync(Array.isArray(parsed) ? parsed.filter(isValidFavorite) : [])
-          } catch {
-            sync([])
-          }
-        }
+        // Reconcile against live storage so delayed/superseded StorageEvents never overwrite newer writes
+        const live = loadWithMeta()
+        sync({ favorites: live.favorites, hasPersistedKey: live.hasKey })
+        activeFavKeyKnown = live.hasKey
+      }
+      if (e.key === 'iett-prefs' && e.newValue !== null) {
+        hadPrefsKeyRef.current = true
       }
     })
 
     const unsubReset = subscribeAppReset(() => {
-      sync([])
+      hadPrefsKeyRef.current = false
+      activeFavKeyKnown = false
+      sync({ favorites: [], hasPersistedKey: false })
     })
+
+    const onFavoritesSync = () => {
+      const live = loadWithMeta()
+      hadPrefsKeyRef.current = hasPersistedPrefsKey()
+      activeFavKeyKnown = live.hasKey
+      sync({ favorites: live.favorites, hasPersistedKey: live.hasKey })
+    }
+    window.addEventListener('iett:favorites-sync', onFavoritesSync)
 
     return () => {
       favoritesListeners.delete(sync)
       unsubStorage()
       unsubReset()
+      window.removeEventListener('iett:favorites-sync', onFavoritesSync)
+      if (favoritesListeners.size === 0) {
+        activeFavKeyKnown = false
+      }
     }
   }, [])
 
   const toggle = useCallback((item: Favorite) => {
-    const prev = favoritesRef.current
-    const exists = prev.some((f) => sameItem(f, item))
-    const next = exists ? prev.filter((f) => !sameItem(f, item)) : [...prev, item]
+    // Detect unnotified cross-tab factory reset before mutating favorites
+    if (reconcileRemoteResetIfNeeded()) {
+      hadStoredFavKeyRef.current = false
+      hadPrefsKeyRef.current = false
+      activeFavKeyKnown = false
+      return
+    }
+    if (hadPrefsKeyRef.current && !hasPersistedPrefsKey()) {
+      hadStoredFavKeyRef.current = false
+      hadPrefsKeyRef.current = false
+      activeFavKeyKnown = false
+      triggerAppResetSync()
+      return
+    }
+    if (hasPersistedPrefsKey()) {
+      hadPrefsKeyRef.current = true
+    }
+
+    const live = loadWithMeta()
+    const wasFavoritedInUi = favoritesRef.current.some((f) => sameItem(f, item))
+
+    // If another tab deleted favorites before StorageEvent arrived and user clicked to remove,
+    // reconcile to empty without recreating the deleted key.
+    if (!live.hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown) && wasFavoritedInUi) {
+      hadStoredFavKeyRef.current = false
+      activeFavKeyKnown = false
+      favoritesRef.current = []
+      setFavorites([])
+      broadcastFavorites([], false)
+      return
+    }
+
+    const livePrev = live.favorites
+    const next = wasFavoritedInUi
+      ? livePrev.filter((f) => !sameItem(f, item))
+      : livePrev.some((f) => sameItem(f, item))
+        ? livePrev
+        : [...livePrev, item]
+
+    const ok = save(next)
+    const hasPersistedKey = ok || live.hasKey
+    hadStoredFavKeyRef.current = hasPersistedKey
     favoritesRef.current = next
     setFavorites(next)
-    save(next)
-    broadcastFavorites(next)
+    broadcastFavorites(next, hasPersistedKey)
   }, [])
 
   const isFavorite = useCallback(
@@ -124,10 +216,44 @@ export function useFavorites() {
   )
 
   const reorder = useCallback((newFavorites: Favorite[]) => {
-    favoritesRef.current = newFavorites
-    setFavorites(newFavorites)
-    save(newFavorites)
-    broadcastFavorites(newFavorites)
+    if (reconcileRemoteResetIfNeeded()) {
+      hadStoredFavKeyRef.current = false
+      hadPrefsKeyRef.current = false
+      activeFavKeyKnown = false
+      return
+    }
+    if (hadPrefsKeyRef.current && !hasPersistedPrefsKey()) {
+      hadStoredFavKeyRef.current = false
+      hadPrefsKeyRef.current = false
+      activeFavKeyKnown = false
+      triggerAppResetSync()
+      return
+    }
+
+    const live = loadWithMeta()
+    if (!live.hasKey && (hadStoredFavKeyRef.current || activeFavKeyKnown)) {
+      hadStoredFavKeyRef.current = false
+      activeFavKeyKnown = false
+      favoritesRef.current = []
+      setFavorites([])
+      broadcastFavorites([], false)
+      return
+    }
+
+    // Reorder strictly against live persisted items so deleted entries are never resurrected
+    const livePrev = live.favorites
+    const orderedExisting = newFavorites.filter((nf) => livePrev.some((lf) => sameItem(lf, nf)))
+    const newlyAddedRemotely = livePrev.filter(
+      (lf) => !orderedExisting.some((of) => sameItem(of, lf)),
+    )
+    const next = [...orderedExisting, ...newlyAddedRemotely]
+
+    const ok = save(next)
+    const hasPersistedKey = ok || live.hasKey
+    hadStoredFavKeyRef.current = hasPersistedKey
+    favoritesRef.current = next
+    setFavorites(next)
+    broadcastFavorites(next, hasPersistedKey)
   }, [])
 
   return { favorites, toggle, isFavorite, reorder }

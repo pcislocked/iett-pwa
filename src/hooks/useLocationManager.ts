@@ -1,5 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
+import {
+  hasActivePersistedPrefsKey,
+  readLivePersistedGpsConsent,
+  reconcileLiveConsentForGeolocation,
+  useUserPrefs,
+} from '@/hooks/useUserPrefs'
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 
@@ -63,12 +68,15 @@ export function useLocationManager() {
     let cancelled = false
     const startResetGen = getResetGeneration()
     const startConsentGen = getConsentGeneration()
+    const startPersistedConsent = readLivePersistedGpsConsent()
+    const startHadPersistedKey = hasActivePersistedPrefsKey()
 
     const isStillCurrent = () =>
       !cancelled &&
       isMountedRef.current &&
       getResetGeneration() === startResetGen &&
-      getConsentGeneration() === startConsentGen
+      getConsentGeneration() === startConsentGen &&
+      reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)
 
     const resolveLegacyConsent = async () => {
       try {
@@ -81,6 +89,7 @@ export function useLocationManager() {
             setGpsConsent('granted', {
               expectedResetGen: startResetGen,
               expectedConsentGen: startConsentGen,
+              expectedPersistedConsent: startPersistedConsent,
             })
             return
           }
@@ -92,6 +101,7 @@ export function useLocationManager() {
         setGpsConsent('denied', {
           expectedResetGen: startResetGen,
           expectedConsentGen: startConsentGen,
+          expectedPersistedConsent: startPersistedConsent,
         })
       }
     }
@@ -108,6 +118,15 @@ export function useLocationManager() {
 
     // Invalidate any in-flight geolocation callback whenever consent transitions away from 'granted'
     if (currentConsent === 'pending' || currentConsent === 'denied') {
+      cancelActiveRequest()
+      setGpsFix(null)
+      setGpsFallbackUsed(null)
+      return
+    }
+
+    // Reconcile against live persisted storage BEFORE invoking native geolocation so an
+    // unnotified cross-tab revocation or factory reset stops acquisition immediately.
+    if (!reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())) {
       cancelActiveRequest()
       setGpsFix(null)
       setGpsFallbackUsed(null)
@@ -172,6 +191,10 @@ export function useLocationManager() {
         isMountedRef.current &&
         requestSeqRef.current === seq &&
         consentRef.current === 'granted',
+      onRejected: () => {
+        releaseIfCurrent()
+        setGpsFix(null)
+      },
       onSuccess: (pos) => {
         releaseIfCurrent()
         setGpsFallbackUsed(null)

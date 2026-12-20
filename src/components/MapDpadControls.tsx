@@ -10,7 +10,7 @@ export interface DpadMapPin {
   lat: number
   lon: number
   kind: 'stop' | 'bus'
-  onSelect: () => void
+  onSelect: (triggerEl?: HTMLElement | null) => void
 }
 
 const PAN_STEP_PX = 64
@@ -45,6 +45,8 @@ export interface MapDpadControlsProps {
    * pins eligible for cycling (already filtered to the viewport).
    */
   resolvePins?: (bounds: L.LatLngBounds | null) => DpadMapPin[]
+  /** Optional ref to expose the stable map D-pad trigger button for focus restoration. */
+  triggerRef?: React.MutableRefObject<HTMLButtonElement | null>
   className?: string
   compact?: boolean
 }
@@ -74,6 +76,7 @@ export default function MapDpadControls({
   mapRef,
   pins = EMPTY_PINS,
   resolvePins,
+  triggerRef,
   className = '',
   compact = false,
 }: MapDpadControlsProps) {
@@ -83,7 +86,7 @@ export default function MapDpadControls({
   const [currentPin, setCurrentPin] = useState<DpadMapPin | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const captureRef = useRef<HTMLDivElement>(null)
-  const triggerBtnRef = useRef<HTMLButtonElement>(null)
+  const triggerBtnRef = useRef<HTMLButtonElement | null>(null)
   const zoomInBtnRef = useRef<HTMLButtonElement>(null)
 
   const active = mode !== 'idle'
@@ -200,9 +203,11 @@ export default function MapDpadControls({
       setCurrentPin(null)
       return
     }
-    // Do not steal focus back to trigger button when activating a pin that may open a card/sheet
+    // Do not steal focus back to trigger button when activating a pin that may open a card/sheet,
+    // and pass the stable trigger element so card dismissal can restore focus reliably.
+    const stableTrigger = triggerBtnRef.current
     exitMode(false)
-    latest.onSelect()
+    latest.onSelect(stableTrigger)
   }, [exitMode, focusedPinId, getVisiblePins])
 
   useEffect(() => {
@@ -339,7 +344,10 @@ export default function MapDpadControls({
       }}
     >
       <button
-        ref={triggerBtnRef}
+        ref={(el) => {
+          triggerBtnRef.current = el
+          if (triggerRef) triggerRef.current = el
+        }}
         type="button"
         data-testid="map-dpad-toggle"
         onClick={() => (active ? exitMode(true) : setMode('pan'))}

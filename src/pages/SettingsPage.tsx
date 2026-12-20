@@ -15,7 +15,11 @@ import {
   sanitizeApiBase,
   saveSettings,
 } from '@/utils/settings'
-import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
+import {
+  useUserPrefs,
+  type ConsentMutationGuard,
+  type StopMapSplitMode,
+} from '@/hooks/useUserPrefs'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
@@ -250,7 +254,7 @@ export default function SettingsPage() {
     importAllData,
     setMockLocation,
     setGpsConsent,
-    setOnboardingCompleted,
+    completeOnboardingWithConsent,
     setTimestampMode,
     setTimebarFormat,
     setShowTimebar,
@@ -286,6 +290,38 @@ export default function SettingsPage() {
   const resetAnnouncementsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const revokeGpsConsent = useCallback(
+    (options?: {
+      completeOnboarding?: boolean
+      reloadOnSuccess?: boolean
+      guard?: ConsentMutationGuard
+    }): boolean => {
+      const persisted = options?.completeOnboarding
+        ? completeOnboardingWithConsent('denied', options.guard)
+        : setGpsConsent('denied', options?.guard)
+      if (!persisted) {
+        if (reloadTimer.current) {
+          clearTimeout(reloadTimer.current)
+          reloadTimer.current = null
+        }
+        setGpsPersistWarning(
+          t('settings.gpsRevokePersistFailed', {
+            defaultValue:
+              'Konum izni bu oturum için iptal edildi ancak tarayıcı depolamasına kaydedilemedi. Sayfayı yenilemeden önce depolama alanı açın veya uygulama verilerini sıfırlayın.',
+          }),
+        )
+        return false
+      }
+      setGpsPersistWarning(null)
+      if (options?.reloadOnSuccess) {
+        if (reloadTimer.current) clearTimeout(reloadTimer.current)
+        reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+      }
+      return true
+    },
+    [completeOnboardingWithConsent, setGpsConsent, t],
+  )
 
   useEffect(() => {
     setNearbyRadiusDraft((prev) => {
@@ -403,6 +439,7 @@ export default function SettingsPage() {
       setGpsPersistWarning(null)
       setShowWelcomeModal(false)
       setShowNukeConfirm(false)
+      setGpsPersistWarning(null)
     }
   }, [])
 
@@ -625,6 +662,29 @@ export default function SettingsPage() {
         <div className="flex items-center gap-3">
           <CompactBackButton testId="settings-back-btn" />
           <h1 className="text-xl font-bold">{t('nav.settings', { defaultValue: 'Ayarlar' })}</h1>
+        </div>
+      )}
+
+      {gpsPersistWarning && (
+        <div
+          role="alert"
+          data-testid="gps-persist-warning"
+          className="px-3 py-2.5 rounded-xl text-xs font-medium bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-900/30 dark:text-amber-200 dark:border-amber-700/50 flex flex-col gap-2"
+        >
+          <p>{gpsPersistWarning}</p>
+          <button
+            type="button"
+            data-testid="gps-persist-retry-btn"
+            onClick={() => {
+              revokeGpsConsent({
+                completeOnboarding: prefs.onboardingCompleted,
+                reloadOnSuccess: activeSection === 'map',
+              })
+            }}
+            className="self-start px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-900 text-amber-50 hover:bg-amber-800 dark:bg-amber-500/20 dark:text-amber-100 dark:hover:bg-amber-500/30 border border-amber-700/40 transition-colors cursor-pointer"
+          >
+            {t('common.retry', { defaultValue: 'Tekrar Dene' })}
+          </button>
         </div>
       )}
 
@@ -1543,16 +1603,6 @@ export default function SettingsPage() {
               </div>
             )}
 
-            {gpsPersistWarning && (
-              <div
-                role="alert"
-                data-testid="gps-persist-warning"
-                className="mt-1 px-3 py-2 rounded-xl text-xs font-medium bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-900/30 dark:text-amber-200 dark:border-amber-700/50"
-              >
-                {gpsPersistWarning}
-              </div>
-            )}
-
             {prefs.gpsConsent !== 'granted' ? (
               <button
                 type="button"
@@ -1568,23 +1618,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  const persisted = setGpsConsent('denied')
-                  if (!persisted) {
-                    if (reloadTimer.current) {
-                      clearTimeout(reloadTimer.current)
-                      reloadTimer.current = null
-                    }
-                    setGpsPersistWarning(
-                      t('settings.gpsRevokePersistFailed', {
-                        defaultValue:
-                          'Konum izni bu oturum için iptal edildi ancak tarayıcı depolamasına kaydedilemedi. Sayfayı yenilemeden önce depolama alanı açın veya uygulama verilerini sıfırlayın.',
-                      }),
-                    )
-                    return
-                  }
-                  setGpsPersistWarning(null)
-                  if (reloadTimer.current) clearTimeout(reloadTimer.current)
-                  reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+                  revokeGpsConsent({ reloadOnSuccess: true })
                 }}
                 className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-100 text-red-800 hover:bg-red-200 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60 transition-colors w-full"
               >
@@ -1755,14 +1789,17 @@ export default function SettingsPage() {
 
       {showConsentModal && (
         <LocationConsentModal
-          onConfirm={() => {
-            setGpsConsent('granted')
+          onConfirm={(guard) => {
+            const ok = setGpsConsent('granted', guard)
             setShowConsentModal(false)
-            if (reloadTimer.current) clearTimeout(reloadTimer.current)
-            reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+            if (ok) {
+              setGpsPersistWarning(null)
+              if (reloadTimer.current) clearTimeout(reloadTimer.current)
+              reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+            }
           }}
-          onDismiss={() => {
-            setGpsConsent('denied')
+          onDismiss={(guard) => {
+            revokeGpsConsent({ reloadOnSuccess: false, guard })
             setShowConsentModal(false)
           }}
         />
@@ -1771,14 +1808,18 @@ export default function SettingsPage() {
       {showWelcomeModal && (
         <WelcomeOnboardingModal
           onDismiss={() => setShowWelcomeModal(false)}
-          onGrantGps={() => {
-            setGpsConsent('granted')
-            setOnboardingCompleted(true)
+          onGrantGps={(guard) => {
+            if (completeOnboardingWithConsent('granted', guard)) {
+              setGpsPersistWarning(null)
+            }
             setShowWelcomeModal(false)
           }}
-          onUseMockLocation={() => {
-            setGpsConsent('denied')
-            setOnboardingCompleted(true)
+          onUseMockLocation={(guard) => {
+            revokeGpsConsent({
+              completeOnboarding: true,
+              reloadOnSuccess: false,
+              guard,
+            })
             setShowWelcomeModal(false)
           }}
         />

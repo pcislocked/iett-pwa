@@ -52,16 +52,51 @@ export function triggerAppResetSync(): void {
 }
 
 function handleWindowStorage(e: StorageEvent): void {
+  // Full clear or deletion of core preference storage triggers an app-wide reset signal,
+  // unless live localStorage already holds a newer `iett-prefs` write (superseded deletion event).
+  if (e.key === null || (e.key === 'iett-prefs' && e.newValue === null)) {
+    let livePrefsRaw: string | null = null
+    try {
+      livePrefsRaw = localStorage.getItem('iett-prefs')
+    } catch {
+      livePrefsRaw = null
+    }
+
+    if (livePrefsRaw === null) {
+      for (const listener of Array.from(storageListeners)) {
+        try {
+          listener(e)
+        } catch {
+          // ignore subscriber errors
+        }
+      }
+      notifyReset()
+      return
+    }
+
+    // Superseded deletion event: live localStorage already holds a newer `iett-prefs` value.
+    // Re-sync listeners from live storage instead of wiping memory while storage stays populated.
+    const reconciledEvent = new StorageEvent('storage', {
+      key: 'iett-prefs',
+      newValue: livePrefsRaw,
+      oldValue: e.oldValue,
+    })
+    for (const listener of Array.from(storageListeners)) {
+      try {
+        listener(reconciledEvent)
+      } catch {
+        // ignore subscriber errors
+      }
+    }
+    return
+  }
+
   for (const listener of Array.from(storageListeners)) {
     try {
       listener(e)
     } catch {
       // ignore subscriber errors
     }
-  }
-  // Full clear or deletion of core preference storage triggers an app-wide reset signal
-  if (e.key === null || (e.key === 'iett-prefs' && e.newValue === null)) {
-    notifyReset()
   }
 }
 

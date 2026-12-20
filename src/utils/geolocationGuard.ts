@@ -1,8 +1,16 @@
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
+import {
+  hasActivePersistedPrefsKey,
+  readLivePersistedGpsConsent,
+  reconcileLiveConsentForGeolocation,
+  type ConsentMutationGuard,
+  type UserPrefs,
+} from '@/hooks/useUserPrefs'
 
 export interface GuardedGeolocationOptions {
-  onSuccess: (pos: GeolocationPosition) => void
-  onError: (err: GeolocationPositionError | null) => void
+  onSuccess: (pos: GeolocationPosition, guard: ConsentMutationGuard) => void
+  onError: (err: GeolocationPositionError | null, guard: ConsentMutationGuard) => void
+  onRejected?: () => void
   isStillValid?: () => boolean
   positionOptions?: PositionOptions
 }
@@ -11,6 +19,7 @@ export interface GuardedGeolocationHandle {
   cancel: () => void
   resetGen: number
   consentGen: number
+  startPersistedConsent: UserPrefs['gpsConsent']
 }
 
 const DEFAULT_POSITION_OPTIONS: PositionOptions = {
@@ -21,26 +30,47 @@ const DEFAULT_POSITION_OPTIONS: PositionOptions = {
 
 /**
  * Starts a one-shot geolocation request bound to the current app reset & consent
- * generations. Late success/error callbacks are silently dropped if cancelled,
- * unmounted, dismissed, or if consent/app state changed in-flight.
+ * generations AND live persisted GPS consent. Late success/error callbacks are
+ * silently dropped (and subscribers reconciled) if cancelled, unmounted, dismissed,
+ * or if another tab revoked consent or reset storage before delivering its StorageEvent.
  */
 export function startGuardedGeolocation(
   options: GuardedGeolocationOptions,
 ): GuardedGeolocationHandle {
   const resetGen = getResetGeneration()
   const consentGen = getConsentGeneration()
+  const startPersistedConsent = readLivePersistedGpsConsent()
+  const startHadPersistedKey = hasActivePersistedPrefsKey()
+  const guard: ConsentMutationGuard = {
+    expectedResetGen: resetGen,
+    expectedConsentGen: consentGen,
+    expectedPersistedConsent: startPersistedConsent,
+  }
   let cancelled = false
 
-  const isValid = (): boolean =>
-    !cancelled &&
-    getResetGeneration() === resetGen &&
-    getConsentGeneration() === consentGen &&
-    (options.isStillValid ? options.isStillValid() : true)
+  const isValid = (): boolean => {
+    if (
+      cancelled ||
+      getResetGeneration() !== resetGen ||
+      getConsentGeneration() !== consentGen
+    ) {
+      return false
+    }
+    if (!reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)) {
+      return false
+    }
+    if (getResetGeneration() !== resetGen || getConsentGeneration() !== consentGen) {
+      return false
+    }
+    return options.isStillValid ? options.isStillValid() : true
+  }
 
   if (typeof navigator === 'undefined' || !navigator.geolocation) {
     queueMicrotask(() => {
       if (isValid()) {
-        options.onError(null)
+        options.onError(null, guard)
+      } else {
+        options.onRejected?.()
       }
     })
     return {
@@ -49,17 +79,24 @@ export function startGuardedGeolocation(
       },
       resetGen,
       consentGen,
+      startPersistedConsent,
     }
   }
 
   navigator.geolocation.getCurrentPosition(
     (pos) => {
-      if (!isValid()) return
-      options.onSuccess(pos)
+      if (!isValid()) {
+        options.onRejected?.()
+        return
+      }
+      options.onSuccess(pos, guard)
     },
     (err) => {
-      if (!isValid()) return
-      options.onError(err)
+      if (!isValid()) {
+        options.onRejected?.()
+        return
+      }
+      options.onError(err, guard)
     },
     options.positionOptions ?? DEFAULT_POSITION_OPTIONS,
   )
@@ -70,5 +107,6 @@ export function startGuardedGeolocation(
     },
     resetGen,
     consentGen,
+    startPersistedConsent,
   }
 }

@@ -4,14 +4,14 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import AppLogo from '@/components/AppLogo'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
-import { subscribeAppReset } from '@/utils/appResetBus'
+import { useUserPrefs, type ConsentMutationGuard } from '@/hooks/useUserPrefs'
+import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 import { setOnboardingPendingFlag } from '@/utils/startupFootprint'
 
 interface WelcomeOnboardingModalProps {
-  onGrantGps: () => void
-  onUseMockLocation: () => void
+  onGrantGps: (guard?: ConsentMutationGuard) => void
+  onUseMockLocation: (guard?: ConsentMutationGuard) => void
   /** When provided (e.g. replaying from Settings), Escape on Step 1 and the close button dismiss without changing GPS consent. */
   onDismiss?: () => void
 }
@@ -155,7 +155,7 @@ export default function WelcomeOnboardingModal({
       onDismiss()
     } else {
       cancelPendingGeolocation()
-      onUseMockLocation()
+      onUseMockLocation({ expectedResetGen: getResetGeneration() })
     }
   }, [step, handleBackToStep1, onDismiss, onUseMockLocation, cancelPendingGeolocation])
 
@@ -176,10 +176,14 @@ export default function WelcomeOnboardingModal({
     setIsLocating(true)
     geoHandleRef.current = startGuardedGeolocation({
       isStillValid: () => isMountedRef.current && gpsReqIdRef.current === reqId,
-      onSuccess: () => {
+      onRejected: () => {
         geoHandleRef.current = null
         setIsLocating(false)
-        onGrantGps()
+      },
+      onSuccess: (_pos, guard) => {
+        geoHandleRef.current = null
+        setIsLocating(false)
+        onGrantGps(guard)
       },
       onError: (err) => {
         geoHandleRef.current = null
@@ -191,7 +195,7 @@ export default function WelcomeOnboardingModal({
 
   const handleContinueWithoutGps = () => {
     cancelPendingGeolocation()
-    onUseMockLocation()
+    onUseMockLocation({ expectedResetGen: getResetGeneration() })
   }
 
   const handleClose = () => {

@@ -24,7 +24,8 @@ import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import LocationConsentModal from '@/components/LocationConsentModal'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
-import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+import { subscribeAppReset } from '@/utils/appResetBus'
+import { registerEphemeralMapCoords } from '@/utils/ephemeralMapCoords'
 
 const MAP_CARD_BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back', 'Backspace'])
 
@@ -209,7 +210,7 @@ export default function MapPage() {
   const mapRef = useRef<L.Map | null>(null)
   const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
-  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const { prefs, setGpsConsent, completeOnboardingWithConsent } = useUserPrefs()
   const [showLocationConsent, setShowLocationConsent] = useState(false)
 
   // State
@@ -260,8 +261,8 @@ export default function MapPage() {
     } finally {
       if (areaAbortRef.current === controller) {
         areaAbortRef.current = null
+        setAreaStopsLoading(false)
       }
-      setAreaStopsLoading(false)
     }
   }, [mapZoom, areaStopsLoading])
 
@@ -586,24 +587,47 @@ export default function MapPage() {
     }
   }, [locLat, locLon, fixRevision, mockNearbyRetrySeq])
 
+  const dpadTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusOpenerRef = useRef<HTMLElement | null>(null)
+  const selectedStopOpenerRef = useRef<HTMLElement | null>(null)
+
+  const restoreFocusToOpener = useCallback((opener: HTMLElement | null) => {
+    const target =
+      opener && document.contains(opener) && opener !== document.body
+        ? opener
+        : dpadTriggerRef.current && document.contains(dpadTriggerRef.current)
+          ? dpadTriggerRef.current
+          : null
+    if (!target) return
+    target.focus()
+    window.setTimeout(() => {
+      if (document.contains(target) && document.activeElement !== target) {
+        target.focus()
+      }
+    }, 0)
+  }, [])
 
   const dismissSelectedBusCard = useCallback(() => {
-    setSelectedKapino(null)
     const opener = selectedBusOpenerRef.current
     selectedBusOpenerRef.current = null
-    if (opener && document.contains(opener)) {
-      window.setTimeout(() => {
-        if (document.contains(opener)) opener.focus()
-      }, 0)
-    }
-  }, [])
+    setSelectedKapino(null)
+    restoreFocusToOpener(opener)
+  }, [restoreFocusToOpener])
+
+  const dismissSelectedStopCard = useCallback(() => {
+    const opener = selectedStopOpenerRef.current
+    selectedStopOpenerRef.current = null
+    setSelectedStop(null)
+    restoreFocusToOpener(opener)
+  }, [restoreFocusToOpener])
 
   useEffect(() => {
     if (selectedKapino) {
       if (
+        !selectedBusOpenerRef.current &&
         document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body &&
         !document.activeElement.closest('[data-testid="map-selected-bus-card"]')
       ) {
         selectedBusOpenerRef.current = document.activeElement
@@ -638,11 +662,13 @@ export default function MapPage() {
       if (selectedKapino) {
         dismissSelectedBusCard()
       }
-      setSelectedStop(null)
+      if (selectedStop) {
+        dismissSelectedStopCard()
+      }
     }
     window.addEventListener('keydown', onBackKey, false)
     return () => window.removeEventListener('keydown', onBackKey, false)
-  }, [selectedKapino, selectedStop, dismissSelectedBusCard])
+  }, [selectedKapino, selectedStop, dismissSelectedBusCard, dismissSelectedStopCard])
 
   const resolveMapDpadPins = useCallback(
     (bounds: L.LatLngBounds | null): DpadMapPin[] => {
@@ -676,7 +702,8 @@ export default function MapPage() {
           lat: s.latitude,
           lon: s.longitude,
           kind: 'stop',
-          onSelect: () => {
+          onSelect: (triggerEl) => {
+            selectedStopOpenerRef.current = triggerEl ?? dpadTriggerRef.current
             setSelectedKapino(null)
             setSelectedStop(s)
           },
@@ -687,7 +714,8 @@ export default function MapPage() {
           lat: b.latitude,
           lon: b.longitude,
           kind: 'bus',
-          onSelect: () => {
+          onSelect: (triggerEl) => {
+            selectedBusOpenerRef.current = triggerEl ?? dpadTriggerRef.current
             setSelectedStop(null)
             setSelectedKapino(b.kapino)
           },
@@ -811,7 +839,12 @@ export default function MapPage() {
 
       {/* ── D-pad Map Navigation Controls (top-right, outside .leaflet-container) ── */}
       <div className="absolute top-3 right-3 z-[1000] pointer-events-auto max-w-[calc(100%-5rem)]">
-        <MapDpadControls mapRef={mapRef} compact resolvePins={resolveMapDpadPins} />
+        <MapDpadControls
+          mapRef={mapRef}
+          compact
+          resolvePins={resolveMapDpadPins}
+          triggerRef={dpadTriggerRef}
+        />
       </div>
 
       {/* ── 🚕 Bottom Controls Overlay ── */}
@@ -933,7 +966,7 @@ export default function MapPage() {
       {selectedStop && (
         <MapStopCard
           stop={selectedStop}
-          onClose={() => setSelectedStop(null)}
+          onClose={dismissSelectedStopCard}
           onOpenStop={(code) => navigate(`/stops/${code}`)}
         />
       )}
@@ -983,14 +1016,12 @@ export default function MapPage() {
               <button
                 onClick={() => {
                   if (lastSearchedCenter) {
+                    const mapAreaToken = registerEphemeralMapCoords(
+                      lastSearchedCenter.lat,
+                      lastSearchedCenter.lon,
+                    )
                     navigate('/nearby', {
-                      state: {
-                        mapAreaCoords: {
-                          lat: lastSearchedCenter.lat,
-                          lon: lastSearchedCenter.lon,
-                          resetGen: getResetGeneration(),
-                        },
-                      },
+                      state: { mapAreaToken },
                     })
                   }
                 }}
@@ -1072,25 +1103,23 @@ export default function MapPage() {
         (!prefs.onboardingCompleted ? (
           <WelcomeOnboardingModal
             onDismiss={() => setShowLocationConsent(false)}
-            onGrantGps={() => {
-              setOnboardingCompleted(true)
-              setGpsConsent('granted')
+            onGrantGps={(guard) => {
+              completeOnboardingWithConsent('granted', guard)
               setShowLocationConsent(false)
             }}
-            onUseMockLocation={() => {
-              setOnboardingCompleted(true)
-              setGpsConsent('denied')
+            onUseMockLocation={(guard) => {
+              completeOnboardingWithConsent('denied', guard)
               setShowLocationConsent(false)
             }}
           />
         ) : (
           <LocationConsentModal
-            onConfirm={() => {
-              setGpsConsent('granted')
+            onConfirm={(guard) => {
+              setGpsConsent('granted', guard)
               setShowLocationConsent(false)
             }}
-            onDismiss={() => {
-              setGpsConsent('denied')
+            onDismiss={(guard) => {
+              setGpsConsent('denied', guard)
               setShowLocationConsent(false)
             }}
           />

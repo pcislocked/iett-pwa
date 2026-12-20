@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
-import { subscribeAppReset } from '@/utils/appResetBus'
+import { useUserPrefs, type ConsentMutationGuard } from '@/hooks/useUserPrefs'
+import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 
 interface Props {
-  onConfirm: () => void
-  onDismiss: () => void
+  onConfirm: (guard?: ConsentMutationGuard) => void
+  onDismiss: (guard?: ConsentMutationGuard) => void
 }
 
 export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
@@ -56,7 +56,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
 
   const handleDismiss = useCallback(() => {
     cancelPendingGeolocation()
-    onDismiss()
+    onDismiss({ expectedResetGen: getResetGeneration() })
   }, [cancelPendingGeolocation, onDismiss])
 
   useModalFocusTrap(dialogRef, true, {
@@ -74,10 +74,14 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
     setIsLocating(true)
     geoHandleRef.current = startGuardedGeolocation({
       isStillValid: () => isMountedRef.current && reqIdRef.current === reqId,
-      onSuccess: () => {
+      onRejected: () => {
         geoHandleRef.current = null
         setIsLocating(false)
-        onConfirm()
+      },
+      onSuccess: (_pos, guard) => {
+        geoHandleRef.current = null
+        setIsLocating(false)
+        onConfirm(guard)
       },
       onError: () => {
         geoHandleRef.current = null

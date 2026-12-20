@@ -212,7 +212,7 @@ export default function Home() {
   const navigate = useNavigate()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const { prefs, completeOnboardingWithConsent } = useUserPrefs()
   const {
     transition: versionTransition,
     isVisible: isUpdateBannerVisible,
@@ -718,14 +718,13 @@ export default function Home() {
 
       {!isKiosk && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending' && (
         <WelcomeOnboardingModal
-          onGrantGps={() => {
-            setOnboardingCompleted(true)
-            setGpsConsent('granted')
-            requestLocation()
+          onGrantGps={(guard) => {
+            if (completeOnboardingWithConsent('granted', guard)) {
+              requestLocation()
+            }
           }}
-          onUseMockLocation={() => {
-            setOnboardingCompleted(true)
-            setGpsConsent('denied')
+          onUseMockLocation={(guard) => {
+            completeOnboardingWithConsent('denied', guard)
             requestLocation()
           }}
         />
