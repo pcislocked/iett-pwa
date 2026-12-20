@@ -329,6 +329,12 @@ export function useLocationManager() {
             ? currentMock
             : null
 
+  const locationSource: 'gps' | 'mock' | null = hasCurrentGpsFix
+    ? 'gps'
+    : location !== null
+      ? 'mock'
+      : null
+
   const loading =
     prefs.gpsConsent === 'pending'
       ? !hasCurrentLegacyFailure
@@ -336,5 +342,14 @@ export function useLocationManager() {
         ? false
         : !hasCurrentGpsFix && !hasCurrentFallback
 
-  return { location, loading, fixRevision, requestLocation }
+  return {
+    location,
+    locationSource,
+    isGpsLocation: hasCurrentGpsFix,
+    locationResetGen: hasCurrentGpsFix ? gpsFix.resetGen : resetGeneration,
+    locationConsentGen: hasCurrentGpsFix ? gpsFix.consentGen : consentGeneration,
+    loading,
+    fixRevision,
+    requestLocation,
+  }
 }

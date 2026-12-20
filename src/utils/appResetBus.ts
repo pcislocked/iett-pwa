@@ -112,11 +112,15 @@ export function triggerAppResetSync(): void {
 }
 
 function handleWindowStorage(e: StorageEvent): void {
+  // Ignore unrelated storage areas (e.g. sessionStorage.clear() must never release a localStorage denial floor).
+  if (e.storageArea && typeof localStorage !== 'undefined' && e.storageArea !== localStorage) {
+    return
+  }
   // Full clear or deletion of core preference storage always invalidates pre-reset transient state.
-  // If newer persisted writes already exist in live localStorage (superseded deletion event),
-  // immediately re-hydrate all core keys from live storage after invalidation.
+  // Confirm actual preference erasure before advancing confirmedPrefsErasedGeneration.
   if (e.key === null || (e.key === 'iett-prefs' && e.newValue === null)) {
-    if (hydrateCoreStorageListenersFromLive(true)) {
+    const confirmedErased = isPersistedPrefsConfirmedMissing()
+    if (hydrateCoreStorageListenersFromLive(confirmedErased)) {
       return
     }
     for (const listener of Array.from(storageListeners)) {
@@ -126,7 +130,7 @@ function handleWindowStorage(e: StorageEvent): void {
         // ignore subscriber errors
       }
     }
-    notifyReset(true)
+    notifyReset(confirmedErased)
     return
   }
 
@@ -166,10 +170,14 @@ function ensureChannelAttached(): void {
           notifyReset(false)
           return
         }
-        if (hydrateCoreStorageListenersFromLive(true)) {
+        // Only treat erasure as confirmed when explicitly verified by the sender (prefsErased === true)
+        // OR when localStorage confirms 'iett-prefs' is missing. Legacy/unconfirmed broadcasts still
+        // cancel active work without releasing an unsaved in-memory GPS denial floor.
+        const confirmedErased = prefsErasedFlag === true || isPersistedPrefsConfirmedMissing()
+        if (hydrateCoreStorageListenersFromLive(confirmedErased)) {
           return
         }
-        notifyReset(isPersistedPrefsConfirmedMissing())
+        notifyReset(confirmedErased)
       }
     }
   } catch {

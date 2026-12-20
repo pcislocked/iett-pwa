@@ -4,21 +4,39 @@
  * then same origin as a final fallback.
  */
 
-import { loadSettings, resolveEffectiveApiBase } from '@/utils/settings'
+import { loadSettingsStrict, resolveEffectiveApiBase } from '@/utils/settings'
 
 const REQUEST_TIMEOUT_MS = 30_000
 const NETWORK_ERROR_TEXT = 'Sunucuya baglanilamadi. Ayarlar > iett-middle Sunucu Adresi bolumunu kontrol edin.'
+const LOCATION_QUERY_PARAM_RE = /([?&](?:lat|lon|latitude|longitude)=)[^&]*/gi
 
-function readRuntimeBase(): string {
-  try {
-    return loadSettings().apiBase
-  } catch {
-    return ''
-  }
+function sanitizeDiagnosticPath(path: string): string {
+  return path.replace(LOCATION_QUERY_PARAM_RE, '$1[redacted]')
 }
 
-function getConfiguredBase(): string {
-  return resolveEffectiveApiBase(readRuntimeBase())
+function isLocationBearingPath(path: string): boolean {
+  LOCATION_QUERY_PARAM_RE.lastIndex = 0
+  return LOCATION_QUERY_PARAM_RE.test(path)
+}
+
+function resolveConfiguredBaseStrict(): { ok: true; base: string } | { ok: false } {
+  const res = loadSettingsStrict()
+  if (res.status === 'error') {
+    return { ok: false }
+  }
+  return { ok: true, base: resolveEffectiveApiBase(res.settings.apiBase) }
+}
+
+function createDispatchGuardError(message = 'Dispatch cancelled by guard'): Error {
+  const guardErr =
+    typeof DOMException !== 'undefined'
+      ? new DOMException(message, 'AbortError')
+      : Object.assign(new Error(message), { name: 'AbortError' })
+  Object.defineProperty(guardErr, 'dispatchGuardRejected', {
+    value: true,
+    enumerable: false,
+  })
+  return guardErr
 }
 
 function isAbortError(error: unknown): boolean {
@@ -42,19 +60,23 @@ export class ApiHttpError extends Error {
   responseText: string
 
   constructor(path: string, status: number, responseText: string) {
-    let cleanText = responseText
-    try {
-      const parsed = JSON.parse(responseText) as { detail?: string }
-      if (parsed && typeof parsed.detail === 'string') {
-        cleanText = parsed.detail
+    const safePath = sanitizeDiagnosticPath(path)
+    const locationBearing = isLocationBearingPath(path)
+    let cleanText = locationBearing ? '' : responseText
+    if (!locationBearing) {
+      try {
+        const parsed = JSON.parse(responseText) as { detail?: string }
+        if (parsed && typeof parsed.detail === 'string') {
+          cleanText = parsed.detail
+        }
+      } catch {
+        // not JSON
       }
-    } catch {
-      // not JSON
     }
-    super(`API ${path} -> HTTP ${status}: ${cleanText}`)
+    super(cleanText ? `API ${safePath} -> HTTP ${status}: ${cleanText}` : `API ${safePath} -> HTTP ${status}`)
     this.name = 'ApiHttpError'
     this.status = status
-    this.path = path
+    this.path = safePath
     this.responseText = cleanText
   }
 }
@@ -129,19 +151,17 @@ export interface ApiRequestInit extends RequestInit {
 }
 
 async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ data: T; headers: Headers }> {
-  const configuredBase = getConfiguredBase()
+  const baseRes = resolveConfiguredBaseStrict()
+  // Fail closed for GPS-guarded requests when runtime endpoint configuration cannot be read reliably
+  // so coordinates are never silently redirected to a different build-time or same-origin server.
+  if (!baseRes.ok && init?.beforeDispatch) {
+    throw createDispatchGuardError('Dispatch blocked: unreadable endpoint configuration')
+  }
+  const configuredBase = baseRes.ok ? baseRes.base : resolveEffectiveApiBase('')
 
   const execute = async (url: string): Promise<{ data: T; headers: Headers }> => {
     if (init?.beforeDispatch && !init.beforeDispatch()) {
-      const guardErr =
-        typeof DOMException !== 'undefined'
-          ? new DOMException('Dispatch cancelled by guard', 'AbortError')
-          : Object.assign(new Error('Dispatch cancelled by guard'), { name: 'AbortError' })
-      Object.defineProperty(guardErr, 'dispatchGuardRejected', {
-        value: true,
-        enumerable: false,
-      })
-      throw guardErr
+      throw createDispatchGuardError()
     }
     const { beforeDispatch: _ignoredGuard, ...fetchInit } = init ?? {}
     const userSignal = fetchInit.signal ?? undefined
@@ -152,8 +172,12 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
       if (!res.ok) {
         const text = await res.text().catch(() => '')
         if (res.status === 429) {
-          const safePath = path.split('?')[0]
-          console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + safePath + ':', text)
+          const safePath = sanitizeDiagnosticPath(path.split('?')[0])
+          if (isLocationBearingPath(path)) {
+            console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + safePath)
+          } else {
+            console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + safePath + ':', text)
+          }
         }
         throw new ApiHttpError(path, res.status, text)
       }

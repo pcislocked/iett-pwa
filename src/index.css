@@ -30,6 +30,8 @@
   --color-warning:       #f59e0b;
   --color-success:       #10b981;
   --color-selected-stop: #fdba74;
+  --color-selected-stop-bg: rgba(67, 20, 7, 0.35);
+  --color-selected-stop-border: rgba(154, 52, 18, 0.5);
 }
 
 /* AMOLED — true black */
@@ -47,6 +49,8 @@
   --color-warning:       #ffaa00;
   --color-success:       #00e676;
   --color-selected-stop: #fdba74;
+  --color-selected-stop-bg: rgba(67, 20, 7, 0.35);
+  --color-selected-stop-border: rgba(154, 52, 18, 0.5);
 }
 
 /* Light */
@@ -63,7 +67,9 @@
   --color-danger:        #dc2626;
   --color-warning:       #d97706;
   --color-success:       #059669;
-  --color-selected-stop: #9a3412;
+  --color-selected-stop: #7c2d12;
+  --color-selected-stop-bg: #fff7ed;
+  --color-selected-stop-border: #c2410c;
 }
 
 /* Respect system preference ONLY when no explicit theme is set */

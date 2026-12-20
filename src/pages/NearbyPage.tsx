@@ -19,6 +19,7 @@ import {
   prefersReducedMotionFromBrowser,
   hasActivePersistedPrefsKey,
   authorizeGpsDispatch,
+  reconcileLiveConsentStatus,
 } from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
@@ -296,12 +297,27 @@ interface NearbyRouterState {
   mapAreaToken?: string
 }
 
+interface LocationPickerDraft {
+  seedLat: number
+  seedLon: number
+  source: 'gps' | 'manual'
+  resetGen: number
+  consentGen: number
+}
+
 // ─── Main page ─────────────────────────────────────────────────────────────────
 export default function NearbyPage() {
   const { t } = useTranslation()
   const { prefs, resetGeneration, consentGeneration, completeOnboardingWithConsent } = useUserPrefs()
   const isKiosk = useKioskMode()
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+  const {
+    location,
+    isGpsLocation,
+    locationResetGen,
+    locationConsentGen,
+    loading: gpsLoading,
+    requestLocation,
+  } = useLocationManager()
 
   const routerLocation = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -338,8 +354,7 @@ export default function NearbyPage() {
     }
     return null
   })
-  const [showLocationModal, setShowLocationModal] = useState(false)
-  const [modalInitialFromGps, setModalInitialFromGps] = useState(false)
+  const [locationPickerDraft, setLocationPickerDraft] = useState<LocationPickerDraft | null>(null)
   // Bind temporary overrides synchronously to resetGeneration AND (for GPS-derived overrides)
   // to consentGeneration + active granted consent so reset or revocation invalidates them immediately.
   const activeOverride =
@@ -348,6 +363,12 @@ export default function NearbyPage() {
     (overrideLocation.source !== 'gps' ||
       (prefs.gpsConsent === 'granted' && overrideLocation.consentGen === consentGeneration))
       ? overrideLocation
+      : null
+  const activePickerDraft =
+    locationPickerDraft &&
+    locationPickerDraft.resetGen === resetGeneration &&
+    locationPickerDraft.consentGen === consentGeneration
+      ? locationPickerDraft
       : null
   const effectiveLat = activeOverride ? activeOverride.lat : location ? location[0] : null
   const effectiveLon = activeOverride ? activeOverride.lon : location ? location[1] : null
@@ -518,7 +539,7 @@ export default function NearbyPage() {
     return subscribeAppReset(() => {
       nearbyAbortRef.current?.abort()
       setOverrideLocation(null)
-      setShowLocationModal(false)
+      setLocationPickerDraft(null)
       setAllStops([])
       setSelectedCode(null)
       setPhase('idle')
@@ -531,7 +552,12 @@ export default function NearbyPage() {
     })
   }, [searchParams, setSearchParams])
 
-  // Clear GPS-derived overrides and close GPS-seeded picker drafts immediately on consent revocation.
+  // Rely on authoritative provenance from useLocationManager so an independent page-level
+  // preference read failure can NEVER classify a real GPS fix as non-GPS.
+  const isUsingGpsDerivedCoords =
+    (!activeOverride && isGpsLocation) || activeOverride?.source === 'gps'
+
+  // Clear GPS-derived overrides and close stale picker drafts whenever consent, reset, or source changes.
   useEffect(() => {
     if (
       overrideLocation &&
@@ -541,13 +567,22 @@ export default function NearbyPage() {
       nearbyAbortRef.current?.abort()
       setOverrideLocation(null)
     }
-    if (showLocationModal && modalInitialFromGps && prefs.gpsConsent !== 'granted') {
-      setShowLocationModal(false)
+    if (
+      locationPickerDraft &&
+      (locationPickerDraft.resetGen !== resetGeneration ||
+        locationPickerDraft.consentGen !== consentGeneration ||
+        locationPickerDraft.source !== (isUsingGpsDerivedCoords ? 'gps' : 'manual'))
+    ) {
+      setLocationPickerDraft(null)
     }
-  }, [prefs.gpsConsent, consentGeneration, overrideLocation, showLocationModal, modalInitialFromGps])
-
-  const isUsingGpsDerivedCoords =
-    (!activeOverride && prefs.gpsConsent === 'granted') || activeOverride?.source === 'gps'
+  }, [
+    prefs.gpsConsent,
+    resetGeneration,
+    consentGeneration,
+    overrideLocation,
+    locationPickerDraft,
+    isUsingGpsDerivedCoords,
+  ])
 
   // ── React to LocationManager ─────────────────────────────────────────────
   useEffect(() => {
@@ -558,9 +593,18 @@ export default function NearbyPage() {
       setPhase('idle')
       return
     }
-    if (isUsingGpsDerivedCoords && !authorizeGpsDispatch(hasActivePersistedPrefsKey())) {
-      nearbyAbortRef.current?.abort()
-      return
+    if (isUsingGpsDerivedCoords) {
+      const authStatus = reconcileLiveConsentStatus('granted', hasActivePersistedPrefsKey())
+      if (authStatus !== 'authorized') {
+        nearbyAbortRef.current?.abort()
+        if (authStatus === 'storage_error') {
+          setPhase('error')
+          setErrorMsg(
+            t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' }),
+          )
+        }
+        return
+      }
     }
     nearbyAbortRef.current?.abort()
     const controller = new AbortController()
@@ -569,14 +613,24 @@ export default function NearbyPage() {
     return () => {
       controller.abort()
     }
-  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, t])
 
   const refetchWithCurrentLocation = useCallback(async () => {
     if (effectiveLat != null && effectiveLon != null) {
-      if (isUsingGpsDerivedCoords && !authorizeGpsDispatch(hasActivePersistedPrefsKey())) {
-        nearbyAbortRef.current?.abort()
-        setOverrideLocation((prev) => (prev?.source === 'gps' ? null : prev))
-        return
+      if (isUsingGpsDerivedCoords) {
+        const authStatus = reconcileLiveConsentStatus('granted', hasActivePersistedPrefsKey())
+        if (authStatus !== 'authorized') {
+          nearbyAbortRef.current?.abort()
+          if (authStatus === 'storage_error') {
+            setPhase('error')
+            setErrorMsg(
+              t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' }),
+            )
+          } else {
+            setOverrideLocation((prev) => (prev?.source === 'gps' ? null : prev))
+          }
+          return
+        }
       }
       nearbyAbortRef.current?.abort()
       const controller = new AbortController()
@@ -585,7 +639,7 @@ export default function NearbyPage() {
       return
     }
     requestLocation?.()
-  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, requestLocation])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, requestLocation, t])
 
 
   // ── Shared header ────────────────────────────────────────────────────────────
@@ -623,10 +677,15 @@ export default function NearbyPage() {
 
           <button
             onClick={() => {
-              setModalInitialFromGps(
-                prefs.gpsConsent === 'granted' && (!activeOverride || activeOverride.source === 'gps'),
-              )
-              setShowLocationModal(true)
+              const seedLat = effectiveLocation ? effectiveLocation[0] : 41.015
+              const seedLon = effectiveLocation ? effectiveLocation[1] : 28.98
+              setLocationPickerDraft({
+                seedLat,
+                seedLon,
+                source: isUsingGpsDerivedCoords ? 'gps' : 'manual',
+                resetGen: isUsingGpsDerivedCoords ? locationResetGen : resetGeneration,
+                consentGen: isUsingGpsDerivedCoords ? locationConsentGen : consentGeneration,
+              })
             }}
             title={t('nearby.pickFromMap', 'Haritadan Seç')}
             className="px-2.5 py-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors flex items-center gap-1 border border-surface-border cursor-pointer"
@@ -666,21 +725,22 @@ export default function NearbyPage() {
             }}
           />
         )}
-        {showLocationModal && (
+        {activePickerDraft && (
           <NearbyLocationModal
-            currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
-            currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-            initialFromGps={modalInitialFromGps}
+            key={`${activePickerDraft.resetGen}:${activePickerDraft.consentGen}:${activePickerDraft.source}`}
+            currentLat={activePickerDraft.seedLat}
+            currentLon={activePickerDraft.seedLon}
+            initialFromGps={activePickerDraft.source === 'gps'}
             onSelect={(lat, lon, isManualPick) =>
               setOverrideLocation({
                 lat,
                 lon,
-                resetGen: getResetGeneration(),
-                consentGen: getConsentGeneration(),
+                resetGen: activePickerDraft.resetGen,
+                consentGen: activePickerDraft.consentGen,
                 source: isManualPick ? 'manual' : 'gps',
               })
             }
-            onClose={() => setShowLocationModal(false)}
+            onClose={() => setLocationPickerDraft(null)}
           />
         )}
       </div>
@@ -715,7 +775,7 @@ export default function NearbyPage() {
               await new Promise(r => setTimeout(r, 600))
             }}
           >
-            {prefs.gpsConsent === 'denied' && (
+            {prefs.gpsConsent === 'denied' && !isGpsLocation && (
               <div className="bg-surface-muted border-b border-surface-border py-1.5 px-4 text-center">
                 <span
                   className="text-[10px] font-bold tracking-wider uppercase"
@@ -744,11 +804,22 @@ export default function NearbyPage() {
                   <Link
                     to={`/stops/${stop.stop_code}`}
                     data-compact={isCompact || undefined}
+                    data-selected={isSel ? 'true' : 'false'}
+                    aria-current={isSel ? 'true' : undefined}
+                    style={
+                      isSel
+                        ? {
+                            backgroundColor: 'var(--color-selected-stop-bg)',
+                            borderBottomColor: 'var(--color-selected-stop-border)',
+                            borderLeftColor: 'var(--color-selected-stop-border)',
+                          }
+                        : undefined
+                    }
                     className={`flex items-center border-b transition-colors ${
                       isCompact ? 'gap-2 px-3 py-2' : 'gap-3 px-4 py-3.5'
                     } ${
                       isSel
-                        ? 'bg-orange-950/30 border-orange-800/40'
+                        ? 'border-l-4'
                         : 'border-surface-muted active:bg-surface-muted/50'
                     }`}
                     onClick={() => {
@@ -773,6 +844,13 @@ export default function NearbyPage() {
                     {/* Stop info */}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
+                        {isSel && (
+                          <span
+                            aria-hidden="true"
+                            className="inline-block w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: 'var(--color-selected-stop)' }}
+                          />
+                        )}
                         <p className={`${isCompact ? 'text-xs' : 'text-sm'} font-semibold truncate flex-1 ${isSel ? 'text-[var(--color-selected-stop)]' : 'text-text-primary'}`}>
                           {stop.stop_name}
                         </p>
@@ -829,21 +907,22 @@ export default function NearbyPage() {
           </PullToRefresh>
         </div>
 
-        {showLocationModal && (
+        {activePickerDraft && (
           <NearbyLocationModal
-            currentLat={effectiveLocation[0]}
-            currentLon={effectiveLocation[1]}
-            initialFromGps={modalInitialFromGps}
+            key={`${activePickerDraft.resetGen}:${activePickerDraft.consentGen}:${activePickerDraft.source}`}
+            currentLat={activePickerDraft.seedLat}
+            currentLon={activePickerDraft.seedLon}
+            initialFromGps={activePickerDraft.source === 'gps'}
             onSelect={(lat, lon, isManualPick) =>
               setOverrideLocation({
                 lat,
                 lon,
-                resetGen: getResetGeneration(),
-                consentGen: getConsentGeneration(),
+                resetGen: activePickerDraft.resetGen,
+                consentGen: activePickerDraft.consentGen,
                 source: isManualPick ? 'manual' : 'gps',
               })
             }
-            onClose={() => setShowLocationModal(false)}
+            onClose={() => setLocationPickerDraft(null)}
           />
         )}
       </div>
@@ -858,7 +937,10 @@ export default function NearbyPage() {
       <div className="flex-1 max-w-2xl w-full mx-auto px-4 pb-6 pt-4">
         {phase === 'error' && (
           <div className="flex flex-col items-center py-16 gap-4">
-            <div className="bg-red-900/30 border border-red-700 rounded-xl px-5 py-4 text-red-300 text-sm w-full text-center">
+            <div
+              role="alert"
+              className="bg-red-900/30 border border-red-700 rounded-xl px-5 py-4 text-red-300 text-sm w-full text-center"
+            >
               {errorMsg || t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' })}
             </div>
             <div className="flex gap-2">
@@ -870,21 +952,22 @@ export default function NearbyPage() {
         )}
       </div>
 
-      {showLocationModal && (
+      {activePickerDraft && (
         <NearbyLocationModal
-          currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
-          currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-          initialFromGps={modalInitialFromGps}
+          key={`${activePickerDraft.resetGen}:${activePickerDraft.consentGen}:${activePickerDraft.source}`}
+          currentLat={activePickerDraft.seedLat}
+          currentLon={activePickerDraft.seedLon}
+          initialFromGps={activePickerDraft.source === 'gps'}
           onSelect={(lat, lon, isManualPick) =>
             setOverrideLocation({
               lat,
               lon,
-              resetGen: getResetGeneration(),
-              consentGen: getConsentGeneration(),
+              resetGen: activePickerDraft.resetGen,
+              consentGen: activePickerDraft.consentGen,
               source: isManualPick ? 'manual' : 'gps',
             })
           }
-          onClose={() => setShowLocationModal(false)}
+          onClose={() => setLocationPickerDraft(null)}
         />
       )}
     </div>

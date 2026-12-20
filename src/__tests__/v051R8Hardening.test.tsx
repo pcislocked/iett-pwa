@@ -618,7 +618,8 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
     })
     fireEvent.scroll(scrollContainer)
     await waitFor(() => {
-      expect(stop2Link.className).toContain('bg-orange-950/30')
+      expect(stop2Link).toHaveAttribute('aria-current', 'true')
+      expect(stop2Link).toHaveAttribute('data-selected', 'true')
     })
   })
 })

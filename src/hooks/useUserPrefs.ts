@@ -712,6 +712,17 @@ export function useUserPrefs() {
       hadStoredKeyRef.current = nextSnap.hasPersistedKey
       setSnapshot(nextSnap)
     }
+    if (
+      lastBroadcastSnapshot === null ||
+      lastBroadcastSnapshot.resetGeneration !== getResetGeneration()
+    ) {
+      lastBroadcastSnapshot = {
+        prefs: prefsRef.current,
+        resetGeneration: getResetGeneration(),
+        consentGeneration: getConsentGeneration(),
+        hasPersistedKey: hadStoredKeyRef.current,
+      }
+    }
     prefsListeners.add(syncListener)
     ensureGlobalPrefsSubscriptions()
     return () => {

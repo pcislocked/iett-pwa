@@ -235,7 +235,7 @@ export default function Home() {
   const [recents] = useRecentSearches()
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+  const { location, isGpsLocation, loading: gpsLoading, requestLocation } = useLocationManager()
   const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
@@ -250,7 +250,9 @@ export default function Home() {
       return
     }
     const startedWithStoredKey = hasActivePersistedPrefsKey()
-    const isGpsDerived = prefs.gpsConsent === 'granted'
+    // Rely on authoritative coordinate provenance from useLocationManager so a divergent
+    // page-level preference read failure can NEVER strip GPS dispatch guards from a real fix.
+    const isGpsDerived = isGpsLocation
     // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
     // unnotified cross-tab revocation or factory reset never resends old real GPS coordinates.
     if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey)) {
@@ -278,8 +280,14 @@ export default function Home() {
         )
       })
       .catch((err) => {
-        if (abort.signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
-        console.error(err)
+        if (abort.signal.aborted) return
+        const isGuardRejected = Boolean(
+          err && typeof err === 'object' && (err as { dispatchGuardRejected?: boolean }).dispatchGuardRejected,
+        )
+        if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
+        if (!isGuardRejected) {
+          console.error(err instanceof Error ? err.message : 'Nearby stops request failed')
+        }
         setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
       })
       .finally(() => {
@@ -288,7 +296,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location, prefs.gpsConsent, t])
+  }, [location, isGpsLocation, t])
 
   useEffect(() => {
     fetchNearby()

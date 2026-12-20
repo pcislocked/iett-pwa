@@ -13,6 +13,7 @@ import {
   isValidApiBaseInput,
   loadSettings,
   loadSettingsStrict,
+  resolveEffectiveApiOrigin,
   sanitizeApiBase,
   saveSettings,
 } from '@/utils/settings'
@@ -562,9 +563,16 @@ export default function SettingsPage() {
         )
         return
       }
+      const originChanged =
+        resolveEffectiveApiOrigin(next.apiBase) !== resolveEffectiveApiOrigin(base.apiBase)
       lastSavedRef.current = serialized
       setSettingsSaveError(null)
       setSettings(next)
+      if (originChanged && prefs.gpsConsent === 'granted') {
+        // Switching effective API origin (including clearing runtime apiBase when a cross-origin
+        // build-time VITE_API_BASE_URL is configured) must require renewed GPS authorization.
+        setGpsConsent('denied')
+      }
       setSaved(true)
       if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
       savedBadgeTimer.current = setTimeout(() => {
@@ -572,7 +580,7 @@ export default function SettingsPage() {
         setSaved(false)
       }, 1500)
     },
-    [syncFromStorageWithoutPersist, t],
+    [prefs.gpsConsent, setGpsConsent, syncFromStorageWithoutPersist, t],
   )
 
   const commitApiBaseDraft = useCallback(() => {

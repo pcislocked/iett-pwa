@@ -85,7 +85,21 @@ export function sanitizeApiBase(url: string): string {
   if (typeof url !== 'string') return ''
   const trimmed = url.trim().replace(/\/+$/, '')
   if (!trimmed) return ''
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed
+  // Reject protocol-relative ("//host") and backslash-ambiguous ("/\host", "\/host") inputs
+  if (trimmed.startsWith('//') || trimmed.includes('\\')) return ''
+  if (trimmed.startsWith('/')) {
+    const pageOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://same-origin.invalid'
+    try {
+      const resolved = new URL(trimmed, pageOrigin)
+      if (resolved.origin !== pageOrigin) return ''
+      return `${resolved.pathname}`.replace(/\/+$/, '') || ''
+    } catch {
+      return ''
+    }
+  }
   try {
     const parsed = new URL(trimmed)
     if (parsed.username || parsed.password) return ''
@@ -107,9 +121,8 @@ export function sanitizeApiBase(url: string): string {
 }
 
 export function normalizeApiBaseForDispatch(base: string | null | undefined): string {
-  const trimmed = (base ?? '').trim()
-  if (!trimmed) return ''
-  return trimmed.replace(/\/+$/, '')
+  if (typeof base !== 'string') return ''
+  return sanitizeApiBase(base)
 }
 
 export function getBuildConfiguredApiBase(): string {
@@ -133,12 +146,12 @@ export function resolveEffectiveApiOrigin(
     pageOrigin ??
     (typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'same-origin')
-  if (!effective || effective.startsWith('/')) {
+      : 'https://same-origin.invalid')
+  if (!effective) {
     return fallbackOrigin
   }
   try {
-    return new URL(effective, fallbackOrigin === 'same-origin' ? undefined : fallbackOrigin).origin
+    return new URL(effective, fallbackOrigin).origin
   } catch {
     return effective
   }
