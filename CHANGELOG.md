@@ -3,16 +3,17 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [0.5.1] - 2026-12-21
 
 ### Added
 - Sarı Hat app icons, a two-step welcome screen with optional installation, GPS-free confirmation and replay under Settings → Advanced.
-- A Metrobüs corridor with station transfers, directional arrivals on expansion, scheduled frequencies, alerts and direct route links. UK combines the ring in one route view and identifies short trips in the full timetable.
-- Categorized settings, compact home rows, stop name recovery, validated backup imports and a scoped reset that reports incomplete cleanup.
-- [Stop and route embeds](docs/EMBED_KIOSK.md) with display parameters, keyboard map controls and a small-screen stop menu that scrolls.
+- A Metrobüs corridor page (`/metrobus`) with station transfers, directional arrivals on expansion, Istanbul-time scheduled frequencies, alerts and direct route links. UK combines the ring in one route view and identifies short trips in the full timetable.
+- Categorized settings, compact home rows, stop name recovery, validated backup imports, a scoped factory reset that reports incomplete cleanup, and an in-app Privacy Policy page (`/privacy`).
+- [Stop and route embeds](docs/EMBED_KIOSK.md) with display parameters, locked/isolated embed stop views, keyboard map controls and a small-screen stop menu that scrolls.
 
 ### Changed
-- Home uses a bounded bundle for pinned stops, nearby arrivals, routes, notices and time. Older servers returning 404 or 405 retain individual queries. Temporary upstream errors do not trigger a second wave of requests.
+- Home uses a bounded bundle (`POST /v1/home/bundle`) for pinned stops, nearby arrivals, visible favorites, routes, notices and server time. Older servers returning 404, 405 or 501 fall back to individual queries; temporary 429/503 upstream errors do not trigger duplicate per-row fan-out.
+- Home displays up to 20 favorites with header and overflow "All Favorites" links to `/favorites`, which lists all favorites with a persistent header back button, independent scrolling, embed-safe links and D-pad back support.
 - Wide desktop layouts use shorter transitions. Detail screens share a back control. A map entry button lets D-pad users opt into map navigation and return to page controls.
 
 ## [0.5.0.5] - 2026-12-20

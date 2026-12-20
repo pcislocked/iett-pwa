@@ -1,6 +1,31 @@
 {
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-21",
   "releases": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-21",
+      "title": {
+        "tr": "Sarı Hat, Metrobüs Koridoru, Home Bundle, Embed ve Ayarlar Yenilemesi",
+        "en": "Sarı Hat, Metrobüs Corridor, Home Bundle, Embeds & Settings Redesign"
+      },
+      "changes": {
+        "tr": [
+          "Yeni Sarı Hat uygulama ikonları, isteğe bağlı yükleme adımlı iki aşamalı karşılama ekranı, GPS'siz devam onayı ve Ayarlar → Gelişmiş altından tekrar açma desteği eklendi.",
+          "İstasyon bazlı yön varışları, İstanbul saatine göre sefer sıklığı özeti, duyurular ve doğrudan hat linkleriyle özel Metrobüs koridoru sayfası (/metrobus) ile birleşik UK ring görünümü eklendi.",
+          "Ana sayfa sabitlenen duraklar, yakın duraklar, favoriler, duyurular ve sunucu saati için tek istekli Home Bundle (POST /v1/home/bundle) yapısına geçirildi; 404/405/501 eski sunucu geri dönüşü ve geçici 429/503 hatalarında istek patlaması koruması eklendi.",
+          "Ana sayfada en fazla 20 favori gösterimi ve tüm favorileri kesintisiz listeleyen /favorites sayfasına \"Tüm Favoriler\" bağlantısı eklendi.",
+          "Kategorize ayarlar menüsü, kompakt ana sayfa satırları, doğrulanmış yedek içe aktarma, durak adı tamamlama, uygulama içi Gizlilik Politikası (/privacy), durak/hat embed kipi ve D-pad harita/geri gezinme iyileştirmeleri tamamlandı."
+        ],
+        "en": [
+          "Added Sarı Hat app icons, a two-step welcome flow with optional installation, GPS-free confirmation, and welcome replay under Settings → Advanced.",
+          "Added the dedicated Metrobüs corridor page (/metrobus) with directional station arrivals, Istanbul-time frequency summaries, alerts, direct route links, and the unified UK ring view.",
+          "Migrated Home to the single-request bounded Home Bundle (POST /v1/home/bundle) covering pinned/nearby stops, visible favorites, notices, and server time, with legacy 404/405/501 fallback and 429/503 fan-out suppression.",
+          "Capped Home favorites at 20 with header and overflow \"All Favorites\" links to the full /favorites page with always-visible back and D-pad navigation.",
+          "Added categorized Settings, compact Home rows, validated backup import, stop name backfill, an in-app Privacy Policy (/privacy), stop/route embed modes, and D-pad map/navigation polish."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.1"
+    },
     {
       "version": "0.5.0.5",
       "date": "2026-12-20",
