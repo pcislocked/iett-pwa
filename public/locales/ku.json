@@ -499,6 +499,7 @@
   "favorites": {
     "open": "⠀",
     "remove": "⠀",
+    "reorder": "⠀",
     "title": "⠀",
     "emptyTitle": "⠀",
     "emptyDesc": "⠀",
@@ -518,6 +519,9 @@
     "locationFailed": "⠀",
     "retryArrow": "⠀",
     "favorites": "⠀",
+    "allFavorites": "⠀",
+    "allFavoritesLabel": "⠀",
+    "moreFavoritesCount": "⠀",
     "recentSearches": "⠀",
     "searchAll": "⠀",
     "quickAccess": "⠀",

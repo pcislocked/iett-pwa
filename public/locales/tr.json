@@ -499,6 +499,7 @@
   "favorites": {
     "open": "Aç",
     "remove": "Favoriden kaldır",
+    "reorder": "Sırala",
     "title": "Favorilerim",
     "emptyTitle": "Henüz favori eklemediniz",
     "emptyDesc": "Durak veya hat sayfalarındaki ❤ ikonuna tıklayarak ekleyebilirsiniz",
@@ -518,6 +519,9 @@
     "locationFailed": "Konum alınamadı",
     "retryArrow": "Tekrar dene →",
     "favorites": "Favoriler",
+    "allFavorites": "Tüm Favoriler →",
+    "allFavoritesLabel": "Tüm Favoriler",
+    "moreFavoritesCount": "+{{count}} daha · {{total}} favori",
     "recentSearches": "Son Aramalar",
     "searchAll": "Tüm Aramalar →",
     "quickAccess": "Hızlı Erişim",

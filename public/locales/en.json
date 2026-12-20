@@ -499,6 +499,7 @@
   "favorites": {
     "open": "Open",
     "remove": "Remove from favorites",
+    "reorder": "Reorder",
     "title": "My Favorites",
     "emptyTitle": "No favorites added yet",
     "emptyDesc": "You can add stops or routes by tapping the ❤ icon on their pages",
@@ -518,6 +519,9 @@
     "locationFailed": "Failed to get location",
     "retryArrow": "Retry →",
     "favorites": "Favorites",
+    "allFavorites": "All Favorites →",
+    "allFavoritesLabel": "All Favorites",
+    "moreFavoritesCount": "+{{count}} more · {{total}} total",
     "recentSearches": "Recent Searches",
     "searchAll": "All Searches →",
     "quickAccess": "Quick Access",

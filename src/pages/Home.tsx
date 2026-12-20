@@ -32,6 +32,8 @@ import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import AnnouncementCard from '@/components/AnnouncementCard'
 import pkg from '../../package.json'
 
+export const HOME_FAVORITES_LIMIT = 20
+
 // ── Quick-access item ──────────────────────────────────────────────────────────
 function QuickRow({
   to,
@@ -244,28 +246,33 @@ export default function Home() {
     return true
   }
 
+  const visibleFavorites = useMemo(
+    () => favorites.slice(0, HOME_FAVORITES_LIMIT),
+    [favorites],
+  )
+
   const bundleStopCodes = useMemo(() => {
     const codes: string[] = []
     for (const p of pinnedStops) codes.push(p.dcode)
-    for (const f of favorites) {
+    for (const f of visibleFavorites) {
       if (f.kind === 'stop') codes.push(f.dcode)
     }
     for (const r of recents.slice(0, 5)) {
       if (r.kind === 'stop') codes.push(r.code)
     }
     return codes
-  }, [pinnedStops, favorites, recents])
+  }, [pinnedStops, visibleFavorites, recents])
 
   const bundleRouteCodes = useMemo(() => {
     const codes: string[] = []
-    for (const f of favorites) {
+    for (const f of visibleFavorites) {
       if (f.kind === 'route') codes.push(f.hat_kodu)
     }
     for (const r of recents.slice(0, 5)) {
       if (r.kind === 'route') codes.push(r.code)
     }
     return codes
-  }, [favorites, recents])
+  }, [visibleFavorites, recents])
 
   const {
     bundle,
@@ -355,10 +362,11 @@ export default function Home() {
   const bundleStopScope = useMemo(() => new Set(bundleRequestedStops), [bundleRequestedStops])
   const bundleRouteScope = useMemo(() => new Set(bundleRequestedRoutes), [bundleRequestedRoutes])
   const shouldUseBundle = (kind: 'stop' | 'route', code: string, entry: unknown) => {
+    if (!bundleActive) return false
+    if (entry) return true
     const inScope = kind === 'stop' ? bundleStopScope.has(code) : bundleRouteScope.has(code)
-    if (!bundleActive || !inScope) return false
-    if (bundleLoading || (!!bundleError && !bundleUnsupported)) return true
-    return !!entry
+    if (!inScope) return false
+    return bundleLoading || (!!bundleError && !bundleUnsupported)
   }
   const compactRows = prefs.homeCompactRows
 
@@ -626,16 +634,21 @@ export default function Home() {
 
       {/* ── Favorites ───────────────────────────────────────────────────────── */}
       {favorites.length > 0 && (
-        <section className="mb-4">
+        <section className="mb-4" aria-label={t('home.favorites', { defaultValue: 'Favoriler' })}>
           <div className="flex items-center justify-between px-4 pt-2 pb-1">
             <span className="metro-section p-0">{t('home.favorites', { defaultValue: 'Favoriler' })}</span>
-            <Link to="/favorites" className="text-[11px] metro-tilt" style={{ color: 'var(--wp-accent)' }}>
-              {t('home.seeAll', { defaultValue: 'Tümünü Gör' })}
+            <Link
+              to={boardHref('/favorites')}
+              data-testid="home-favorites-header-link"
+              className="text-[11px] metro-tilt"
+              style={{ color: 'var(--wp-accent)' }}
+            >
+              {t('home.allFavorites', { defaultValue: 'Tüm Favoriler →' })}
             </Link>
           </div>
 
           <div>
-            {favorites.slice(0, 25).map((f) => {
+            {visibleFavorites.map((f) => {
               if (f.kind === 'stop') {
                 const entry = bundle?.stops?.[f.dcode]
                 const useBundled = shouldUseBundle('stop', f.dcode, entry)
@@ -653,8 +666,9 @@ export default function Home() {
                   />
                 )
               }
-              const routeEntry = f.hat_kodu ? bundle?.routes?.[f.hat_kodu.toUpperCase()] : undefined
-              const useBundledRoute = shouldUseBundle('route', f.hat_kodu.toUpperCase(), routeEntry)
+              const routeKey = f.hat_kodu ? f.hat_kodu.toUpperCase() : ''
+              const routeEntry = routeKey ? bundle?.routes?.[routeKey] : undefined
+              const useBundledRoute = routeKey ? shouldUseBundle('route', routeKey, routeEntry) : false
               return (
                 <RouteTickerRow
                   key={`fav-route-${f.hat_kodu}`}
@@ -667,6 +681,37 @@ export default function Home() {
               )
             })}
           </div>
+
+          {favorites.length > HOME_FAVORITES_LIMIT && (
+            <Link
+              to={boardHref('/favorites')}
+              data-testid="home-all-favorites-link"
+              className="w-full px-4 py-3 bg-surface-card active:bg-surface-muted border-t border-surface-border flex items-center justify-between gap-2 transition-colors"
+            >
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--wp-accent)' }}>
+                {t('home.allFavoritesLabel', { defaultValue: 'Tüm Favoriler' })}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-text-muted shrink-0">
+                <span>
+                  {t('home.moreFavoritesCount', {
+                    count: favorites.length - HOME_FAVORITES_LIMIT,
+                    total: favorites.length,
+                    defaultValue: '+{{count}} daha · {{total}} favori',
+                  })}
+                </span>
+                <svg
+                  className="w-3.5 h-3.5 shrink-0"
+                  aria-hidden="true"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2.5}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
+              </span>
+            </Link>
+          )}
         </section>
       )}
 

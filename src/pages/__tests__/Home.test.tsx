@@ -1,13 +1,18 @@
-import { render, screen } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import Home from '@/pages/Home'
+import Home, { HOME_FAVORITES_LIMIT } from '@/pages/Home'
+import FavoritesPage from '@/pages/FavoritesPage'
+import type { Favorite } from '@/hooks/useFavorites'
+
+const defaultFavorites: Favorite[] = [{ kind: 'stop', dcode: '1234', name: 'Fav Stop' }]
+let mockFavorites: Favorite[] = defaultFavorites
 
 vi.mock('@/hooks/useUserPrefs', () => ({
   useUserPrefs: () => ({
     prefs: {
-      pinnedStops: [{ dcode: '1234', title: 'Test Stop', hat_dcode: '15TY' }],
+      pinnedStops: [{ dcode: '1234', nick: 'Test Stop', order: 0 }],
       gpsConsent: 'pending',
     },
     setGpsConsent: vi.fn(),
@@ -15,14 +20,27 @@ vi.mock('@/hooks/useUserPrefs', () => ({
   PINNED_STOPS_MAX: 5
 }))
 vi.mock('@/hooks/useFavorites', () => ({
-  useFavorites: () => ({ favorites: [{ kind: 'stop', id: '1234', title: 'Fav Stop' }] })
+  useFavorites: () => ({
+    favorites: mockFavorites,
+    toggle: vi.fn(),
+    isFavorite: vi.fn(),
+    reorder: vi.fn(),
+  })
 }))
 vi.mock('@/hooks/useRecentSearches', () => ({
-  getRecent: () => [{ type: 'route', id: '15TY', label: '15TY', timestamp: 1234 }]
+  getRecent: () => [{ kind: 'route', code: '15TY', name: '15TY', timestamp: 1234 }]
 }))
 vi.mock('@/api/client', () => ({
   api: {
-    stops: { nearby: vi.fn().mockResolvedValue([]), detail: vi.fn().mockResolvedValue({ dcode: '1234' }) },
+    stops: {
+      nearby: vi.fn().mockResolvedValue([]),
+      detail: vi.fn().mockResolvedValue({ dcode: '1234', name: 'Test Stop', latitude: null, longitude: null }),
+      arrivals: vi.fn().mockResolvedValue({ data: [], headers: new Headers() }),
+    },
+    routes: {
+      scheduleLite: vi.fn().mockResolvedValue([]),
+      metadata: vi.fn().mockResolvedValue([]),
+    },
     notices: {
       global: vi.fn().mockResolvedValue([]),
       official: vi.fn().mockResolvedValue({
@@ -48,6 +66,9 @@ vi.mock('@/api/client', () => ({
 }))
 
 describe('Home', () => {
+  beforeEach(() => {
+    mockFavorites = defaultFavorites
+  })
   it('renders correctly with data', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -82,5 +103,64 @@ describe('Home', () => {
     // Both announcements display the "İETT" badge
     const badges = screen.getAllByText('İETT')
     expect(badges.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('caps Home favorites at 20 and navigates to /favorites with all favorites via "Tüm Favoriler"', () => {
+    mockFavorites = Array.from({ length: 25 }, (_, i): Favorite =>
+      i % 2 === 0
+        ? { kind: 'stop', dcode: String(300000 + i), name: `Favori Durak ${i + 1}` }
+        : { kind: 'route', hat_kodu: `R${i + 1}`, name: `Favori Hat ${i + 1}` },
+    )
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/favorites" element={<FavoritesPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(HOME_FAVORITES_LIMIT).toBe(20)
+    expect(screen.getByText('Favori Durak 1')).toBeInTheDocument()
+    expect(screen.getByText('Favori Hat 20')).toBeInTheDocument()
+    expect(screen.queryByText('Favori Durak 21')).not.toBeInTheDocument()
+    expect(screen.queryByText('Favori Durak 25')).not.toBeInTheDocument()
+
+    const headerLink = screen.getByTestId('home-favorites-header-link')
+    expect(headerLink).toHaveAttribute('href', '/favorites')
+    expect(headerLink).toHaveTextContent('Tüm Favoriler →')
+
+    const overflowLink = screen.getByTestId('home-all-favorites-link')
+    expect(overflowLink).toHaveAttribute('href', '/favorites')
+    expect(overflowLink).toHaveTextContent('Tüm Favoriler')
+    expect(overflowLink).toHaveTextContent('+5 daha · 25 favori')
+
+    fireEvent.click(overflowLink)
+    expect(screen.getByText('Favorilerim')).toBeInTheDocument()
+    expect(screen.getByText('Favori Durak 21')).toBeInTheDocument()
+    expect(screen.getByText('Favori Durak 25')).toBeInTheDocument()
+  })
+
+  it('does not show the overflow link when there are 20 or fewer favorites', () => {
+    mockFavorites = Array.from({ length: 20 }, (_, i): Favorite => ({
+      kind: 'stop',
+      dcode: String(310000 + i),
+      name: `Favori Durak ${i + 1}`,
+    }))
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <Home />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByText('Favori Durak 20')).toBeInTheDocument()
+    expect(screen.getByTestId('home-favorites-header-link')).toHaveAttribute('href', '/favorites')
+    expect(screen.queryByTestId('home-all-favorites-link')).not.toBeInTheDocument()
   })
 })
