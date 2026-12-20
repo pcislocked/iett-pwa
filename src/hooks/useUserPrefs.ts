@@ -1,15 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { applyTheme, type Theme } from '@/hooks/useTheme'
+import { applyTheme } from '@/hooks/useTheme'
 import i18n from '@/i18n'
-import {
-  SETTINGS_KEY,
-  clampRefreshInterval,
-  isValidApiBaseInput,
-  isValidRefreshInterval,
-  loadSettings,
-  sanitizeApiBase,
-  type Settings,
-} from '@/utils/settings'
+import { SETTINGS_KEY, loadSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
@@ -19,12 +11,19 @@ import {
   getResetGeneration,
   subscribeAppReset,
   subscribeStorageChange,
+  triggerAppResetSync,
 } from '@/utils/appResetBus'
 import {
   hadPreBootstrapThemeOrLang,
   isOnboardingPendingFlagSet,
   setOnboardingPendingFlag,
 } from '@/utils/startupFootprint'
+import {
+  commitStorageTransaction,
+  isPlainObject,
+  validateV1BackupPayload,
+  validateV2BackupPayload,
+} from '@/utils/backupStorage'
 import type { Favorite } from '@/hooks/useFavorites'
 
 // ---------------------------------------------------------------------------
@@ -277,6 +276,23 @@ export function coercePrefs(raw: unknown): UserPrefs {
   }
 }
 
+// Module-level revocation floor: if persisting gpsConsent='denied' fails (e.g. quota exceeded),
+// keep effective denial enforced across ALL hook mounts within this reset generation so a newly
+// mounted location hook never silently reacquires real GPS from stale storage.
+let inMemoryRevocationFloorResetGen: number | null = null
+
+function applyInMemoryRevocationFloor(p: UserPrefs, storageHasGrant: boolean): UserPrefs {
+  if (
+    storageHasGrant &&
+    inMemoryRevocationFloorResetGen !== null &&
+    inMemoryRevocationFloorResetGen === getResetGeneration() &&
+    p.gpsConsent !== 'denied'
+  ) {
+    return { ...p, gpsConsent: 'denied' }
+  }
+  return p
+}
+
 function load(): UserPrefs {
   try {
     const raw = localStorage.getItem(KEY)
@@ -284,17 +300,58 @@ function load(): UserPrefs {
       const defaults = createDefaultPrefs()
       return hasExistingUserFootprint() ? { ...defaults, onboardingCompleted: true } : defaults
     }
-    return coercePrefs(JSON.parse(raw))
+    const parsed = coercePrefs(JSON.parse(raw))
+    return applyInMemoryRevocationFloor(parsed, parsed.gpsConsent === 'granted')
   } catch {
     const defaults = createDefaultPrefs()
     return hasExistingUserFootprint() ? { ...defaults, onboardingCompleted: true } : defaults
   }
 }
 
-function persist(p: UserPrefs) {
+function persist(p: UserPrefs): { ok: boolean; serialized: string } {
+  const serialized = JSON.stringify(p)
   try {
-    localStorage.setItem(KEY, JSON.stringify(p))
-  } catch { /* quota / private mode */ }
+    localStorage.setItem(KEY, serialized)
+    return { ok: true, serialized }
+  } catch {
+    return { ok: false, serialized }
+  }
+}
+
+function readLatestStorageForReconcile(
+  fallback: UserPrefs,
+  hookKnewKeyExisted: boolean,
+): { base: UserPrefs; remoteReset: boolean; remoteConsentChanged: boolean } {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw === null) {
+      if (hookKnewKeyExisted) {
+        return {
+          base: createDefaultPrefs(),
+          remoteReset: true,
+          remoteConsentChanged: fallback.gpsConsent !== 'pending',
+        }
+      }
+      return {
+        base: fallback,
+        remoteReset: false,
+        remoteConsentChanged: false,
+      }
+    }
+    const coerced = coercePrefs(JSON.parse(raw))
+    const parsed = applyInMemoryRevocationFloor(coerced, coerced.gpsConsent === 'granted')
+    return {
+      base: parsed,
+      remoteReset: false,
+      remoteConsentChanged: parsed.gpsConsent !== fallback.gpsConsent,
+    }
+  } catch {
+    return {
+      base: fallback,
+      remoteReset: false,
+      remoteConsentChanged: false,
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -310,14 +367,14 @@ interface PrefsSnapshot {
 const prefsListeners = new Set<(snap: PrefsSnapshot) => void>()
 let unsubGlobalReset: (() => void) | null = null
 let unsubGlobalStorage: (() => void) | null = null
-let lastKnownConsent: UserPrefs['gpsConsent'] | null = null
+let lastBroadcastSnapshot: PrefsSnapshot | null = null
 
 export function getPrefsResetGeneration(): number {
   return getResetGeneration()
 }
 
 function broadcastSnapshot(snap: PrefsSnapshot) {
-  lastKnownConsent = snap.prefs.gpsConsent
+  lastBroadcastSnapshot = snap
   prefsListeners.forEach((listener) => {
     try {
       listener(snap)
@@ -331,8 +388,8 @@ function ensureGlobalPrefsSubscriptions(): void {
   if (unsubGlobalReset || unsubGlobalStorage) return
 
   unsubGlobalReset = subscribeAppReset(() => {
+    inMemoryRevocationFloorResetGen = null
     const fresh = createDefaultPrefs()
-    lastKnownConsent = fresh.gpsConsent
     broadcastSnapshot({
       prefs: fresh,
       resetGeneration: getResetGeneration(),
@@ -343,13 +400,36 @@ function ensureGlobalPrefsSubscriptions(): void {
   unsubGlobalStorage = subscribeStorageChange((e) => {
     if (e.key === KEY && e.newValue !== null) {
       try {
-        const loaded = coercePrefs(JSON.parse(e.newValue))
+        // Always compare against the actual live value in localStorage so a delayed or
+        // superseded StorageEvent can never undo a newer local write or remote reset.
+        let actualRaw: string | null = e.newValue
+        try {
+          actualRaw = localStorage.getItem(KEY)
+        } catch {
+          actualRaw = e.newValue
+        }
+        if (actualRaw === null) {
+          return
+        }
+        const coerced = coercePrefs(JSON.parse(actualRaw))
+        const loaded = applyInMemoryRevocationFloor(coerced, coerced.gpsConsent === 'granted')
+
         // Only bump consent generation when gpsConsent actually changed so unrelated
         // cross-tab preference edits (e.g. homeCompactMode) never abort pending geolocation.
-        if (lastKnownConsent !== null && loaded.gpsConsent !== lastKnownConsent) {
+        let prevConsent: UserPrefs['gpsConsent'] | null =
+          lastBroadcastSnapshot && lastBroadcastSnapshot.resetGeneration === getResetGeneration()
+            ? lastBroadcastSnapshot.prefs.gpsConsent
+            : null
+        if (prevConsent === null && typeof e.oldValue === 'string') {
+          try {
+            prevConsent = coercePrefs(JSON.parse(e.oldValue)).gpsConsent
+          } catch {
+            prevConsent = null
+          }
+        }
+        if (prevConsent !== null && loaded.gpsConsent !== prevConsent) {
           bumpConsentGeneration()
         }
-        lastKnownConsent = loaded.gpsConsent
         broadcastSnapshot({
           prefs: loaded,
           resetGeneration: getResetGeneration(),
@@ -368,417 +448,12 @@ function detachGlobalPrefsSubscriptionsIfUnused(): void {
   unsubGlobalReset = null
   unsubGlobalStorage?.()
   unsubGlobalStorage = null
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return v !== null && typeof v === 'object' && !Array.isArray(v)
-}
-
-const KNOWN_PREF_KEYS = new Set<string>([
-  'pinnedStops',
-  'favStops',
-  'favRoutes',
-  'nicknames',
-  'nearbyRadius',
-  'nearbyMax',
-  'mockLocation',
-  'gpsConsent',
-  'timestampMode',
-  'timebarFormat',
-  'showTimebar',
-  'showRouteRibbon',
-  'showCurrentTime',
-  'keepScreenAwake',
-  'showUpdateBanner',
-  'hapticFeedback',
-  'hideBottomBar',
-  'stopMapSplitMode',
-  'arrivalListDensity',
-  'homeCompactMode',
-  'onboardingCompleted',
-  'pageTransitions',
-  'mapColorFilter',
-  'exportedAt',
-])
-
-const BOOLEAN_PREF_KEYS = [
-  'showTimebar',
-  'showRouteRibbon',
-  'showCurrentTime',
-  'keepScreenAwake',
-  'showUpdateBanner',
-  'hapticFeedback',
-  'hideBottomBar',
-  'homeCompactMode',
-  'onboardingCompleted',
-  'pageTransitions',
-  'mapColorFilter',
-] as const
-
-function validateV2BackupPayload(
-  parsed: Record<string, unknown>,
-  currentPrefs: UserPrefs,
-):
-  | {
-      ok: true
-      coerced: UserPrefs
-      validRecents: RecentSearch[] | null
-      nextTheme: Theme | null
-      nextLang: string | null
-      nextSatellite: boolean | null
-      nextFavorites: Favorite[] | null
-      nextSettings: Settings | null
-      announcements: BackupAnnouncementsData | null
-      appVersion: string | null
-    }
-  | { ok: false } {
-  const rawPrefs = parsed.preferences
-  if (!isPlainObject(rawPrefs)) return { ok: false }
-
-  const rawPrefKeys = Object.keys(rawPrefs)
-  const knownPresentKeys = rawPrefKeys.filter((k) => KNOWN_PREF_KEYS.has(k))
-  // Reject unknown-only preference payloads
-  if (rawPrefKeys.length > 0 && knownPresentKeys.length === 0) {
-    return { ok: false }
-  }
-
-  // Validate ALL recognized preference fields strictly before any mutation
-  if (rawPrefs.pinnedStops !== undefined) {
-    if (!Array.isArray(rawPrefs.pinnedStops)) return { ok: false }
-    for (const s of rawPrefs.pinnedStops) {
-      if (
-        !isPlainObject(s) ||
-        typeof s.dcode !== 'string' ||
-        s.dcode.trim().length === 0 ||
-        typeof s.nick !== 'string' ||
-        (s.order !== undefined && (typeof s.order !== 'number' || !Number.isFinite(s.order)))
-      ) {
-        return { ok: false }
-      }
-    }
-  }
-
-  if (rawPrefs.favStops !== undefined) {
-    if (!Array.isArray(rawPrefs.favStops)) return { ok: false }
-    for (const s of rawPrefs.favStops) {
-      if (
-        !isPlainObject(s) ||
-        typeof s.dcode !== 'string' ||
-        s.dcode.trim().length === 0 ||
-        typeof s.name !== 'string' ||
-        (s.nick !== undefined && typeof s.nick !== 'string')
-      ) {
-        return { ok: false }
-      }
-    }
-  }
-
-  if (rawPrefs.favRoutes !== undefined) {
-    if (!Array.isArray(rawPrefs.favRoutes)) return { ok: false }
-    for (const r of rawPrefs.favRoutes) {
-      if (typeof r !== 'string' || r.trim().length === 0) return { ok: false }
-    }
-  }
-
-  if (rawPrefs.nicknames !== undefined) {
-    if (!isPlainObject(rawPrefs.nicknames)) return { ok: false }
-    for (const val of Object.values(rawPrefs.nicknames)) {
-      if (typeof val !== 'string') return { ok: false }
-    }
-  }
-
-  if (rawPrefs.nearbyRadius !== undefined) {
-    if (
-      typeof rawPrefs.nearbyRadius !== 'number' ||
-      !Number.isFinite(rawPrefs.nearbyRadius) ||
-      !Number.isInteger(rawPrefs.nearbyRadius) ||
-      rawPrefs.nearbyRadius < 100 ||
-      rawPrefs.nearbyRadius > 3000
-    ) {
-      return { ok: false }
-    }
-  }
-
-  if (rawPrefs.nearbyMax !== undefined) {
-    if (
-      typeof rawPrefs.nearbyMax !== 'number' ||
-      !Number.isFinite(rawPrefs.nearbyMax) ||
-      !Number.isInteger(rawPrefs.nearbyMax) ||
-      rawPrefs.nearbyMax < 5 ||
-      rawPrefs.nearbyMax > 50
-    ) {
-      return { ok: false }
-    }
-  }
-
-  if (rawPrefs.mockLocation !== undefined && rawPrefs.mockLocation !== null) {
-    if (
-      !Array.isArray(rawPrefs.mockLocation) ||
-      rawPrefs.mockLocation.length !== 2 ||
-      typeof rawPrefs.mockLocation[0] !== 'number' ||
-      !Number.isFinite(rawPrefs.mockLocation[0]) ||
-      typeof rawPrefs.mockLocation[1] !== 'number' ||
-      !Number.isFinite(rawPrefs.mockLocation[1]) ||
-      rawPrefs.mockLocation[0] < -90 ||
-      rawPrefs.mockLocation[0] > 90 ||
-      rawPrefs.mockLocation[1] < -180 ||
-      rawPrefs.mockLocation[1] > 180 ||
-      (rawPrefs.mockLocation[0] === 0 && rawPrefs.mockLocation[1] === 0)
-    ) {
-      return { ok: false }
-    }
-  }
-
-  if (
-    rawPrefs.gpsConsent !== undefined &&
-    rawPrefs.gpsConsent !== null &&
-    rawPrefs.gpsConsent !== 'pending' &&
-    rawPrefs.gpsConsent !== 'granted' &&
-    rawPrefs.gpsConsent !== 'denied'
-  ) {
-    return { ok: false }
-  }
-
-  if (
-    rawPrefs.timestampMode !== undefined &&
-    rawPrefs.timestampMode !== 'relative' &&
-    rawPrefs.timestampMode !== 'absolute' &&
-    rawPrefs.timestampMode !== 'both'
-  ) {
-    return { ok: false }
-  }
-
-  if (
-    rawPrefs.timebarFormat !== undefined &&
-    rawPrefs.timebarFormat !== 'standard' &&
-    rawPrefs.timebarFormat !== 'compact' &&
-    rawPrefs.timebarFormat !== 'emoji'
-  ) {
-    return { ok: false }
-  }
-
-  if (
-    rawPrefs.stopMapSplitMode !== undefined &&
-    rawPrefs.stopMapSplitMode !== 'auto' &&
-    rawPrefs.stopMapSplitMode !== 'always-split' &&
-    rawPrefs.stopMapSplitMode !== 'list-first'
-  ) {
-    return { ok: false }
-  }
-
-  if (
-    rawPrefs.arrivalListDensity !== undefined &&
-    rawPrefs.arrivalListDensity !== 'comfortable' &&
-    rawPrefs.arrivalListDensity !== 'compact'
-  ) {
-    return { ok: false }
-  }
-
-  for (const boolKey of BOOLEAN_PREF_KEYS) {
-    if (rawPrefs[boolKey] !== undefined && typeof rawPrefs[boolKey] !== 'boolean') {
-      return { ok: false }
-    }
-  }
-
-  if (rawPrefs.exportedAt !== undefined && typeof rawPrefs.exportedAt !== 'string') {
-    return { ok: false }
-  }
-
-  // Merge ONLY explicitly supplied preference fields onto currentPrefs so partial backups
-  // never wipe omitted fields like pinnedStops or reverse explicit gpsConsent denial.
-  const mergedRaw: Record<string, unknown> = { ...currentPrefs }
-  for (const k of knownPresentKeys) {
-    if (k === 'gpsConsent' && rawPrefs.gpsConsent === null) {
-      // Legacy v2 exports wrote gpsConsent: null; preserve existing explicit consent if already set
-      mergedRaw.gpsConsent = currentPrefs.gpsConsent !== 'pending' ? currentPrefs.gpsConsent : 'pending'
-    } else {
-      mergedRaw[k] = rawPrefs[k]
-    }
-  }
-  const coercedFromMerged = coercePrefs(mergedRaw)
-  const hasFullProfileFields =
-    rawPrefs.pinnedStops !== undefined &&
-    rawPrefs.favStops !== undefined &&
-    rawPrefs.favRoutes !== undefined
-  const resolvedOnboardingCompleted =
-    typeof rawPrefs.onboardingCompleted === 'boolean'
-      ? rawPrefs.onboardingCompleted
-      : hasFullProfileFields
-        ? true
-        : currentPrefs.onboardingCompleted
-  const coerced: UserPrefs = {
-    ...coercedFromMerged,
-    onboardingCompleted: resolvedOnboardingCompleted,
-  }
-
-  let validRecents: RecentSearch[] | null = null
-  if (parsed.searchHistory !== undefined) {
-    if (!Array.isArray(parsed.searchHistory)) return { ok: false }
-    const checked: RecentSearch[] = []
-    for (const r of parsed.searchHistory) {
-      if (
-        !isPlainObject(r) ||
-        (r.kind !== 'stop' && r.kind !== 'route') ||
-        typeof r.code !== 'string' ||
-        r.code.trim().length === 0 ||
-        typeof r.name !== 'string' ||
-        (r.direction !== undefined && r.direction !== null && typeof r.direction !== 'string')
-      ) {
-        return { ok: false }
-      }
-      checked.push({
-        kind: r.kind,
-        code: r.code,
-        name: r.name,
-        ...(r.direction !== undefined ? { direction: r.direction as string | null } : {}),
-      })
-    }
-    validRecents = checked.slice(0, 25)
-  }
-
-  let nextTheme: Theme | null = null
-  let nextLang: string | null = null
-  let nextSatellite: boolean | null = null
-  if (parsed.ui !== undefined) {
-    if (!isPlainObject(parsed.ui)) return { ok: false }
-    const ui = parsed.ui
-    if (ui.theme !== undefined && ui.theme !== null) {
-      if (ui.theme !== 'dark' && ui.theme !== 'amoled' && ui.theme !== 'light') {
-        return { ok: false }
-      }
-      nextTheme = ui.theme
-    }
-    if (ui.language !== undefined && ui.language !== null) {
-      if (ui.language !== 'tr' && ui.language !== 'en' && ui.language !== 'ku') {
-        return { ok: false }
-      }
-      nextLang = ui.language
-    }
-    if (ui.satellite !== undefined) {
-      if (typeof ui.satellite !== 'boolean') return { ok: false }
-      nextSatellite = ui.satellite
-    }
-  }
-
-  let nextFavorites: Favorite[] | null = null
-  if (parsed.favorites !== undefined) {
-    if (!Array.isArray(parsed.favorites)) return { ok: false }
-    const checkedFavs: Favorite[] = []
-    for (const f of parsed.favorites) {
-      if (!isPlainObject(f) || typeof f.name !== 'string') return { ok: false }
-      if (f.kind === 'stop') {
-        if (typeof f.dcode !== 'string' || f.dcode.trim().length === 0) return { ok: false }
-        checkedFavs.push({ kind: 'stop', dcode: f.dcode, name: f.name })
-      } else if (f.kind === 'route') {
-        if (typeof f.hat_kodu !== 'string' || f.hat_kodu.trim().length === 0) return { ok: false }
-        checkedFavs.push({ kind: 'route', hat_kodu: f.hat_kodu, name: f.name })
-      } else {
-        return { ok: false }
-      }
-    }
-    nextFavorites = checkedFavs
-  } else if (
-    (rawPrefs.favStops !== undefined || rawPrefs.favRoutes !== undefined) &&
-    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
-  ) {
-    nextFavorites = [
-      ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-      ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-    ]
-  }
-
-  let nextSettings: Settings | null = null
-  if (parsed.settings !== undefined) {
-    if (!isPlainObject(parsed.settings)) return { ok: false }
-    const s = parsed.settings
-    if (s.apiBase !== undefined && !isValidApiBaseInput(s.apiBase)) {
-      return { ok: false }
-    }
-    if (s.refreshInterval !== undefined && !isValidRefreshInterval(s.refreshInterval)) {
-      return { ok: false }
-    }
-    if (s.autoLocate !== undefined && typeof s.autoLocate !== 'boolean') {
-      return { ok: false }
-    }
-    const existingSettings = loadSettings()
-    nextSettings = {
-      apiBase: typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : existingSettings.apiBase,
-      refreshInterval:
-        s.refreshInterval !== undefined
-          ? clampRefreshInterval(s.refreshInterval)
-          : existingSettings.refreshInterval,
-      autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : existingSettings.autoLocate,
-    }
-  }
-
-  let announcements: BackupAnnouncementsData | null = null
-  if (parsed.announcements !== undefined) {
-    if (!isPlainObject(parsed.announcements)) return { ok: false }
-    const a = parsed.announcements
-    if (
-      a.dismissedIds !== undefined &&
-      (!Array.isArray(a.dismissedIds) ||
-        a.dismissedIds.some((x) => typeof x !== 'number' || !Number.isFinite(x)))
-    ) {
-      return { ok: false }
-    }
-    if (
-      a.seenSingleIds !== undefined &&
-      (!Array.isArray(a.seenSingleIds) ||
-        a.seenSingleIds.some((x) => typeof x !== 'number' || !Number.isFinite(x)))
-    ) {
-      return { ok: false }
-    }
-    if (
-      a.lastSeenVersion !== undefined &&
-      a.lastSeenVersion !== null &&
-      typeof a.lastSeenVersion !== 'string'
-    ) {
-      return { ok: false }
-    }
-    announcements = {
-      dismissedIds: Array.isArray(a.dismissedIds) ? (a.dismissedIds as number[]) : [],
-      seenSingleIds: Array.isArray(a.seenSingleIds) ? (a.seenSingleIds as number[]) : [],
-      lastSeenVersion: typeof a.lastSeenVersion === 'string' ? a.lastSeenVersion : null,
-    }
-  }
-
-  const hasEffectiveAuxiliary =
-    validRecents !== null ||
-    nextTheme !== null ||
-    nextLang !== null ||
-    nextSatellite !== null ||
-    nextFavorites !== null ||
-    nextSettings !== null ||
-    announcements !== null
-
-  if (knownPresentKeys.length === 0 && !hasEffectiveAuxiliary) {
-    return { ok: false }
-  }
-
-  const appVersion =
-    isPlainObject(parsed.metadata) && typeof parsed.metadata.appVersion === 'string'
-      ? parsed.metadata.appVersion
-      : null
-
-  return {
-    ok: true,
-    coerced,
-    validRecents,
-    nextTheme,
-    nextLang,
-    nextSatellite,
-    nextFavorites,
-    nextSettings,
-    announcements,
-    appVersion,
-  }
+  lastBroadcastSnapshot = null
 }
 
 export function useUserPrefs() {
   const [snapshot, setSnapshot] = useState<PrefsSnapshot>(() => {
     const initial = load()
-    lastKnownConsent = initial.gpsConsent
     return {
       prefs: initial,
       resetGeneration: getResetGeneration(),
@@ -787,10 +462,16 @@ export function useUserPrefs() {
   })
   const prefs = snapshot.prefs
   const prefsRef = useRef<UserPrefs>(prefs)
+  const hadStoredKeyRef = useRef<boolean>(false)
   const isMountedRef = useRef(true)
 
   useEffect(() => {
     isMountedRef.current = true
+    try {
+      hadStoredKeyRef.current = localStorage.getItem(KEY) !== null
+    } catch {
+      hadStoredKeyRef.current = false
+    }
     return () => {
       isMountedRef.current = false
     }
@@ -807,6 +488,13 @@ export function useUserPrefs() {
   useEffect(() => {
     const syncListener = (nextSnap: PrefsSnapshot) => {
       prefsRef.current = nextSnap.prefs
+      if (nextSnap.resetGeneration !== snapshot.resetGeneration) {
+        try {
+          hadStoredKeyRef.current = localStorage.getItem(KEY) !== null
+        } catch {
+          hadStoredKeyRef.current = false
+        }
+      }
       setSnapshot(nextSnap)
     }
     prefsListeners.add(syncListener)
@@ -815,7 +503,7 @@ export function useUserPrefs() {
       prefsListeners.delete(syncListener)
       detachGlobalPrefsSubscriptionsIfUnused()
     }
-  }, [])
+  }, [snapshot.resetGeneration])
 
   const patch = useCallback(
     (
@@ -834,11 +522,51 @@ export function useUserPrefs() {
       ) {
         return false
       }
-      const prev = prefsRef.current
-      const next = fn(prev)
-      if (next.gpsConsent !== prev.gpsConsent) {
+
+      // Reconcile against the latest persisted storage before applying our patch so
+      // an unnotified remote revocation or factory reset in another tab is NEVER undone.
+      const { base, remoteReset, remoteConsentChanged } = readLatestStorageForReconcile(
+        prefsRef.current,
+        hadStoredKeyRef.current,
+      )
+      if (remoteReset) {
+        hadStoredKeyRef.current = false
+        triggerAppResetSync()
+        return false
+      }
+      if (remoteConsentChanged) {
+        bumpConsentGeneration()
+        if (
+          guard?.expectedConsentGen !== undefined &&
+          getConsentGeneration() !== guard.expectedConsentGen
+        ) {
+          const reconciledSnap: PrefsSnapshot = {
+            prefs: base,
+            resetGeneration: getResetGeneration(),
+            consentGeneration: getConsentGeneration(),
+          }
+          prefsRef.current = base
+          setSnapshot(reconciledSnap)
+          broadcastSnapshot(reconciledSnap)
+          return false
+        }
+      }
+
+      const next = fn(base)
+      if (next.gpsConsent !== base.gpsConsent) {
         bumpConsentGeneration()
       }
+      const persisted = persist(next)
+      if (persisted.ok) {
+        hadStoredKeyRef.current = true
+        if (next.gpsConsent !== 'denied') {
+          inMemoryRevocationFloorResetGen = null
+        }
+      } else if (next.gpsConsent === 'denied') {
+        // Keep denial active in memory across all hook mounts even when storage rejects the write.
+        inMemoryRevocationFloorResetGen = getResetGeneration()
+      }
+
       const nextSnap: PrefsSnapshot = {
         prefs: next,
         resetGeneration: getResetGeneration(),
@@ -846,12 +574,11 @@ export function useUserPrefs() {
       }
       prefsRef.current = next
       setSnapshot(nextSnap)
-      persist(next)
       if (next.onboardingCompleted) {
         setOnboardingPendingFlag(false)
       }
       broadcastSnapshot(nextSnap)
-      return true
+      return persisted.ok
     },
     [],
   )
@@ -930,8 +657,8 @@ export function useUserPrefs() {
     (
       status: 'pending' | 'granted' | 'denied',
       guard?: { expectedResetGen?: number; expectedConsentGen?: number },
-    ) => {
-      patch((p) => ({ ...p, gpsConsent: status }), guard)
+    ): boolean => {
+      return patch((p) => ({ ...p, gpsConsent: status }), guard)
     },
     [patch],
   )
@@ -1169,9 +896,22 @@ export function useUserPrefs() {
         const currentAppVersion =
           typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.10.4'
 
+        // Reconcile against latest persisted preferences before validating partial imports
+        // so an unnotified remote revocation or reset in another tab is always honored.
+        const reconciled = readLatestStorageForReconcile(prefsRef.current, hadStoredKeyRef.current)
+        if (reconciled.remoteReset) {
+          hadStoredKeyRef.current = false
+          triggerAppResetSync()
+          return { success: false, cancelled: true }
+        }
+        if (reconciled.remoteConsentChanged) {
+          bumpConsentGeneration()
+        }
+        const mergeBasePrefs = reconciled.base
+
         // Detect Schema v2
         if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
-          const validated = validateV2BackupPayload(parsed, prefsRef.current)
+          const validated = validateV2BackupPayload(parsed, mergeBasePrefs, coercePrefs)
           if (!validated.ok) {
             return {
               success: false,
@@ -1198,8 +938,9 @@ export function useUserPrefs() {
             return { success: false, cancelled: true }
           }
 
-          // Phase 3: atomic storage writes with rollback on QuotaExceededError / storage failure
-          const writes: Array<[string, string]> = [[KEY, JSON.stringify(coerced)]]
+          // Phase 3: shared transactional storage writes (abort on snapshot read error, rollback on write failure)
+          const serializedPrefs = JSON.stringify(coerced)
+          const writes: Array<[string, string]> = [[KEY, serializedPrefs]]
           if (validRecents !== null) {
             writes.push(['iett_recent', JSON.stringify(validRecents)])
           }
@@ -1217,9 +958,13 @@ export function useUserPrefs() {
             writes.push(['iett_favorites', JSON.stringify(nextFavorites)])
           }
           if (announcements) {
-            writes.push([DISMISSED_STORAGE_KEY, JSON.stringify(announcements.dismissedIds)])
-            writes.push([SEEN_SINGLE_STORAGE_KEY, JSON.stringify(announcements.seenSingleIds)])
-            if (announcements.lastSeenVersion !== null && announcements.lastSeenVersion !== undefined) {
+            if (announcements.dismissedIds !== undefined) {
+              writes.push([DISMISSED_STORAGE_KEY, JSON.stringify(announcements.dismissedIds)])
+            }
+            if (announcements.seenSingleIds !== undefined) {
+              writes.push([SEEN_SINGLE_STORAGE_KEY, JSON.stringify(announcements.seenSingleIds)])
+            }
+            if (announcements.lastSeenVersion !== undefined && announcements.lastSeenVersion !== null) {
               writes.push([LAST_SEEN_VERSION_KEY, announcements.lastSeenVersion])
             }
           }
@@ -1227,36 +972,7 @@ export function useUserPrefs() {
             writes.push([SETTINGS_KEY, JSON.stringify(nextSettings)])
           }
 
-          const previousValues = new Map<string, string | null>()
-          for (const [k] of writes) {
-            try {
-              previousValues.set(k, localStorage.getItem(k))
-            } catch {
-              previousValues.set(k, null)
-            }
-          }
-
-          const writtenKeys: string[] = []
-          try {
-            for (const [k, v] of writes) {
-              localStorage.setItem(k, v)
-              writtenKeys.push(k)
-            }
-          } catch {
-            // Roll back all partially written keys so storage stays consistent
-            for (let i = writtenKeys.length - 1; i >= 0; i -= 1) {
-              const k = writtenKeys[i]
-              const prevVal = previousValues.get(k)
-              try {
-                if (prevVal === null || prevVal === undefined) {
-                  localStorage.removeItem(k)
-                } else {
-                  localStorage.setItem(k, prevVal)
-                }
-              } catch {
-                // ignore rollback failure
-              }
-            }
+          if (!commitStorageTransaction(writes)) {
             return {
               success: false,
               error: i18n.t('settings.importFailed', {
@@ -1266,8 +982,11 @@ export function useUserPrefs() {
           }
 
           // Phase 4: commit in-memory state & side effects ONLY after all storage writes succeeded
-          const prevConsent = prefsRef.current.gpsConsent
-          if (coerced.gpsConsent !== prevConsent) {
+          hadStoredKeyRef.current = true
+          if (coerced.gpsConsent !== 'denied') {
+            inMemoryRevocationFloorResetGen = null
+          }
+          if (coerced.gpsConsent !== mergeBasePrefs.gpsConsent) {
             bumpConsentGeneration()
           }
           const nextSnap: PrefsSnapshot = {
@@ -1321,63 +1040,21 @@ export function useUserPrefs() {
           }
         }
 
-        // Backward Compatibility: Schema v1 (only when no incompatible _schemaVersion is specified)
-        if (
-          (parsed._schemaVersion === undefined || parsed._schemaVersion === 1) &&
-          ('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed)
-        ) {
-          if (
-            (parsed.pinnedStops !== undefined && !Array.isArray(parsed.pinnedStops)) ||
-            (parsed.favStops !== undefined && !Array.isArray(parsed.favStops)) ||
-            (parsed.favRoutes !== undefined && !Array.isArray(parsed.favRoutes))
-          ) {
-            return {
-              success: false,
-              error: i18n.t('settings.importUnknownFormat', {
-                defaultValue: 'Bilinmeyen veya desteklenmeyen yedek formatı.',
-              }),
-            }
-          }
-          const coerced: UserPrefs = { ...coercePrefs(parsed), onboardingCompleted: true }
+        // Backward Compatibility: Schema v1 with strict validation & partial merging
+        const validatedV1 = validateV1BackupPayload(parsed, mergeBasePrefs, coercePrefs)
+        if (validatedV1.ok) {
+          const { coerced, nextFavorites } = validatedV1
           if (isCancelled()) {
             return { success: false, cancelled: true }
           }
 
-          const v1Writes: Array<[string, string]> = [[KEY, JSON.stringify(coerced)]]
-          if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
-            const converted: Favorite[] = [
-              ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-              ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-            ]
-            v1Writes.push(['iett_favorites', JSON.stringify(converted)])
+          const serializedPrefs = JSON.stringify(coerced)
+          const v1Writes: Array<[string, string]> = [[KEY, serializedPrefs]]
+          if (nextFavorites !== null) {
+            v1Writes.push(['iett_favorites', JSON.stringify(nextFavorites)])
           }
 
-          const prevV1 = new Map<string, string | null>()
-          for (const [k] of v1Writes) {
-            try {
-              prevV1.set(k, localStorage.getItem(k))
-            } catch {
-              prevV1.set(k, null)
-            }
-          }
-          const writtenV1: string[] = []
-          try {
-            for (const [k, v] of v1Writes) {
-              localStorage.setItem(k, v)
-              writtenV1.push(k)
-            }
-          } catch {
-            for (let i = writtenV1.length - 1; i >= 0; i -= 1) {
-              const k = writtenV1[i]
-              const prevVal = prevV1.get(k)
-              try {
-                if (prevVal === null || prevVal === undefined) {
-                  localStorage.removeItem(k)
-                } else {
-                  localStorage.setItem(k, prevVal)
-                }
-              } catch { /* ignore */ }
-            }
+          if (!commitStorageTransaction(v1Writes)) {
             return {
               success: false,
               error: i18n.t('settings.importFailed', {
@@ -1386,8 +1063,11 @@ export function useUserPrefs() {
             }
           }
 
-          const prevConsent = prefsRef.current.gpsConsent
-          if (coerced.gpsConsent !== prevConsent) {
+          hadStoredKeyRef.current = true
+          if (coerced.gpsConsent !== 'denied') {
+            inMemoryRevocationFloorResetGen = null
+          }
+          if (coerced.gpsConsent !== mergeBasePrefs.gpsConsent) {
             bumpConsentGeneration()
           }
           const nextSnap: PrefsSnapshot = {
@@ -1397,7 +1077,9 @@ export function useUserPrefs() {
           }
           prefsRef.current = coerced
           setSnapshot(nextSnap)
-          setOnboardingPendingFlag(false)
+          if (coerced.onboardingCompleted) {
+            setOnboardingPendingFlag(false)
+          }
           broadcastSnapshot(nextSnap)
 
           return {

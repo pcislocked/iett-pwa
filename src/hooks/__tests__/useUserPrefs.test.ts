@@ -234,7 +234,9 @@ describe('useUserPrefs', () => {
       expect(importRes?.success).toBe(true)
       expect(importRes?.versionNotice).toBeDefined()
       expect(result.current.prefs.pinnedStops[0].nick).toBe('Legacy V1 Stop')
+      expect(result.current.prefs.favStops).toEqual([{ dcode: '1111', name: 'Legacy V1 Stop' }])
       expect(result.current.prefs.favRoutes).toContain('500T')
+      expect(localStorage.getItem('iett_favorites')).toContain('1111')
       // defaults should remain stable
       expect(result.current.prefs.keepScreenAwake).toBe(false)
       expect(result.current.prefs.hapticFeedback).toBe(true)

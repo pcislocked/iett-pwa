@@ -18,6 +18,7 @@ export function useLocationManager() {
     resetGen: number
     consentGen: number
   } | null>(null)
+  const [fixRevision, setFixRevision] = useState(0)
   const isRequesting = useRef(false)
   const activeReqMetaRef = useRef<{ resetGen: number; consentGen: number } | null>(null)
   const requestSeqRef = useRef(0)
@@ -147,7 +148,10 @@ export function useLocationManager() {
       ) {
         return
       }
+      // Invalidate any previous real GPS fix so mock fallback cleanly takes effect
+      setGpsFix(null)
       setGpsFallbackUsed({ resetGen: startResetGen, consentGen: startConsentGen })
+      setFixRevision((n) => n + 1)
       if (explicitDenied && consentRef.current !== 'denied') {
         setGpsConsent('denied', {
           expectedResetGen: startResetGen,
@@ -176,6 +180,7 @@ export function useLocationManager() {
           resetGen: startResetGen,
           consentGen: startConsentGen,
         })
+        setFixRevision((n) => n + 1)
       },
       onError: (err) => {
         fallbackToMock(err?.code === 1)
@@ -219,5 +224,5 @@ export function useLocationManager() {
         ? false
         : !hasCurrentGpsFix && !hasCurrentFallback
 
-  return { location, loading, requestLocation }
+  return { location, loading, fixRevision, requestLocation }
 }

@@ -1,0 +1,584 @@
+import { type Theme } from '@/hooks/useTheme'
+import { type RecentSearch } from '@/hooks/useRecentSearches'
+import { type Favorite } from '@/hooks/useFavorites'
+import {
+  clampRefreshInterval,
+  isValidApiBaseInput,
+  isValidRefreshInterval,
+  loadSettings,
+  sanitizeApiBase,
+  type Settings,
+} from '@/utils/settings'
+import type { FavStop, UserPrefs } from '@/hooks/useUserPrefs'
+
+export interface PartialBackupAnnouncements {
+  dismissedIds?: number[]
+  seenSingleIds?: number[]
+  lastSeenVersion?: string | null
+}
+
+export interface ValidatedV2Backup {
+  ok: true
+  coerced: UserPrefs
+  validRecents: RecentSearch[] | null
+  nextTheme: Theme | null
+  nextLang: string | null
+  nextSatellite: boolean | null
+  nextFavorites: Favorite[] | null
+  nextSettings: Settings | null
+  announcements: PartialBackupAnnouncements | null
+  appVersion: string | null
+}
+
+export interface ValidatedV1Backup {
+  ok: true
+  coerced: UserPrefs
+  nextFavorites: Favorite[] | null
+}
+
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v)
+}
+
+const KNOWN_PREF_KEYS = new Set<string>([
+  'pinnedStops',
+  'favStops',
+  'favRoutes',
+  'nicknames',
+  'nearbyRadius',
+  'nearbyMax',
+  'mockLocation',
+  'gpsConsent',
+  'timestampMode',
+  'timebarFormat',
+  'showTimebar',
+  'showRouteRibbon',
+  'showCurrentTime',
+  'keepScreenAwake',
+  'showUpdateBanner',
+  'hapticFeedback',
+  'hideBottomBar',
+  'stopMapSplitMode',
+  'arrivalListDensity',
+  'homeCompactMode',
+  'onboardingCompleted',
+  'pageTransitions',
+  'mapColorFilter',
+  'exportedAt',
+])
+
+const BOOLEAN_PREF_KEYS = [
+  'showTimebar',
+  'showRouteRibbon',
+  'showCurrentTime',
+  'keepScreenAwake',
+  'showUpdateBanner',
+  'hapticFeedback',
+  'hideBottomBar',
+  'homeCompactMode',
+  'onboardingCompleted',
+  'pageTransitions',
+  'mapColorFilter',
+] as const
+
+const KNOWN_UI_KEYS = new Set(['theme', 'language', 'satellite'])
+const KNOWN_SETTINGS_KEYS = new Set(['apiBase', 'refreshInterval', 'autoLocate'])
+const KNOWN_ANNOUNCEMENT_KEYS = new Set(['dismissedIds', 'seenSingleIds', 'lastSeenVersion'])
+
+/**
+ * Atomically persist multiple localStorage keys with strict pre-write snapshot reads.
+ * If ANY snapshot read fails, aborts immediately without mutating storage.
+ * If ANY write fails (e.g. QuotaExceededError), rolls back all written keys in reverse order.
+ */
+export function commitStorageTransaction(writes: Array<[string, string]>): boolean {
+  if (writes.length === 0) return true
+
+  const previousValues = new Map<string, string | null>()
+  for (const [k] of writes) {
+    if (previousValues.has(k)) continue
+    try {
+      previousValues.set(k, localStorage.getItem(k))
+    } catch {
+      // Never assume an unreadable key was absent; abort before mutating anything.
+      return false
+    }
+  }
+
+  const writtenKeys: string[] = []
+  try {
+    for (const [k, v] of writes) {
+      localStorage.setItem(k, v)
+      writtenKeys.push(k)
+    }
+    return true
+  } catch {
+    for (let i = writtenKeys.length - 1; i >= 0; i -= 1) {
+      const k = writtenKeys[i]
+      const prevVal = previousValues.get(k)
+      try {
+        if (prevVal === null || prevVal === undefined) {
+          localStorage.removeItem(k)
+        } else {
+          localStorage.setItem(k, prevVal)
+        }
+      } catch {
+        // ignore rollback failure
+      }
+    }
+    return false
+  }
+}
+
+function validateAndMergePrefsFields(
+  rawPrefs: Record<string, unknown>,
+  currentPrefs: UserPrefs,
+  coercePrefs: (raw: unknown) => UserPrefs,
+  options: { allowLegacyStringFavStops: boolean; ignoreSchemaMetaKeys?: boolean },
+): { ok: true; coerced: UserPrefs; knownPresentKeys: string[] } | { ok: false } {
+  const ignoredKeys = options.ignoreSchemaMetaKeys
+    ? new Set(['_schemaVersion', '_app'])
+    : new Set<string>()
+  const rawPrefKeys = Object.keys(rawPrefs).filter((k) => !ignoredKeys.has(k))
+  const knownPresentKeys = rawPrefKeys.filter((k) => KNOWN_PREF_KEYS.has(k))
+
+  // Reject unknown-only preference payloads
+  if (rawPrefKeys.length > 0 && knownPresentKeys.length === 0) {
+    return { ok: false }
+  }
+
+  if (rawPrefs.pinnedStops !== undefined) {
+    if (!Array.isArray(rawPrefs.pinnedStops)) return { ok: false }
+    for (const s of rawPrefs.pinnedStops) {
+      if (
+        !isPlainObject(s) ||
+        typeof s.dcode !== 'string' ||
+        s.dcode.trim().length === 0 ||
+        typeof s.nick !== 'string' ||
+        (s.order !== undefined && (typeof s.order !== 'number' || !Number.isFinite(s.order)))
+      ) {
+        return { ok: false }
+      }
+    }
+  }
+
+  if (rawPrefs.nicknames !== undefined) {
+    if (!isPlainObject(rawPrefs.nicknames)) return { ok: false }
+    for (const val of Object.values(rawPrefs.nicknames)) {
+      if (typeof val !== 'string') return { ok: false }
+    }
+  }
+
+  const effectiveNicknames: Record<string, string> = isPlainObject(rawPrefs.nicknames)
+    ? (rawPrefs.nicknames as Record<string, string>)
+    : currentPrefs.nicknames
+
+  let normalizedFavStops: FavStop[] | undefined
+  if (rawPrefs.favStops !== undefined) {
+    if (!Array.isArray(rawPrefs.favStops)) return { ok: false }
+    const nextFavStops: FavStop[] = []
+    for (const s of rawPrefs.favStops) {
+      if (options.allowLegacyStringFavStops && typeof s === 'string') {
+        const dcode = s.trim()
+        if (!dcode) return { ok: false }
+        nextFavStops.push({
+          dcode,
+          name: effectiveNicknames[dcode] || dcode,
+        })
+        continue
+      }
+      if (
+        !isPlainObject(s) ||
+        typeof s.dcode !== 'string' ||
+        s.dcode.trim().length === 0 ||
+        typeof s.name !== 'string' ||
+        (s.nick !== undefined && typeof s.nick !== 'string')
+      ) {
+        return { ok: false }
+      }
+      nextFavStops.push({
+        dcode: s.dcode,
+        name: s.name,
+        ...(s.nick !== undefined ? { nick: s.nick } : {}),
+      })
+    }
+    normalizedFavStops = nextFavStops
+  }
+
+  if (rawPrefs.favRoutes !== undefined) {
+    if (!Array.isArray(rawPrefs.favRoutes)) return { ok: false }
+    for (const r of rawPrefs.favRoutes) {
+      if (typeof r !== 'string' || r.trim().length === 0) return { ok: false }
+    }
+  }
+
+  if (rawPrefs.nearbyRadius !== undefined) {
+    if (
+      typeof rawPrefs.nearbyRadius !== 'number' ||
+      !Number.isFinite(rawPrefs.nearbyRadius) ||
+      !Number.isInteger(rawPrefs.nearbyRadius) ||
+      rawPrefs.nearbyRadius < 100 ||
+      rawPrefs.nearbyRadius > 3000
+    ) {
+      return { ok: false }
+    }
+  }
+
+  if (rawPrefs.nearbyMax !== undefined) {
+    if (
+      typeof rawPrefs.nearbyMax !== 'number' ||
+      !Number.isFinite(rawPrefs.nearbyMax) ||
+      !Number.isInteger(rawPrefs.nearbyMax) ||
+      rawPrefs.nearbyMax < 5 ||
+      rawPrefs.nearbyMax > 50
+    ) {
+      return { ok: false }
+    }
+  }
+
+  if (rawPrefs.mockLocation !== undefined && rawPrefs.mockLocation !== null) {
+    if (
+      !Array.isArray(rawPrefs.mockLocation) ||
+      rawPrefs.mockLocation.length !== 2 ||
+      typeof rawPrefs.mockLocation[0] !== 'number' ||
+      !Number.isFinite(rawPrefs.mockLocation[0]) ||
+      typeof rawPrefs.mockLocation[1] !== 'number' ||
+      !Number.isFinite(rawPrefs.mockLocation[1]) ||
+      rawPrefs.mockLocation[0] < -90 ||
+      rawPrefs.mockLocation[0] > 90 ||
+      rawPrefs.mockLocation[1] < -180 ||
+      rawPrefs.mockLocation[1] > 180 ||
+      (rawPrefs.mockLocation[0] === 0 && rawPrefs.mockLocation[1] === 0)
+    ) {
+      return { ok: false }
+    }
+  }
+
+  if (
+    rawPrefs.gpsConsent !== undefined &&
+    rawPrefs.gpsConsent !== null &&
+    rawPrefs.gpsConsent !== 'pending' &&
+    rawPrefs.gpsConsent !== 'granted' &&
+    rawPrefs.gpsConsent !== 'denied'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.timestampMode !== undefined &&
+    rawPrefs.timestampMode !== 'relative' &&
+    rawPrefs.timestampMode !== 'absolute' &&
+    rawPrefs.timestampMode !== 'both'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.timebarFormat !== undefined &&
+    rawPrefs.timebarFormat !== 'standard' &&
+    rawPrefs.timebarFormat !== 'compact' &&
+    rawPrefs.timebarFormat !== 'emoji'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.stopMapSplitMode !== undefined &&
+    rawPrefs.stopMapSplitMode !== 'auto' &&
+    rawPrefs.stopMapSplitMode !== 'always-split' &&
+    rawPrefs.stopMapSplitMode !== 'list-first'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.arrivalListDensity !== undefined &&
+    rawPrefs.arrivalListDensity !== 'comfortable' &&
+    rawPrefs.arrivalListDensity !== 'compact'
+  ) {
+    return { ok: false }
+  }
+
+  for (const boolKey of BOOLEAN_PREF_KEYS) {
+    if (rawPrefs[boolKey] !== undefined && typeof rawPrefs[boolKey] !== 'boolean') {
+      return { ok: false }
+    }
+  }
+
+  if (rawPrefs.exportedAt !== undefined && typeof rawPrefs.exportedAt !== 'string') {
+    return { ok: false }
+  }
+
+  // Merge ONLY explicitly supplied preference fields onto currentPrefs so partial backups
+  // never wipe omitted fields like pinnedStops or reverse explicit gpsConsent denial.
+  const mergedRaw: Record<string, unknown> = { ...currentPrefs }
+  for (const k of knownPresentKeys) {
+    if (k === 'favStops' && normalizedFavStops !== undefined) {
+      mergedRaw.favStops = normalizedFavStops
+    } else if (k === 'gpsConsent' && rawPrefs.gpsConsent === null) {
+      // Legacy v2 exports wrote gpsConsent: null; preserve existing explicit consent if already set
+      mergedRaw.gpsConsent = currentPrefs.gpsConsent !== 'pending' ? currentPrefs.gpsConsent : 'pending'
+    } else {
+      mergedRaw[k] = rawPrefs[k]
+    }
+  }
+  const coercedFromMerged = coercePrefs(mergedRaw)
+  const hasFullProfileFields =
+    rawPrefs.pinnedStops !== undefined &&
+    rawPrefs.favStops !== undefined &&
+    rawPrefs.favRoutes !== undefined
+  const resolvedOnboardingCompleted =
+    typeof rawPrefs.onboardingCompleted === 'boolean'
+      ? rawPrefs.onboardingCompleted
+      : hasFullProfileFields
+        ? true
+        : currentPrefs.onboardingCompleted
+
+  return {
+    ok: true,
+    coerced: {
+      ...coercedFromMerged,
+      onboardingCompleted: resolvedOnboardingCompleted,
+    },
+    knownPresentKeys,
+  }
+}
+
+export function validateV2BackupPayload(
+  parsed: Record<string, unknown>,
+  currentPrefs: UserPrefs,
+  coercePrefs: (raw: unknown) => UserPrefs,
+): ValidatedV2Backup | { ok: false } {
+  const rawPrefs = parsed.preferences
+  if (!isPlainObject(rawPrefs)) return { ok: false }
+
+  const prefRes = validateAndMergePrefsFields(rawPrefs, currentPrefs, coercePrefs, {
+    allowLegacyStringFavStops: false,
+  })
+  if (!prefRes.ok) return { ok: false }
+  const { coerced, knownPresentKeys } = prefRes
+
+  let validRecents: RecentSearch[] | null = null
+  if (parsed.searchHistory !== undefined) {
+    if (!Array.isArray(parsed.searchHistory)) return { ok: false }
+    const checked: RecentSearch[] = []
+    for (const r of parsed.searchHistory) {
+      if (
+        !isPlainObject(r) ||
+        (r.kind !== 'stop' && r.kind !== 'route') ||
+        typeof r.code !== 'string' ||
+        r.code.trim().length === 0 ||
+        typeof r.name !== 'string' ||
+        (r.direction !== undefined && r.direction !== null && typeof r.direction !== 'string')
+      ) {
+        return { ok: false }
+      }
+      checked.push({
+        kind: r.kind,
+        code: r.code,
+        name: r.name,
+        ...(r.direction !== undefined ? { direction: r.direction as string | null } : {}),
+      })
+    }
+    validRecents = checked.slice(0, 25)
+  }
+
+  let nextTheme: Theme | null = null
+  let nextLang: string | null = null
+  let nextSatellite: boolean | null = null
+  if (parsed.ui !== undefined) {
+    if (!isPlainObject(parsed.ui)) return { ok: false }
+    const ui = parsed.ui
+    const uiKeys = Object.keys(ui)
+    if (uiKeys.length > 0 && uiKeys.every((k) => !KNOWN_UI_KEYS.has(k))) {
+      return { ok: false }
+    }
+    if (ui.theme !== undefined && ui.theme !== null) {
+      if (ui.theme !== 'dark' && ui.theme !== 'amoled' && ui.theme !== 'light') {
+        return { ok: false }
+      }
+      nextTheme = ui.theme
+    }
+    if (ui.language !== undefined && ui.language !== null) {
+      if (ui.language !== 'tr' && ui.language !== 'en' && ui.language !== 'ku') {
+        return { ok: false }
+      }
+      nextLang = ui.language
+    }
+    if (ui.satellite !== undefined) {
+      if (typeof ui.satellite !== 'boolean') return { ok: false }
+      nextSatellite = ui.satellite
+    }
+  }
+
+  let nextFavorites: Favorite[] | null = null
+  if (parsed.favorites !== undefined) {
+    if (!Array.isArray(parsed.favorites)) return { ok: false }
+    const checkedFavs: Favorite[] = []
+    for (const f of parsed.favorites) {
+      if (!isPlainObject(f) || typeof f.name !== 'string') return { ok: false }
+      if (f.kind === 'stop') {
+        if (typeof f.dcode !== 'string' || f.dcode.trim().length === 0) return { ok: false }
+        checkedFavs.push({ kind: 'stop', dcode: f.dcode, name: f.name })
+      } else if (f.kind === 'route') {
+        if (typeof f.hat_kodu !== 'string' || f.hat_kodu.trim().length === 0) return { ok: false }
+        checkedFavs.push({ kind: 'route', hat_kodu: f.hat_kodu, name: f.name })
+      } else {
+        return { ok: false }
+      }
+    }
+    nextFavorites = checkedFavs
+  } else if (
+    (rawPrefs.favStops !== undefined || rawPrefs.favRoutes !== undefined) &&
+    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
+  ) {
+    nextFavorites = [
+      ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
+      ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
+    ]
+  }
+
+  let nextSettings: Settings | null = null
+  if (parsed.settings !== undefined) {
+    if (!isPlainObject(parsed.settings)) return { ok: false }
+    const s = parsed.settings
+    const sKeys = Object.keys(s)
+    const knownSKeys = sKeys.filter((k) => KNOWN_SETTINGS_KEYS.has(k))
+    if (sKeys.length > 0 && knownSKeys.length === 0) {
+      return { ok: false }
+    }
+    if (s.apiBase !== undefined && !isValidApiBaseInput(s.apiBase)) {
+      return { ok: false }
+    }
+    if (s.refreshInterval !== undefined && !isValidRefreshInterval(s.refreshInterval)) {
+      return { ok: false }
+    }
+    if (s.autoLocate !== undefined && typeof s.autoLocate !== 'boolean') {
+      return { ok: false }
+    }
+    if (knownSKeys.length > 0) {
+      const existingSettings = loadSettings()
+      nextSettings = {
+        apiBase: typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : existingSettings.apiBase,
+        refreshInterval:
+          s.refreshInterval !== undefined
+            ? clampRefreshInterval(s.refreshInterval)
+            : existingSettings.refreshInterval,
+        autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : existingSettings.autoLocate,
+      }
+    }
+  }
+
+  let announcements: PartialBackupAnnouncements | null = null
+  if (parsed.announcements !== undefined) {
+    if (!isPlainObject(parsed.announcements)) return { ok: false }
+    const a = parsed.announcements
+    const aKeys = Object.keys(a)
+    const knownAKeys = aKeys.filter((k) => KNOWN_ANNOUNCEMENT_KEYS.has(k))
+    if (aKeys.length > 0 && knownAKeys.length === 0) {
+      return { ok: false }
+    }
+    if (
+      a.dismissedIds !== undefined &&
+      (!Array.isArray(a.dismissedIds) ||
+        a.dismissedIds.some((x) => typeof x !== 'number' || !Number.isFinite(x)))
+    ) {
+      return { ok: false }
+    }
+    if (
+      a.seenSingleIds !== undefined &&
+      (!Array.isArray(a.seenSingleIds) ||
+        a.seenSingleIds.some((x) => typeof x !== 'number' || !Number.isFinite(x)))
+    ) {
+      return { ok: false }
+    }
+    if (
+      a.lastSeenVersion !== undefined &&
+      a.lastSeenVersion !== null &&
+      typeof a.lastSeenVersion !== 'string'
+    ) {
+      return { ok: false }
+    }
+    // Stage ONLY explicitly supplied announcement fields; an empty {} carries zero effective updates.
+    if (knownAKeys.length > 0) {
+      const partial: PartialBackupAnnouncements = {}
+      if (a.dismissedIds !== undefined) {
+        partial.dismissedIds = a.dismissedIds as number[]
+      }
+      if (a.seenSingleIds !== undefined) {
+        partial.seenSingleIds = a.seenSingleIds as number[]
+      }
+      if (a.lastSeenVersion !== undefined) {
+        partial.lastSeenVersion = a.lastSeenVersion as string | null
+      }
+      announcements = partial
+    }
+  }
+
+  const hasEffectiveAuxiliary =
+    validRecents !== null ||
+    nextTheme !== null ||
+    nextLang !== null ||
+    nextSatellite !== null ||
+    nextFavorites !== null ||
+    nextSettings !== null ||
+    announcements !== null
+
+  if (knownPresentKeys.length === 0 && !hasEffectiveAuxiliary) {
+    return { ok: false }
+  }
+
+  const appVersion =
+    isPlainObject(parsed.metadata) && typeof parsed.metadata.appVersion === 'string'
+      ? parsed.metadata.appVersion
+      : null
+
+  return {
+    ok: true,
+    coerced,
+    validRecents,
+    nextTheme,
+    nextLang,
+    nextSatellite,
+    nextFavorites,
+    nextSettings,
+    announcements,
+    appVersion,
+  }
+}
+
+export function validateV1BackupPayload(
+  parsed: Record<string, unknown>,
+  currentPrefs: UserPrefs,
+  coercePrefs: (raw: unknown) => UserPrefs,
+): ValidatedV1Backup | { ok: false } {
+  if (parsed._schemaVersion !== undefined && parsed._schemaVersion !== 1) {
+    return { ok: false }
+  }
+  if (!('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed)) {
+    return { ok: false }
+  }
+
+  const prefRes = validateAndMergePrefsFields(parsed, currentPrefs, coercePrefs, {
+    allowLegacyStringFavStops: true,
+    ignoreSchemaMetaKeys: true,
+  })
+  if (!prefRes.ok) return { ok: false }
+  const { coerced } = prefRes
+
+  let nextFavorites: Favorite[] | null = null
+  if (
+    (parsed.favStops !== undefined || parsed.favRoutes !== undefined) &&
+    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
+  ) {
+    nextFavorites = [
+      ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
+      ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
+    ]
+  }
+
+  return {
+    ok: true,
+    coerced,
+    nextFavorites,
+  }
+}

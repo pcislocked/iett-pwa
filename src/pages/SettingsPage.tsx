@@ -279,6 +279,7 @@ export default function SettingsPage() {
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
   const [importNotice, setImportNotice] = useState<string | null>(null)
   const [showConsentModal, setShowConsentModal] = useState(false)
+  const [gpsPersistWarning, setGpsPersistWarning] = useState<string | null>(null)
   const [showWelcomeModal, setShowWelcomeModal] = useState(false)
   const [showNukeConfirm, setShowNukeConfirm] = useState(false)
   const [resetAnnouncementsOk, setResetAnnouncementsOk] = useState(false)
@@ -399,6 +400,7 @@ export default function SettingsPage() {
       setNearbyRadiusError(false)
       setNearbyMaxError(false)
       setShowConsentModal(false)
+      setGpsPersistWarning(null)
       setShowWelcomeModal(false)
       setShowNukeConfirm(false)
     }
@@ -1541,10 +1543,23 @@ export default function SettingsPage() {
               </div>
             )}
 
+            {gpsPersistWarning && (
+              <div
+                role="alert"
+                data-testid="gps-persist-warning"
+                className="mt-1 px-3 py-2 rounded-xl text-xs font-medium bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-900/30 dark:text-amber-200 dark:border-amber-700/50"
+              >
+                {gpsPersistWarning}
+              </div>
+            )}
+
             {prefs.gpsConsent !== 'granted' ? (
               <button
                 type="button"
-                onClick={() => setShowConsentModal(true)}
+                onClick={() => {
+                  setGpsPersistWarning(null)
+                  setShowConsentModal(true)
+                }}
                 className="mt-2 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition-colors w-full"
               >
                 {t('settings.requestGpsModal', 'Konum İznini İste')}
@@ -1553,7 +1568,21 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setGpsConsent('denied')
+                  const persisted = setGpsConsent('denied')
+                  if (!persisted) {
+                    if (reloadTimer.current) {
+                      clearTimeout(reloadTimer.current)
+                      reloadTimer.current = null
+                    }
+                    setGpsPersistWarning(
+                      t('settings.gpsRevokePersistFailed', {
+                        defaultValue:
+                          'Konum izni bu oturum için iptal edildi ancak tarayıcı depolamasına kaydedilemedi. Sayfayı yenilemeden önce depolama alanı açın veya uygulama verilerini sıfırlayın.',
+                      }),
+                    )
+                    return
+                  }
+                  setGpsPersistWarning(null)
                   if (reloadTimer.current) clearTimeout(reloadTimer.current)
                   reloadTimer.current = setTimeout(() => window.location.reload(), 100)
                 }}

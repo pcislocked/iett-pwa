@@ -143,18 +143,18 @@ export default function AracQueryPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                     </svg>
                     {s.source === 'live' ? (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-sm bg-green-500/20 text-green-400 font-bold uppercase tracking-wider">{t('arac.live', { defaultValue: 'Canlı' })}</span>
+                      <span className="text-[9px] px-1.5 py-0.5 rounded-sm bg-emerald-100 text-emerald-900 dark:bg-green-500/20 dark:text-green-400 font-bold uppercase tracking-wider">{t('arac.live', { defaultValue: 'Canlı' })}</span>
                     ) : s.source === 'cache' ? (
                       <span
                         title={t('arac.sourceCacheTitle')}
-                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-sky-500/20 text-sky-400 font-bold uppercase tracking-wider"
+                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-400 font-bold uppercase tracking-wider"
                       >
                         {t('arac.sourceCache', { defaultValue: 'Kayıtlı' })}
                       </span>
                     ) : (
                       <span
                         title={t('arac.sourceAracTitle')}
-                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-400 font-bold uppercase tracking-wider"
+                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-400 font-bold uppercase tracking-wider"
                       >
                         {t('arac.sourceArac', { defaultValue: 'ARAC' })}
                       </span>

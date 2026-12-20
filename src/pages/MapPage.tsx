@@ -24,7 +24,15 @@ import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import LocationConsentModal from '@/components/LocationConsentModal'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
-import { subscribeAppReset } from '@/utils/appResetBus'
+import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+
+const MAP_CARD_BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back', 'Backspace'])
+
+function flyToMapPoint(map: L.Map | null, coords: [number, number], zoom = 15, duration = 0.5): void {
+  if (!map) return
+  const reduced = prefersReducedMotionFromBrowser()
+  map.flyTo(coords, zoom, { animate: !reduced, duration: reduced ? 0 : duration })
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -204,20 +212,6 @@ export default function MapPage() {
   const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
   const [showLocationConsent, setShowLocationConsent] = useState(false)
 
-  useEffect(() => {
-    return subscribeAppReset(() => {
-      areaAbortRef.current?.abort()
-      gpsNearbyAbortRef.current?.abort()
-      setShowLocationConsent(false)
-      setNearbyStops([])
-      setAreaStops([])
-      setLastSearchedCenter(null)
-      setSelectedStop(null)
-      setSelectedKapino(null)
-      setPickerEntities(null)
-    })
-  }, [])
-
   // State
 
   const [fleetVisible, setFleetVisible] = useState(true)
@@ -264,9 +258,10 @@ export default function MapPage() {
       if (err instanceof Error && err.name === 'AbortError') return
       console.error('Failed to fetch area stops', err)
     } finally {
-      if (!controller.signal.aborted) {
-        setAreaStopsLoading(false)
+      if (areaAbortRef.current === controller) {
+        areaAbortRef.current = null
       }
+      setAreaStopsLoading(false)
     }
   }, [mapZoom, areaStopsLoading])
 
@@ -346,6 +341,23 @@ export default function MapPage() {
     }
   }, [])
 
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      areaAbortRef.current?.abort()
+      areaAbortRef.current = null
+      gpsNearbyAbortRef.current?.abort()
+      gpsNearbyAbortRef.current = null
+      setAreaStopsLoading(false)
+      setShowLocationConsent(false)
+      setNearbyStops([])
+      setAreaStops([])
+      setLastSearchedCenter(null)
+      setSelectedStop(null)
+      setSelectedKapino(null)
+      setPickerEntities(null)
+    })
+  }, [])
+
   // Stop pin fetching
   useEffect(() => {
     const controller = new AbortController()
@@ -357,7 +369,7 @@ export default function MapPage() {
             setStopPins(prev => ({ ...prev, [s.dcode]: { lat: res.latitude!, lon: res.longitude! } }))
             if (lastAddedStopRef.current === s.dcode) {
               lastAddedStopRef.current = null
-              mapRef.current?.flyTo([res.latitude, res.longitude], 15, { duration: 0.5 })
+              flyToMapPoint(mapRef.current, [res.latitude, res.longitude], 15, 0.5)
             }
           }
         }).catch(() => {})
@@ -368,7 +380,7 @@ export default function MapPage() {
   }, [selectedStops])
 
   // Location Manager for GPS Button
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+  const { location, loading: gpsLoading, fixRevision, requestLocation } = useLocationManager()
 
   // Compute Display Buses
   const displayBuses = useMemo(() => {
@@ -525,7 +537,7 @@ export default function MapPage() {
           setSelectedRouteMeta(routeMeta)
           setDetailLoading(false)
           if (res.latitude && res.longitude) {
-            mapRef.current?.flyTo([res.latitude, res.longitude], 15, { duration: 0.5 })
+            flyToMapPoint(mapRef.current, [res.latitude, res.longitude], 15, 0.5)
           }
         }
       })
@@ -540,17 +552,21 @@ export default function MapPage() {
 
   const locLat = location ? location[0] : null
   const locLon = location ? location[1] : null
+  const [mockNearbyRetrySeq, setMockNearbyRetrySeq] = useState(0)
 
   const handleGpsClick = () => {
     if (prefs.gpsConsent === 'pending') {
       setShowLocationConsent(true)
       return
     }
+    if (prefs.gpsConsent === 'denied') {
+      setMockNearbyRetrySeq((n) => n + 1)
+    }
     requestLocation?.()
   }
 
-  // Drive nearby stop lookups strictly from the active coordinate pair,
-  // cancelling earlier requests and clearing stale stops on relocation or revocation.
+  // Drive nearby stop lookups from the active coordinate pair + fixRevision so relocation,
+  // revocation, AND deliberate same-coordinate retries after failure all fetch cleanly.
   useEffect(() => {
     gpsNearbyAbortRef.current?.abort()
     if (locLat == null || locLon == null) {
@@ -568,37 +584,65 @@ export default function MapPage() {
     return () => {
       controller.abort()
     }
-  }, [locLat, locLon])
+  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq])
 
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
+  const selectedBusOpenerRef = useRef<HTMLElement | null>(null)
+
+  const dismissSelectedBusCard = useCallback(() => {
+    setSelectedKapino(null)
+    const opener = selectedBusOpenerRef.current
+    selectedBusOpenerRef.current = null
+    if (opener && document.contains(opener)) {
+      window.setTimeout(() => {
+        if (document.contains(opener)) opener.focus()
+      }, 0)
+    }
+  }, [])
 
   useEffect(() => {
     if (selectedKapino) {
+      if (
+        document.activeElement instanceof HTMLElement &&
+        !document.activeElement.closest('[data-testid="map-selected-bus-card"]')
+      ) {
+        selectedBusOpenerRef.current = document.activeElement
+      }
       selectedBusCloseRef.current?.focus()
     }
   }, [selectedKapino])
 
-  // Scoped Escape listener (bubble phase) so active map D-pad surfaces or modals
-  // receive Escape first without prematurely dismissing underlying vehicle/stop cards.
+  // Scoped Back-key listener (bubble phase) so active map D-pad surfaces or modals
+  // receive Back/Escape first without prematurely dismissing underlying vehicle/stop cards.
   useEffect(() => {
     if (!selectedKapino && !selectedStop) return
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
+    const onBackKey = (e: KeyboardEvent) => {
+      if (!MAP_CARD_BACK_KEYS.has(e.key) || e.defaultPrevented) return
       const activeEl = document.activeElement
       if (
+        e.key === 'Backspace' &&
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)
+      ) {
+        return
+      }
+      if (
         activeEl instanceof Element &&
-        activeEl.closest('[data-dpad-escape-trap="true"], [role="dialog"][aria-modal="true"]')
+        activeEl.closest('[data-dpad-escape-trap="true"], [role="dialog"][aria-modal="true"]') &&
+        !activeEl.closest('[data-testid="map-selected-bus-card"]')
       ) {
         return
       }
       e.preventDefault()
       e.stopPropagation()
-      setSelectedKapino(null)
+      if (selectedKapino) {
+        dismissSelectedBusCard()
+      }
       setSelectedStop(null)
     }
-    window.addEventListener('keydown', onEscape, false)
-    return () => window.removeEventListener('keydown', onEscape, false)
-  }, [selectedKapino, selectedStop])
+    window.addEventListener('keydown', onBackKey, false)
+    return () => window.removeEventListener('keydown', onBackKey, false)
+  }, [selectedKapino, selectedStop, dismissSelectedBusCard])
 
   const resolveMapDpadPins = useCallback(
     (bounds: L.LatLngBounds | null): DpadMapPin[] => {
@@ -776,10 +820,18 @@ export default function MapPage() {
           data-dpad-escape-trap="true"
           data-testid="map-selected-bus-card"
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation()
-              setSelectedKapino(null)
+            if (!MAP_CARD_BACK_KEYS.has(e.key)) return
+            const target = e.target
+            if (
+              e.key === 'Backspace' &&
+              target instanceof HTMLElement &&
+              (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+            ) {
+              return
             }
+            e.preventDefault()
+            e.stopPropagation()
+            dismissSelectedBusCard()
           }}
           className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2"
         >
@@ -818,7 +870,7 @@ export default function MapPage() {
                 ref={selectedBusCloseRef}
                 type="button"
                 aria-label={t('common.close', 'Kapat')}
-                onClick={() => setSelectedKapino(null)}
+                onClick={dismissSelectedBusCard}
                 className="p-1.5 text-text-muted hover:text-text-secondary shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg"
               >
                 <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -931,7 +983,15 @@ export default function MapPage() {
               <button
                 onClick={() => {
                   if (lastSearchedCenter) {
-                    navigate(`/nearby?lat=${lastSearchedCenter.lat}&lon=${lastSearchedCenter.lon}`)
+                    navigate('/nearby', {
+                      state: {
+                        mapAreaCoords: {
+                          lat: lastSearchedCenter.lat,
+                          lon: lastSearchedCenter.lon,
+                          resetGen: getResetGeneration(),
+                        },
+                      },
+                    })
                   }
                 }}
                 className="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white px-3.5 py-2 rounded-full text-xs font-bold shadow-xl transition-all flex items-center gap-1.5 cursor-pointer"
@@ -999,7 +1059,7 @@ export default function MapPage() {
               setSelectedStops([...selectedStops, { dcode: d, name: n }])
             } else {
               const pin = stopPins[d]
-              if (pin) mapRef.current?.flyTo([pin.lat, pin.lon], 15, { duration: 0.5 })
+              if (pin) flyToMapPoint(mapRef.current, [pin.lat, pin.lon], 15, 0.5)
             }
           }}
           onRemoveStop={(d) => setSelectedStops(selectedStops.filter(x => x.dcode !== d))}

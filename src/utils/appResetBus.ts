@@ -16,12 +16,28 @@ let consentGeneration = 0
 let initialized = false
 let channel: BroadcastChannel | null = null
 
+function stripUrlLocationParams(): void {
+  if (typeof window === 'undefined' || !window.history?.replaceState) return
+  try {
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('lat') || url.searchParams.has('lon')) {
+      url.searchParams.delete('lat')
+      url.searchParams.delete('lon')
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`
+      window.history.replaceState(window.history.state, '', nextUrl)
+    }
+  } catch {
+    // ignore malformed URLs in non-browser test environments
+  }
+}
+
 function notifyReset(): void {
   resetGeneration += 1
   consentGeneration += 1
   // Every receiving tab must clear its own tab-local app sessionStorage (e.g. arac-session-*)
   clearAppOwnedSessionStorage()
   resetPreBootstrapFootprint()
+  stripUrlLocationParams()
   for (const listener of Array.from(resetListeners)) {
     try {
       listener()
@@ -29,6 +45,10 @@ function notifyReset(): void {
       // ignore subscriber errors
     }
   }
+}
+
+export function triggerAppResetSync(): void {
+  notifyReset()
 }
 
 function handleWindowStorage(e: StorageEvent): void {

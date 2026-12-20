@@ -420,12 +420,16 @@ export default function MapDpadControls({
             <button
               type="button"
               data-testid="map-dpad-select-pin"
+              aria-label={`${currentPin.kind === 'bus' ? '🚌' : '🚏'} ${currentPin.label}`}
               onClick={selectCurrentPin}
-              className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-semibold truncate max-w-[160px]"
+              className="px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-semibold truncate max-w-[160px]"
             >
               {currentPin.kind === 'bus' ? '🚌' : '🚏'} {currentPin.label}
             </button>
           )}
+          <span className="sr-only" role="status" aria-live="polite" data-testid="map-dpad-pin-status">
+            {currentPin ? `${currentPin.label}` : ''}
+          </span>
           {mode === 'pan' && (
             <div
               ref={captureRef}

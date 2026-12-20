@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import {
   MapContainer,
   TileLayer,
@@ -18,7 +18,7 @@ import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPr
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+import { getConsentGeneration, getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -179,16 +179,19 @@ function NearbyMapView({
 function NearbyLocationModal({
   currentLat,
   currentLon,
+  initialFromGps,
   onSelect,
   onClose,
 }: {
   currentLat: number
   currentLon: number
-  onSelect: (lat: number, lon: number) => void
+  initialFromGps: boolean
+  onSelect: (lat: number, lon: number, isManualPick: boolean) => void
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const [picked, setPicked] = useState<[number, number]>([currentLat, currentLon])
+  const [hasMoved, setHasMoved] = useState(false)
   const dialogRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -238,7 +241,12 @@ function NearbyLocationModal({
           initialLat={picked[0]}
           initialLon={picked[1]}
           heightClassName="h-[280px]"
-          onPick={(lat, lon) => setPicked([lat, lon])}
+          onPick={(lat, lon) => {
+            setPicked([lat, lon])
+            if (Math.abs(lat - currentLat) > 1e-7 || Math.abs(lon - currentLon) > 1e-7) {
+              setHasMoved(true)
+            }
+          }}
         />
 
         <div className="flex items-center justify-end gap-2 pt-1">
@@ -252,7 +260,8 @@ function NearbyLocationModal({
           <button
             type="button"
             onClick={() => {
-              onSelect(picked[0], picked[1])
+              const isManualPick = hasMoved || !initialFromGps
+              onSelect(picked[0], picked[1], isManualPick)
               onClose()
             }}
             className="px-4 py-1.5 text-xs font-bold text-white bg-brand-600 hover:bg-brand-500 rounded-lg shadow cursor-pointer"
@@ -265,32 +274,80 @@ function NearbyLocationModal({
   )
 }
 
-// ─── Main page ─────────────────────────────────────────────────────────────────
-export default function NearbyPage() {
-  const { t } = useTranslation()
-  const { prefs, resetGeneration, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
-  const isKiosk = useKioskMode()
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+interface NearbyOverride {
+  lat: number
+  lon: number
+  resetGen: number
+  consentGen: number
+  source: 'gps' | 'manual' | 'url'
+}
 
-  const [searchParams] = useSearchParams()
-
-  const [overrideLocation, setOverrideLocation] = useState<{
+interface NearbyRouterState {
+  mapAreaCoords?: {
     lat: number
     lon: number
     resetGen: number
-  } | null>(() => {
+  }
+}
+
+// ─── Main page ─────────────────────────────────────────────────────────────────
+export default function NearbyPage() {
+  const { t } = useTranslation()
+  const { prefs, resetGeneration, consentGeneration, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const isKiosk = useKioskMode()
+  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+
+  const routerLocation = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const [overrideLocation, setOverrideLocation] = useState<NearbyOverride | null>(() => {
+    const liveResetGen = getResetGeneration()
+    const liveConsentGen = getConsentGeneration()
+
+    // Prefer ephemeral router state passed from MapPage "Show as list" (bound to resetGen so
+    // history remounts after a factory reset NEVER replay pre-reset coordinates).
+    const stateCoords = (routerLocation.state as NearbyRouterState | null)?.mapAreaCoords
+    if (
+      stateCoords &&
+      stateCoords.resetGen === liveResetGen &&
+      Number.isFinite(stateCoords.lat) &&
+      Number.isFinite(stateCoords.lon) &&
+      stateCoords.lat !== 0 &&
+      stateCoords.lon !== 0
+    ) {
+      return {
+        lat: stateCoords.lat,
+        lon: stateCoords.lon,
+        resetGen: liveResetGen,
+        consentGen: liveConsentGen,
+        source: 'manual',
+      }
+    }
+
     const latParam = Number(searchParams.get('lat'))
     const lonParam = Number(searchParams.get('lon'))
     if (Number.isFinite(latParam) && Number.isFinite(lonParam) && latParam !== 0 && lonParam !== 0) {
-      return { lat: latParam, lon: lonParam, resetGen: getResetGeneration() }
+      return {
+        lat: latParam,
+        lon: lonParam,
+        resetGen: liveResetGen,
+        consentGen: liveConsentGen,
+        source: 'url',
+      }
     }
     return null
   })
   const [showLocationModal, setShowLocationModal] = useState(false)
-  // Bind temporary location overrides synchronously to resetGeneration so a reset render
-  // immediately invalidates any confirmed GPS override before downstream effects run.
+  const [modalInitialFromGps, setModalInitialFromGps] = useState(false)
+  // Bind temporary overrides synchronously to resetGeneration AND (for GPS-derived overrides)
+  // to consentGeneration + active granted consent so reset or revocation invalidates them immediately.
   const activeOverride =
-    overrideLocation && overrideLocation.resetGen === resetGeneration ? overrideLocation : null
+    overrideLocation &&
+    overrideLocation.resetGen === resetGeneration &&
+    (overrideLocation.source !== 'gps' ||
+      (prefs.gpsConsent === 'granted' && overrideLocation.consentGen === consentGeneration))
+      ? overrideLocation
+      : null
   const effectiveLat = activeOverride ? activeOverride.lat : location ? location[0] : null
   const effectiveLon = activeOverride ? activeOverride.lon : location ? location[1] : null
   const effectiveLocation = useMemo<[number, number] | null>(
@@ -436,8 +493,29 @@ export default function NearbyPage() {
       setAllStops([])
       setSelectedCode(null)
       setPhase('idle')
+      if (searchParams.has('lat') || searchParams.has('lon')) {
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.delete('lat')
+        nextParams.delete('lon')
+        setSearchParams(nextParams, { replace: true })
+      }
     })
-  }, [])
+  }, [searchParams, setSearchParams])
+
+  // Clear GPS-derived overrides and close GPS-seeded picker drafts immediately on consent revocation.
+  useEffect(() => {
+    if (
+      overrideLocation &&
+      overrideLocation.source === 'gps' &&
+      (prefs.gpsConsent !== 'granted' || overrideLocation.consentGen !== consentGeneration)
+    ) {
+      nearbyAbortRef.current?.abort()
+      setOverrideLocation(null)
+    }
+    if (showLocationModal && modalInitialFromGps && prefs.gpsConsent !== 'granted') {
+      setShowLocationModal(false)
+    }
+  }, [prefs.gpsConsent, consentGeneration, overrideLocation, showLocationModal, modalInitialFromGps])
 
   // ── React to LocationManager ─────────────────────────────────────────────
   useEffect(() => {
@@ -503,7 +581,12 @@ export default function NearbyPage() {
           )}
 
           <button
-            onClick={() => setShowLocationModal(true)}
+            onClick={() => {
+              setModalInitialFromGps(
+                prefs.gpsConsent === 'granted' && (!activeOverride || activeOverride.source === 'gps'),
+              )
+              setShowLocationModal(true)
+            }}
             title={t('nearby.pickFromMap', 'Haritadan Seç')}
             className="px-2.5 py-1.5 rounded-lg text-text-secondary hover:text-text-primary hover:bg-surface-muted transition-colors flex items-center gap-1 border border-surface-border cursor-pointer"
             aria-label={t('nearby.pickFromMap', 'Haritadan Seç')}
@@ -548,7 +631,16 @@ export default function NearbyPage() {
           <NearbyLocationModal
             currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
             currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-            onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
+            initialFromGps={modalInitialFromGps}
+            onSelect={(lat, lon, isManualPick) =>
+              setOverrideLocation({
+                lat,
+                lon,
+                resetGen: getResetGeneration(),
+                consentGen: getConsentGeneration(),
+                source: isManualPick ? 'manual' : 'gps',
+              })
+            }
             onClose={() => setShowLocationModal(false)}
           />
         )}
@@ -702,7 +794,16 @@ export default function NearbyPage() {
           <NearbyLocationModal
             currentLat={effectiveLocation[0]}
             currentLon={effectiveLocation[1]}
-            onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
+            initialFromGps={modalInitialFromGps}
+            onSelect={(lat, lon, isManualPick) =>
+              setOverrideLocation({
+                lat,
+                lon,
+                resetGen: getResetGeneration(),
+                consentGen: getConsentGeneration(),
+                source: isManualPick ? 'manual' : 'gps',
+              })
+            }
             onClose={() => setShowLocationModal(false)}
           />
         )}
@@ -734,7 +835,16 @@ export default function NearbyPage() {
         <NearbyLocationModal
           currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
           currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-          onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
+          initialFromGps={modalInitialFromGps}
+          onSelect={(lat, lon, isManualPick) =>
+            setOverrideLocation({
+              lat,
+              lon,
+              resetGen: getResetGeneration(),
+              consentGen: getConsentGeneration(),
+              source: isManualPick ? 'manual' : 'gps',
+            })
+          }
           onClose={() => setShowLocationModal(false)}
         />
       )}

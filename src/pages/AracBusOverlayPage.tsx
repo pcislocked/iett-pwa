@@ -23,7 +23,7 @@ import { StopTimebar } from '@/components/StopTimebar'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { formatPlate } from '@/utils/plateUtils'
-import { subscribeAppReset } from '@/utils/appResetBus'
+import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 
 type ViewState =
   | 'booting'
@@ -31,6 +31,7 @@ type ViewState =
   | 'manual-submitting'
   | 'loading-data'
   | 'ready'
+  | 'reset'
   | 'error'
 
 
@@ -146,12 +147,14 @@ export default function AracBusOverlayPage() {
 
   const aliveRef = useRef(true)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const flowGenRef = useRef(0)
   const hasStartedFlowRef = useRef(false)
   const lastKapinoRef = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     aliveRef.current = true
     const unsubReset = subscribeAppReset(() => {
+      flowGenRef.current += 1
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
       if (kapino) clearAracSession(kapino)
@@ -164,12 +167,14 @@ export default function AracBusOverlayPage() {
       setServerTime(null)
       setInlineWarning(null)
       setFatalError(null)
-      setViewState('booting')
+      setViewState('reset')
     })
     return () => {
       aliveRef.current = false
+      flowGenRef.current += 1
       unsubReset()
       abortControllerRef.current?.abort()
+      abortControllerRef.current = null
       // Reset flow-start guards on unmount so React StrictMode remounts restart cleanly.
       hasStartedFlowRef.current = false
       lastKapinoRef.current = undefined
@@ -191,21 +196,40 @@ export default function AracBusOverlayPage() {
     return () => clearInterval(interval)
   }, [lastFetchTime, viewState])
 
-  const fetchCaptcha = useCallback(async (signal?: AbortSignal) => {
+  const fetchCaptcha = useCallback(async (signal?: AbortSignal, expectedFlowGen?: number, expectedResetGen?: number) => {
     const challenge = await api.arac.captcha({ signal })
-    if (!aliveRef.current || signal?.aborted) return challenge
+    if (
+      !aliveRef.current ||
+      signal?.aborted ||
+      (expectedFlowGen !== undefined && flowGenRef.current !== expectedFlowGen) ||
+      (expectedResetGen !== undefined && getResetGeneration() !== expectedResetGen)
+    ) {
+      return challenge
+    }
     setCaptchaId(challenge.captchaId)
     setCaptchaImage(challenge.captchaImageBase64)
     return challenge
   }, [])
 
-  const fetchBusData = useCallback(async (credentials: AracSessionCredentials, signal?: AbortSignal) => {
+  const fetchBusData = useCallback(async (
+    credentials: AracSessionCredentials,
+    signal?: AbortSignal,
+    expectedFlowGen?: number,
+    expectedResetGen?: number,
+  ) => {
     if (!kapino) return
     setFatalError(null)
     setViewState('loading-data')
     try {
       const res = await api.arac.detail(kapino, credentials, { signal })
-      if (!aliveRef.current || signal?.aborted) return
+      if (
+        !aliveRef.current ||
+        signal?.aborted ||
+        (expectedFlowGen !== undefined && flowGenRef.current !== expectedFlowGen) ||
+        (expectedResetGen !== undefined && getResetGeneration() !== expectedResetGen)
+      ) {
+        return
+      }
       setProfile(res.profile)
       setMissionsData(res.missions)
       setServerTime(res.server_time ?? null)
@@ -220,9 +244,16 @@ export default function AracBusOverlayPage() {
 
   const startFlow = useCallback(async (forceReconnect = false) => {
     abortControllerRef.current?.abort()
+    const myFlowGen = ++flowGenRef.current
+    const startResetGen = getResetGeneration()
     const controller = new AbortController()
     abortControllerRef.current = controller
     const { signal } = controller
+    const isStale = () =>
+      !aliveRef.current ||
+      signal.aborted ||
+      flowGenRef.current !== myFlowGen ||
+      getResetGeneration() !== startResetGen
 
     if (!kapino) {
       setViewState('error')
@@ -238,10 +269,10 @@ export default function AracBusOverlayPage() {
     const existing = forceReconnect ? null : loadAracSession(kapino)
     if (existing && existing.sessionId === kapino) {
       try {
-        await fetchBusData(existing, signal)
+        await fetchBusData(existing, signal, myFlowGen, startResetGen)
         return
       } catch (error) {
-        if (!aliveRef.current || signal.aborted) return
+        if (isStale()) return
         if (hasSessionError(error)) {
           clearAracSession(kapino)
           setInlineWarning(t('arac.sessionExpired', { defaultValue: 'Oturum süresi doldu. Yeniden captcha akışı başlatılıyor.' }))
@@ -255,8 +286,8 @@ export default function AracBusOverlayPage() {
     
     // Fallback if no valid session: fetch captcha and auto-submit if possible
     try {
-      const challenge = await fetchCaptcha(signal)
-      if (!aliveRef.current || signal.aborted) return
+      const challenge = await fetchCaptcha(signal, myFlowGen, startResetGen)
+      if (isStale()) return
       
       if (challenge.suggestedAnswer) {
         setViewState('manual-submitting') // Show loading while auto-submitting
@@ -265,9 +296,9 @@ export default function AracBusOverlayPage() {
           try {
             const currentChallenge = attempt === 0
               ? challenge
-              : await fetchCaptcha(signal) // 2. denemede yeni captcha al
+              : await fetchCaptcha(signal, myFlowGen, startResetGen) // 2. denemede yeni captcha al
       
-            if (!aliveRef.current || signal.aborted) return
+            if (isStale()) return
             const answer = currentChallenge.suggestedAnswer
             if (!answer) break // OCR başarısız, manual'e düş
       
@@ -276,26 +307,32 @@ export default function AracBusOverlayPage() {
               captchaAnswer: answer,
               kapino,
             }, { signal })
+            // Verify mount, cancellation, flow ownership, and reset generation BEFORE writing sessionStorage
+            if (isStale()) return
             const credentials = saveAracSession({
               sessionId: created.sessionId,
               sessionKey: created.sessionKey,
             }, kapino)
-            if (!aliveRef.current || signal.aborted) return
-            await fetchBusData(credentials, signal)
+            if (isStale()) {
+              clearAracSession(kapino)
+              return
+            }
+            await fetchBusData(credentials, signal, myFlowGen, startResetGen)
             return // Başarılı, çık
           } catch (err) {
-            if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
+            if (isStale() || (err instanceof Error && err.name === 'AbortError')) return
             // Devam et, bir sonraki denemeye geç
           }
         }
-        if (!aliveRef.current || signal.aborted) return
+        if (isStale()) return
         setInlineWarning(t('arac.autoCaptchaFailed', { defaultValue: 'Otomatik doğrulama başarısız oldu, lütfen manuel girin.' }))
       }
       
+      if (isStale()) return
       setManualAnswer('')
       setViewState('manual-required')
     } catch (error) {
-      if (!aliveRef.current || signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+      if (isStale() || (error instanceof Error && error.name === 'AbortError')) return
       setViewState('error')
       setFatalError(errorText(error, t))
     }
@@ -329,9 +366,16 @@ export default function AracBusOverlayPage() {
       return
     }
     abortControllerRef.current?.abort()
+    const myFlowGen = ++flowGenRef.current
+    const startResetGen = getResetGeneration()
     const controller = new AbortController()
     abortControllerRef.current = controller
     const { signal } = controller
+    const isStale = () =>
+      !aliveRef.current ||
+      signal.aborted ||
+      flowGenRef.current !== myFlowGen ||
+      getResetGeneration() !== startResetGen
 
     setFatalError(null)
     setViewState('manual-submitting')
@@ -342,20 +386,25 @@ export default function AracBusOverlayPage() {
         captchaAnswer: answer,
         kapino: kapino!,
       }, { signal })
+      // Verify mount, cancellation, flow ownership, and reset generation BEFORE writing sessionStorage
+      if (isStale()) return
       const credentials = saveAracSession({
         sessionId: created.sessionId,
         sessionKey: created.sessionKey,
       }, kapino!)
-      if (!aliveRef.current || signal.aborted) return
-      await fetchBusData(credentials, signal)
+      if (isStale()) {
+        clearAracSession(kapino!)
+        return
+      }
+      await fetchBusData(credentials, signal, myFlowGen, startResetGen)
     } catch (error) {
-      if (!aliveRef.current || signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+      if (isStale() || (error instanceof Error && error.name === 'AbortError')) return
       setViewState('manual-required')
       setInlineWarning(t('arac.captchaFailed', { defaultValue: 'Captcha doğrulanamadı: {{error}}', error: errorText(error, t) }))
       try {
-        await fetchCaptcha(signal)
+        await fetchCaptcha(signal, myFlowGen, startResetGen)
       } catch (captchaErr) {
-        if (!aliveRef.current || signal.aborted || (captchaErr instanceof Error && captchaErr.name === 'AbortError')) return
+        if (isStale() || (captchaErr instanceof Error && captchaErr.name === 'AbortError')) return
         setViewState('error')
         setFatalError(errorText(captchaErr, t))
       }
@@ -364,13 +413,23 @@ export default function AracBusOverlayPage() {
 
   const handleManualRefreshCaptcha = useCallback(async () => {
     abortControllerRef.current?.abort()
+    const myFlowGen = ++flowGenRef.current
+    const startResetGen = getResetGeneration()
     const controller = new AbortController()
     abortControllerRef.current = controller
     setInlineWarning(null)
     try {
-      await fetchCaptcha(controller.signal)
+      await fetchCaptcha(controller.signal, myFlowGen, startResetGen)
     } catch (error) {
-      if (!aliveRef.current || controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+      if (
+        !aliveRef.current ||
+        controller.signal.aborted ||
+        flowGenRef.current !== myFlowGen ||
+        getResetGeneration() !== startResetGen ||
+        (error instanceof Error && error.name === 'AbortError')
+      ) {
+        return
+      }
       setInlineWarning(errorText(error, t))
     }
   }, [fetchCaptcha, t])
@@ -450,6 +509,23 @@ export default function AracBusOverlayPage() {
               </p>
               <p className="text-xs text-text-secondary mt-1">{t('arac.stayOnPage', { defaultValue: 'İşlem tamamlanana kadar sayfada kalabilirsiniz.' })}</p>
             </div>
+          </div>
+        )}
+
+        {viewState === 'reset' && (
+          <div className="p-4 flex flex-col items-start gap-3" data-testid="arac-reset-state">
+            <p className="text-sm text-text-primary font-medium">
+              {t('arac.sessionResetMessage', {
+                defaultValue: 'Oturum verileri sıfırlandı. Yeniden bağlanmak için Yenile düğmesine basın.',
+              })}
+            </p>
+            <button
+              type="button"
+              onClick={() => void startFlow(true)}
+              className="metro-tilt px-3 py-1.5 text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white rounded-lg"
+            >
+              {t('arac.reconnect', { defaultValue: 'Yeniden Bağlan' })}
+            </button>
           </div>
         )}
 

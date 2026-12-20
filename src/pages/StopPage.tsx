@@ -33,6 +33,7 @@ import {
 } from '@/hooks/useKioskMode'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import { isUkRoute, formatUkArrivalLabel, shouldLockStopForUk, UK_TRIP_LABELS } from '@/utils/ukRouteRules'
 
 
@@ -212,61 +213,12 @@ function BusDetailSheet({
   })
 
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<Element | null>(null)
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    previouslyFocused.current = document.activeElement
-
-    const timer = setTimeout(() => {
-      if (dialogRef.current) {
-        dialogRef.current.focus()
-      }
-    }, 50)
-    return () => {
-      clearTimeout(timer)
-      if (previouslyFocused.current instanceof HTMLElement) {
-        previouslyFocused.current.focus()
-      }
-    }
-  }, [])
-
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onClose()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-
-      if (!dialogRef.current.contains(document.activeElement)) {
-        e.preventDefault()
-        first.focus()
-        return
-      }
-
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
-      }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onClose])
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: closeBtnRef,
+    onEscape: onClose,
+  })
 
   // Prefer live position from ntcapi ybs arrival; fall back to fleet-store busPos.
   const effectiveLat = arrival.lat ?? busPos?.latitude ?? null
@@ -371,9 +323,11 @@ function BusDetailSheet({
               )}
             </div>
             <button
+              ref={closeBtnRef}
+              type="button"
               onClick={onClose}
               aria-label={t('common.close', { defaultValue: 'Kapat' })}
-              className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+              className="p-1.5 text-text-muted hover:text-text-secondary shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

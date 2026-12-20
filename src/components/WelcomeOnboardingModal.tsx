@@ -219,7 +219,7 @@ export default function WelcomeOnboardingModal({
       >
         <div className="flex items-center justify-between gap-2">
           {step === 1 ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-tight px-2.5 py-0.5 rounded-full bg-brand-600/20 text-brand-400 border border-brand-500/30">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-tight px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-900 border border-brand-300 dark:bg-brand-600/20 dark:text-brand-300 dark:border-brand-500/30">
               <AppLogo className="w-4 h-4 shrink-0" /> {t('onboarding.badge')}
             </span>
           ) : (
