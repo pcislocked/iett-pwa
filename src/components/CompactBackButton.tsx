@@ -5,7 +5,7 @@ import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 export interface CompactBackButtonProps {
   testId?: string
   className?: string
-  /** When true (e.g. detail views like RoutePage / MetrobusPage / UzuncayirPage), always render regardless of AppBar visibility. */
+  /** Always render on detail views, regardless of AppBar visibility. */
   alwaysShow?: boolean
 }
 

@@ -21,7 +21,8 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { triggerHaptic } from '@/utils/haptics'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { isMetrobusRoute } from '@/utils/metrobusRules'
-import { isUkRoute } from '@/utils/ukRouteRules'
+import { getUkRingLeg, getUkTripLabel, isUkRingBus, isUkRoute, selectUkLoopStops, UK_TURNAROUND_STOP_CODES } from '@/utils/ukRouteRules'
+import UkTimetableView from '@/components/UkTimetableView'
 
 const busIconG = L.divIcon({
   className: '',
@@ -362,7 +363,8 @@ export default function RoutePage() {
     setActiveVariant(variantCode)
   }, [prefs.hapticFeedback])
 
-  const { data: buses, stale } = useRouteBuses(hatKodu ?? '')
+  const { data: routeBuses, stale } = useRouteBuses(hatKodu ?? '')
+  const buses = useMemo(() => isUk ? routeBuses?.filter(isUkRingBus) : routeBuses, [routeBuses, isUk])
 
   const stopsFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.stops(hatKodu ?? '', { signal }), [hatKodu])
   const scheduleFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.schedule(hatKodu ?? '', { signal }), [hatKodu])
@@ -426,10 +428,19 @@ export default function RoutePage() {
     return seqs
   }, [buses, effectiveDir])
 
-  const stopsForMap = stopsForDir
+  // Keep the return to Kadıköy in the list, but draw that platform only once.
+  const stopsForList = useMemo(
+    () => isUk ? selectUkLoopStops(stops ?? []) : stopsForDir,
+    [isUk, stops, stopsForDir],
+  )
+  const stopsForMap = useMemo(() => {
+    if (!isUk) return stopsForList
+    const located = stopsForList.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
+    return [...new Map(located.map((s) => [s.stop_code, s])).values()]
+  }, [isUk, stopsForList])
 
   const { isFavorite, toggle } = useFavorites()
-  const routeName = metadata?.[0]?.full_name ?? hatKodu ?? ''
+  const routeName = isUk ? getUkTripLabel('full_ring') : metadata?.[0]?.full_name ?? hatKodu ?? ''
   const favItem = useMemo(() => ({ kind: 'route' as const, hat_kodu: hatKodu ?? '', name: routeName }), [hatKodu, routeName])
   const favorited = isFavorite(favItem)
 
@@ -466,9 +477,14 @@ export default function RoutePage() {
     )
   }
 
-  const center: [number, number] = buses?.[0]
-    ? [buses[0].latitude, buses[0].longitude]
-    : [41.015, 28.98]
+  // Leaflet keeps its initial center even when a slow route query finishes.
+  const center: [number, number] = isUk
+    ? [41.0, 29.04]
+    : buses?.[0] ? [buses[0].latitude, buses[0].longitude] : [41.015, 28.98]
+  const ukLegs = {
+    to: { label: t('routes.ukToUzuncayir'), color: '#2563eb', icon: busIconG },
+    from: { label: t('routes.ukFromUzuncayir'), color: '#f59e0b', icon: busIconD },
+  }
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'schedule', label: t('routes.timetable') },
@@ -524,19 +540,14 @@ export default function RoutePage() {
           </div>}
         </div>
 
-        {/* Special-page banner link (never replaces standard RoutePage) */}
-        {!isKiosk && (isMetrobus || isUk) && (
+        {!isKiosk && isMetrobus && (
           <div className="border-t border-surface-border/70 bg-surface-muted/40">
             <div className="max-w-2xl mx-auto px-4 py-2 flex items-center justify-between gap-2 text-xs">
               <Link
-                to={isMetrobus ? '/metrobus' : '/uzuncayir'}
+                to="/metrobus"
                 className="w-full flex items-center justify-between gap-2 text-[var(--wp-accent)] hover:underline font-semibold"
               >
-                <span>
-                  {isMetrobus
-                    ? t('routes.metrobusSpecialBanner', { defaultValue: 'Metrobüs özel sayfası var' })
-                    : t('routes.ukSpecialBanner', { defaultValue: 'UK özel sayfası var (test)' })}
-                </span>
+                <span>{t('routes.metrobusSpecialBanner')}</span>
                 <span aria-hidden="true">→</span>
               </Link>
             </div>
@@ -575,27 +586,41 @@ export default function RoutePage() {
       <div className="max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
 
         {/* Timetable tab */}
-        {tab === 'schedule' && (
+        {tab === 'schedule' && (isUk ? (
+          <UkTimetableView
+            schedule={schedule ?? null}
+            scheduleError={scheduleError ? String(scheduleError) : null}
+            onRetry={refreshSchedule}
+          />
+        ) : (
           <TimetableView schedule={schedule ?? null} scheduleError={scheduleError ? String(scheduleError) : null} onRetry={refreshSchedule} metadata={metadata ?? null} stops={stops ?? null} hatKodu={hatKodu} onSelectVariant={handleSelectVariant} />
-        )}
+        ))}
 
         {/* Map tab */}
         {tab === 'map' && (
           <div className="flex flex-col gap-2">
-            {/* Direction pills — map tab, Metro flat */}
-            {/* Variant Select */}
-            <div className="px-1 mt-2 relative z-[9999]">
-              <VariantSelect
-                metadata={metadata ?? null}
-                stopsDirections={stopsDirections}
-                selectedDirection={effectiveDir}
-                selectedVariant={effectiveVariant}
-                stops={stops ?? null}
-                onChange={handleChangeVariant}
-              />
-            </div>
-            {/* Bus direction legend */}
-            {buses && buses.length > 0 && (
+            {isUk ? (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 py-2 text-sm text-text-secondary">
+                {Object.entries(ukLegs).map(([leg, { color, label }]) => (
+                  <span key={leg} className="flex items-center gap-1.5">
+                    <span className="size-3 rounded-full shrink-0 border border-white/40" style={{ background: color }} />
+                    {label}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <div className="px-1 mt-2 relative z-[9999]">
+                <VariantSelect
+                  metadata={metadata ?? null}
+                  stopsDirections={stopsDirections}
+                  selectedDirection={effectiveDir}
+                  selectedVariant={effectiveVariant}
+                  stops={stops ?? null}
+                  onChange={handleChangeVariant}
+                />
+              </div>
+            )}
+            {!isUk && buses && buses.length > 0 && (
               <div className="flex items-center gap-4 px-1">
                 {[...new Map(buses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
                   <div key={b.direction_letter} className="flex items-center gap-1.5">
@@ -642,24 +667,28 @@ export default function RoutePage() {
                     eventHandlers={{ click: () => { navigate(`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`) } }}
                   />
                 ))}
-                {buses
-                  ?.filter((b) => {
-                    if (effectiveDir && b.direction_letter !== effectiveDir) return false
-                    if (effectiveVariant && b.route_code && b.route_code.includes('_') && b.route_code !== effectiveVariant) return false
-                    return true
-                  })
-                  .map((b) => (
+                {buses?.map((b) => {
+                  if (!isUk && effectiveDir && b.direction_letter !== effectiveDir) return null
+                  if (!isUk && effectiveVariant && b.route_code?.includes('_') && b.route_code !== effectiveVariant) return null
+                  const leg = isUk ? getUkRingLeg(b.stop_sequence, stopsForList) : null
+                  const icon = isUk
+                    ? (leg ? ukLegs[leg].icon : busIconUnknown)
+                    : b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown
+                  const label = isUk ? (leg ? ukLegs[leg].label : t('common.unknown')) : b.direction
+                  return (
                     <Marker
                       key={b.kapino}
                       position={[b.latitude, b.longitude]}
-                      icon={b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown}
+                      icon={icon}
+                      title={isUk ? label ?? undefined : undefined}
                     >
                       <Popup>
                         <strong>{b.kapino}</strong><br />
-                        {b.direction}
+                        {label}
                       </Popup>
                     </Marker>
-                  ))}
+                  )
+                })}
               </MapContainer>
             </div>
           </div>
@@ -668,18 +697,18 @@ export default function RoutePage() {
         {/* Stops tab */}
         {tab === 'stops' && (
           <div className="flex flex-col gap-1">
-            {/* Direction filter pills — stops tab, Metro flat */}
-            {/* Variant Select */}
-            <div className="px-1 mt-1 relative z-[9999]">
-              <VariantSelect
-                metadata={metadata ?? null}
-                stopsDirections={stopsDirections}
-                selectedDirection={effectiveDir}
-                selectedVariant={effectiveVariant}
-                stops={stops ?? null}
-                onChange={handleChangeVariant}
-              />
-            </div>
+            {!isUk && (
+              <div className="px-1 mt-1 relative z-[9999]">
+                <VariantSelect
+                  metadata={metadata ?? null}
+                  stopsDirections={stopsDirections}
+                  selectedDirection={effectiveDir}
+                  selectedVariant={effectiveVariant}
+                  stops={stops ?? null}
+                  onChange={handleChangeVariant}
+                />
+              </div>
+            )}
             {!stops && !stopsError && (
               <div className="flex flex-col gap-2">
                 {[...Array(6)].map((_, i) => (
@@ -690,7 +719,7 @@ export default function RoutePage() {
             {!stops && stopsError && (
               <ErrorRetry message={t('common.error', 'Durak listesi yüklenemedi')} onRetry={refreshStops} />
             )}
-            {stops?.length === 0 && (
+            {stops && stopsForList.length === 0 && (
               <div className="flex flex-col items-center justify-center py-16 text-text-muted">
                 <svg className="w-10 h-10 mb-2 opacity-40" fill="none" viewBox="0 0 24 24"
                      stroke="currentColor" strokeWidth={1.5}>
@@ -702,17 +731,22 @@ export default function RoutePage() {
                 <p className="text-sm">{t('common.noData')}</p>
               </div>
             )}
-            {stopsForDir.map((s) => (
+            {stopsForList.map((s, index) => (
               <Link
-                key={`${s.direction}-${s.stop_code}`}
+                key={`${s.direction}-${s.stop_code}-${s.sequence}`}
                 to={`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`}
                 className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
               >
                 <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">
-                  {s.sequence}
+                  {isUk ? index + 1 : s.sequence}
                 </span>
-                <span className="flex-1 text-sm text-text-primary truncate">{s.stop_name}</span>
-                {busAtSequence.has(s.sequence) && (
+                <span className="flex-1 min-w-0 text-sm text-text-primary">
+                  <span className="block truncate">{s.stop_name}</span>
+                  {isUk && UK_TURNAROUND_STOP_CODES.has(s.stop_code) && (
+                    <span className="text-xs font-semibold text-amber-800 dark:text-amber-400">{t('routes.ukTurnaround')}</span>
+                  )}
+                </span>
+                {!isUk && busAtSequence.has(s.sequence) && (
                   <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
                         style={{ background: effectiveDir === 'D' ? '#f59e0b' : '#2563eb' }} />
                 )}

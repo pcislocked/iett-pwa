@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import i18n from 'i18next'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
+import { METROBUS_LINES, METROBUS_STATIONS } from '@/data/metrobusCorridor'
 import MetrobusPage from '@/pages/MetrobusPage'
 
-function StopDestination() {
+function Destination() {
   return <p>{useLocation().pathname}</p>
 }
 
@@ -17,7 +18,8 @@ function renderCorridor(entry = '/metrobus') {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/metrobus" element={<MetrobusPage />} />
-          <Route path="/stops/:dcode" element={<StopDestination />} />
+          <Route path="/stops/:dcode" element={<Destination />} />
+          <Route path="/routes/:code" element={<Destination />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -25,7 +27,67 @@ function renderCorridor(entry = '/metrobus') {
 }
 
 describe('Metrobüs corridor', () => {
+  beforeEach(() => {
+    const names: Record<number, string> = {
+      1: 'B.SONDURAK', 2: 'Beykent', 12: 'Avcılar Merkez', 38: '15 TEMMUZ ŞEHİTLER KÖPRÜSÜ', 44: 'SÖĞÜTLÜÇEŞME',
+    }
+    vi.spyOn(api.routes, 'stops').mockResolvedValue(METROBUS_STATIONS.map(({ index, platformCodes }) => ({
+      route_code: '34G_G_D0', direction: 'G', sequence: index, stop_code: platformCodes[1],
+      stop_name: names[index] ?? `Durak ${index}`, latitude: 41, longitude: 29, district: null,
+    })))
+  })
   afterEach(() => vi.restoreAllMocks())
+
+  it('loads names once from 34G, including the complete name of the bridge stop', async () => {
+    renderCorridor()
+    expect(await screen.findByText('15 TEMMUZ ŞEHİTLER KÖPRÜSÜ')).toBeInTheDocument()
+    expect(api.routes.stops).toHaveBeenCalledTimes(1)
+    expect(api.routes.stops).toHaveBeenCalledWith('34G', expect.objectContaining({ signal: expect.anything() }))
+  })
+
+  it('keeps platforms available by code and retries a failed stop lookup', async () => {
+    vi.mocked(api.routes.stops).mockRejectedValueOnce(new Error('offline'))
+    renderCorridor()
+    expect(await screen.findByText('900071 / 900072')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Tekrar Dene', { selector: 'button' }))
+    expect(await screen.findByText('15 TEMMUZ ŞEHİTLER KÖPRÜSÜ')).toBeInTheDocument()
+    expect(screen.queryByText('900071 / 900072')).toBeNull()
+  })
+
+  it('lists every route on the fourth tab independently of stop filters and timetable data', async () => {
+    const summary = vi.spyOn(api.metrobus, 'summary')
+    renderCorridor()
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Duraklar', 'Sefer Sıklığı', 'Duyurular', 'Hatlar',
+    ])
+    expect(screen.getByRole('tab', { name: 'Duraklar' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('checkbox', { name: '34AS' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Hatlar' }))
+    expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(
+      METROBUS_LINES.map(line => `/routes/${line.code}`),
+    )
+    expect(summary).not.toHaveBeenCalled()
+    const row = await screen.findByRole('link', { name: /34AS Avcılar Merkez ↔ SÖĞÜTLÜÇEŞME/ })
+    fireEvent.click(row)
+    expect(screen.getByText('/routes/34AS')).toBeInTheDocument()
+  })
+
+  it('still expands frequency windows into direct route links', async () => {
+    vi.spyOn(api.metrobus, 'summary').mockResolvedValue({
+      day_type: 'H', generated_at: '', server_time: '', lines: [], announcements: [],
+      regimes: [{
+        id: 'night', label: 'Gece işletmesi', start_time: '01:00', end_time: '05:00',
+        active_lines: ['34G'], is_active_now: false, is_night: true,
+        min_interval_min: 4, max_interval_min: 8,
+        line_frequencies: [{ route_code: '34G', min_interval_min: 4, max_interval_min: 8, trip_count: 40 }],
+      }],
+    })
+    renderCorridor('/metrobus?tab=frequency')
+    fireEvent.click(await screen.findByRole('button', { name: /Gece işletmesi/ }))
+    const link = screen.getByRole('link', { name: /34G/ })
+    expect(link).toHaveTextContent('4–8 dk')
+    expect(link).toHaveAttribute('href', '/routes/34G')
+  })
 
   it('keeps timetable links out of the filters when toggling through one selected line', () => {
     renderCorridor()
@@ -59,7 +121,7 @@ describe('Metrobüs corridor', () => {
     renderCorridor()
     fireEvent.click(screen.getByRole('checkbox', { name: '34AS' }))
     expect(arrivals).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByText('Avcılar Merkez'))
+    fireEvent.click(await screen.findByText('Avcılar Merkez'))
     const station = within(screen.getByRole('group', { name: /Avcılar Merkez/ }))
     expect(station.getByText('34G · 34BZ · 34AS · 34C · 34B · 34 · 34T')).toBeInTheDocument()
     expect(station.queryByRole('link')).toBeNull()
@@ -84,6 +146,7 @@ describe('Metrobüs corridor', () => {
     await i18n.changeLanguage('ku')
     try {
       renderCorridor('/metrobus?station=2')
+      await screen.findByText('Beykent')
       expect(detail).not.toHaveBeenCalled()
       expect(arrivals).toHaveBeenCalledTimes(2)
       const signals = arrivals.mock.calls.map(([, , init]) => init?.signal)

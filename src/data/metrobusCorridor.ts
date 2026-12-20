@@ -1,8 +1,6 @@
 /**
- * Official 44-station Istanbul Metrobüs corridor (West -> East: Beylikdüzü -> Söğütlüçeşme)
- * and the 10 active 34xx IETT Metrobüs lines verified against live IETT data.
- *
- * Kept static for 0 ms corridor rendering with zero upfront API fan-out.
+ * Fixed corridor geometry, platform pairs and transfers. Station and terminal
+ * names come from the full-length 34G route, keyed by İETT stop code.
  */
 
 export type MetrobusSide = 'EU' | 'AS'
@@ -10,10 +8,8 @@ export type MetrobusSide = 'EU' | 'AS'
 export interface MetrobusStation {
   /** 1-based station order from Beylikdüzü Sondurak (1) to Söğütlüçeşme (44). */
   index: number
-  name: string
-  shortName: string
   side: MetrobusSide
-  /** True when one or more 34xx lines start or terminate at this station. */
+  /** True when one or more lines start or terminate at this station. */
   isTerminalHub: boolean
   /** Paired 900xxx platform codes: [europeBound (900xx1), anatoliaBound (900xx2)]. */
   platformCodes: [string, string]
@@ -25,8 +21,6 @@ export interface MetrobusLineSpec {
   code: string
   fromIndex: number
   toIndex: number
-  fromName: string
-  toName: string
   color: string
   /** True for 34G (24h / night full-corridor line). */
   isNightCapable?: boolean
@@ -72,62 +66,62 @@ export const RAIL_LINE_STYLES: Readonly<Record<string, RailBadgeStyle>> = {
 }
 
 export const METROBUS_STATIONS: readonly MetrobusStation[] = [
-  { index: 1,  name: 'Beylikdüzü Sondurak (TÜYAP)', shortName: 'Beylikdüzü (TÜYAP)', side: 'EU', isTerminalHub: true,  platformCodes: ['900441', '900442'] },
-  { index: 2,  name: 'Beykent',                     shortName: 'Beykent',            side: 'EU', isTerminalHub: false, platformCodes: ['900431', '900432'] },
-  { index: 3,  name: 'Cumhuriyet Mahallesi',        shortName: 'Cumhuriyet Mah.',    side: 'EU', isTerminalHub: false, platformCodes: ['900421', '900422'] },
-  { index: 4,  name: 'Beylikdüzü Belediye',         shortName: 'Beylikdüzü Bel.',    side: 'EU', isTerminalHub: false, platformCodes: ['900411', '900412'] },
-  { index: 5,  name: 'Beylikdüzü',                  shortName: 'Beylikdüzü',         side: 'EU', isTerminalHub: false, platformCodes: ['900401', '900402'] },
-  { index: 6,  name: 'Güzelyurt',                   shortName: 'Güzelyurt',          side: 'EU', isTerminalHub: false, platformCodes: ['900391', '900392'] },
-  { index: 7,  name: 'Haramidere',                  shortName: 'Haramidere',         side: 'EU', isTerminalHub: false, platformCodes: ['900381', '900382'] },
-  { index: 8,  name: 'Haramidere Sanayi',           shortName: 'Haramidere Sanayi',  side: 'EU', isTerminalHub: false, platformCodes: ['900371', '900372'] },
-  { index: 9,  name: 'Saadetdere Mahallesi',        shortName: 'Saadetdere Mah.',    side: 'EU', isTerminalHub: false, platformCodes: ['900361', '900362'] },
-  { index: 10, name: 'Mustafa Kemal Paşa',          shortName: 'Mustafa Kemal Paşa', side: 'EU', isTerminalHub: false, platformCodes: ['900351', '900352'] },
-  { index: 11, name: 'Cihangir – Üniversite Mah.',  shortName: 'Cihangir – Üniv.',   side: 'EU', isTerminalHub: false, platformCodes: ['900341', '900342'] },
-  { index: 12, name: 'Avcılar Merkez – Üniv. Kampüsü', shortName: 'Avcılar Merkez',  side: 'EU', isTerminalHub: true,  platformCodes: ['900331', '900332'] },
-  { index: 13, name: 'Şükrübey',                    shortName: 'Şükrübey',           side: 'EU', isTerminalHub: false, platformCodes: ['900321', '900322'] },
-  { index: 14, name: 'İBB Sosyal Tesisleri',        shortName: 'İBB Sosyal Tes.',    side: 'EU', isTerminalHub: false, platformCodes: ['900311', '900312'] },
-  { index: 15, name: 'Küçükçekmece',                shortName: 'Küçükçekmece',       side: 'EU', isTerminalHub: false, platformCodes: ['900301', '900302'], transfers: ['B1'] },
-  { index: 16, name: 'Cennet Mahallesi',            shortName: 'Cennet Mah.',        side: 'EU', isTerminalHub: false, platformCodes: ['900291', '900292'] },
-  { index: 17, name: 'Florya',                      shortName: 'Florya',             side: 'EU', isTerminalHub: false, platformCodes: ['900281', '900282'] },
-  { index: 18, name: 'Beşyol',                      shortName: 'Beşyol',             side: 'EU', isTerminalHub: false, platformCodes: ['900271', '900272'] },
-  { index: 19, name: 'Sefaköy',                     shortName: 'Sefaköy',            side: 'EU', isTerminalHub: false, platformCodes: ['900261', '900262'] },
-  { index: 20, name: 'Yenibosna',                   shortName: 'Yenibosna',          side: 'EU', isTerminalHub: false, platformCodes: ['900251', '900252'], transfers: ['M1A', 'M9'] },
-  { index: 21, name: 'Şirinevler',                  shortName: 'Şirinevler',         side: 'EU', isTerminalHub: false, platformCodes: ['900241', '900242'], transfers: ['M1A'] },
-  { index: 22, name: 'Bahçelievler',                shortName: 'Bahçelievler',       side: 'EU', isTerminalHub: false, platformCodes: ['900231', '900232'], transfers: ['M1A'] },
-  { index: 23, name: 'İncirli – Ömür',              shortName: 'İncirli – Ömür',     side: 'EU', isTerminalHub: false, platformCodes: ['900221', '900222'], transfers: ['M1A', 'M3'] },
-  { index: 24, name: 'Zeytinburnu',                 shortName: 'Zeytinburnu',        side: 'EU', isTerminalHub: false, platformCodes: ['900211', '900212'], transfers: ['M1A', 'T1'] },
-  { index: 25, name: 'Merter',                      shortName: 'Merter',             side: 'EU', isTerminalHub: false, platformCodes: ['900201', '900202'], transfers: ['M1A'] },
-  { index: 26, name: 'Cevizlibağ',                  shortName: 'Cevizlibağ',         side: 'EU', isTerminalHub: true,  platformCodes: ['900191', '900192'], transfers: ['T1'] },
-  { index: 27, name: 'Topkapı – Şht. Mustafa Cambaz', shortName: 'Topkapı',          side: 'EU', isTerminalHub: true,  platformCodes: ['900181', '900182'], transfers: ['T1', 'T4'] },
-  { index: 28, name: 'Bayrampaşa – Maltepe',        shortName: 'Bayrampaşa–Maltepe', side: 'EU', isTerminalHub: false, platformCodes: ['900171', '900172'] },
-  { index: 29, name: 'Edirnekapı',                  shortName: 'Edirnekapı',         side: 'EU', isTerminalHub: false, platformCodes: ['900161', '900162'], transfers: ['T4'] },
-  { index: 30, name: 'Ayvansaray – Eyüpsultan',     shortName: 'Ayvansaray',         side: 'EU', isTerminalHub: false, platformCodes: ['900151', '900152'] },
-  { index: 31, name: 'Halıcıoğlu',                  shortName: 'Halıcıoğlu',         side: 'EU', isTerminalHub: false, platformCodes: ['900141', '900142'] },
-  { index: 32, name: 'Okmeydanı',                   shortName: 'Okmeydanı',          side: 'EU', isTerminalHub: false, platformCodes: ['900131', '900132'] },
-  { index: 33, name: 'Darülaceze – PERPA',          shortName: 'Darülaceze–PERPA',   side: 'EU', isTerminalHub: false, platformCodes: ['900121', '900122'] },
-  { index: 34, name: 'Okmeydanı Hastane',           shortName: 'Okmeydanı Hast.',    side: 'EU', isTerminalHub: false, platformCodes: ['900111', '900112'] },
-  { index: 35, name: 'Çağlayan',                    shortName: 'Çağlayan',           side: 'EU', isTerminalHub: false, platformCodes: ['900101', '900102'] },
-  { index: 36, name: 'Mecidiyeköy',                 shortName: 'Mecidiyeköy',        side: 'EU', isTerminalHub: false, platformCodes: ['900091', '900092'], transfers: ['M2', 'M7'] },
-  { index: 37, name: 'Zincirlikuyu',                shortName: 'Zincirlikuyu',       side: 'EU', isTerminalHub: true,  platformCodes: ['900081', '900082'], transfers: ['M2', 'M11'] },
-  { index: 38, name: '15 Temmuz Şehitler Köprüsü',  shortName: '15 Temmuz Köprüsü',  side: 'AS', isTerminalHub: false, platformCodes: ['900071', '900072'] },
-  { index: 39, name: 'Burhaniye',                   shortName: 'Burhaniye',          side: 'AS', isTerminalHub: false, platformCodes: ['900061', '900062'] },
-  { index: 40, name: 'Altunizade',                  shortName: 'Altunizade',         side: 'AS', isTerminalHub: false, platformCodes: ['900051', '900052'], transfers: ['M5'] },
-  { index: 41, name: 'Acıbadem',                    shortName: 'Acıbadem',           side: 'AS', isTerminalHub: false, platformCodes: ['900041', '900042'] },
-  { index: 42, name: 'Uzunçayır',                   shortName: 'Uzunçayır',          side: 'AS', isTerminalHub: true,  platformCodes: ['900031', '900032'], transfers: ['M4'] },
-  { index: 43, name: 'Fikirtepe',                   shortName: 'Fikirtepe',          side: 'AS', isTerminalHub: false, platformCodes: ['900021', '900022'] },
-  { index: 44, name: 'Söğütlüçeşme',                shortName: 'Söğütlüçeşme',       side: 'AS', isTerminalHub: true,  platformCodes: ['900011', '900012'], transfers: ['B1', 'YHT'] },
+  { index: 1,  side: 'EU', isTerminalHub: true,  platformCodes: ['900441', '900442'] },
+  { index: 2,  side: 'EU', isTerminalHub: false, platformCodes: ['900431', '900432'] },
+  { index: 3,  side: 'EU', isTerminalHub: false, platformCodes: ['900421', '900422'] },
+  { index: 4,  side: 'EU', isTerminalHub: false, platformCodes: ['900411', '900412'] },
+  { index: 5,  side: 'EU', isTerminalHub: false, platformCodes: ['900401', '900402'] },
+  { index: 6,  side: 'EU', isTerminalHub: false, platformCodes: ['900391', '900392'] },
+  { index: 7,  side: 'EU', isTerminalHub: false, platformCodes: ['900381', '900382'] },
+  { index: 8,  side: 'EU', isTerminalHub: false, platformCodes: ['900371', '900372'] },
+  { index: 9,  side: 'EU', isTerminalHub: false, platformCodes: ['900361', '900362'] },
+  { index: 10, side: 'EU', isTerminalHub: false, platformCodes: ['900351', '900352'] },
+  { index: 11, side: 'EU', isTerminalHub: false, platformCodes: ['900341', '900342'] },
+  { index: 12, side: 'EU', isTerminalHub: true,  platformCodes: ['900331', '900332'] },
+  { index: 13, side: 'EU', isTerminalHub: false, platformCodes: ['900321', '900322'] },
+  { index: 14, side: 'EU', isTerminalHub: false, platformCodes: ['900311', '900312'] },
+  { index: 15, side: 'EU', isTerminalHub: false, platformCodes: ['900301', '900302'], transfers: ['B1'] },
+  { index: 16, side: 'EU', isTerminalHub: false, platformCodes: ['900291', '900292'] },
+  { index: 17, side: 'EU', isTerminalHub: false, platformCodes: ['900281', '900282'] },
+  { index: 18, side: 'EU', isTerminalHub: false, platformCodes: ['900271', '900272'] },
+  { index: 19, side: 'EU', isTerminalHub: false, platformCodes: ['900261', '900262'] },
+  { index: 20, side: 'EU', isTerminalHub: false, platformCodes: ['900251', '900252'], transfers: ['M1A', 'M9'] },
+  { index: 21, side: 'EU', isTerminalHub: false, platformCodes: ['900241', '900242'], transfers: ['M1A'] },
+  { index: 22, side: 'EU', isTerminalHub: false, platformCodes: ['900231', '900232'], transfers: ['M1A'] },
+  { index: 23, side: 'EU', isTerminalHub: false, platformCodes: ['900221', '900222'], transfers: ['M1A', 'M3'] },
+  { index: 24, side: 'EU', isTerminalHub: false, platformCodes: ['900211', '900212'], transfers: ['M1A', 'T1'] },
+  { index: 25, side: 'EU', isTerminalHub: false, platformCodes: ['900201', '900202'], transfers: ['M1A'] },
+  { index: 26, side: 'EU', isTerminalHub: true,  platformCodes: ['900191', '900192'], transfers: ['T1'] },
+  { index: 27, side: 'EU', isTerminalHub: true,  platformCodes: ['900181', '900182'], transfers: ['T1', 'T4'] },
+  { index: 28, side: 'EU', isTerminalHub: false, platformCodes: ['900171', '900172'] },
+  { index: 29, side: 'EU', isTerminalHub: false, platformCodes: ['900161', '900162'], transfers: ['T4'] },
+  { index: 30, side: 'EU', isTerminalHub: false, platformCodes: ['900151', '900152'] },
+  { index: 31, side: 'EU', isTerminalHub: false, platformCodes: ['900141', '900142'] },
+  { index: 32, side: 'EU', isTerminalHub: false, platformCodes: ['900131', '900132'] },
+  { index: 33, side: 'EU', isTerminalHub: false, platformCodes: ['900121', '900122'] },
+  { index: 34, side: 'EU', isTerminalHub: false, platformCodes: ['900111', '900112'] },
+  { index: 35, side: 'EU', isTerminalHub: false, platformCodes: ['900101', '900102'] },
+  { index: 36, side: 'EU', isTerminalHub: false, platformCodes: ['900091', '900092'], transfers: ['M2', 'M7'] },
+  { index: 37, side: 'EU', isTerminalHub: true,  platformCodes: ['900081', '900082'], transfers: ['M2', 'M11'] },
+  { index: 38, side: 'AS', isTerminalHub: false, platformCodes: ['900071', '900072'] },
+  { index: 39, side: 'AS', isTerminalHub: false, platformCodes: ['900061', '900062'] },
+  { index: 40, side: 'AS', isTerminalHub: false, platformCodes: ['900051', '900052'], transfers: ['M5'] },
+  { index: 41, side: 'AS', isTerminalHub: false, platformCodes: ['900041', '900042'] },
+  { index: 42, side: 'AS', isTerminalHub: true,  platformCodes: ['900031', '900032'], transfers: ['M4'] },
+  { index: 43, side: 'AS', isTerminalHub: false, platformCodes: ['900021', '900022'] },
+  { index: 44, side: 'AS', isTerminalHub: true,  platformCodes: ['900011', '900012'], transfers: ['B1', 'YHT'] },
 ]
 
 // Static canonical order: widest / highest-frequency backbone (34G) on the left -> rarest (34T, 34U) on the right
 export const METROBUS_LINES: readonly MetrobusLineSpec[] = [
-  { code: '34G',  fromIndex: 1,  toIndex: 44, fromName: 'Beylikdüzü',   toName: 'Söğütlüçeşme', color: '#a855f7', isNightCapable: true },
-  { code: '34BZ', fromIndex: 1,  toIndex: 37, fromName: 'Beylikdüzü',   toName: 'Zincirlikuyu', color: '#00AFF0' },
-  { code: '34AS', fromIndex: 12, toIndex: 44, fromName: 'Avcılar',      toName: 'Söğütlüçeşme', color: '#fbbf24' },
-  { code: '34C',  fromIndex: 1,  toIndex: 26, fromName: 'Beylikdüzü',   toName: 'Cevizlibağ',   color: '#10b981' },
-  { code: '34Z',  fromIndex: 37, toIndex: 44, fromName: 'Zincirlikuyu', toName: 'Söğütlüçeşme', color: '#ec4899' },
-  { code: '34B',  fromIndex: 1,  toIndex: 12, fromName: 'Beylikdüzü',   toName: 'Avcılar',      color: '#3b82f6' },
-  { code: '34',   fromIndex: 12, toIndex: 37, fromName: 'Avcılar',      toName: 'Zincirlikuyu', color: '#f97316' },
-  { code: '34A',  fromIndex: 26, toIndex: 44, fromName: 'Cevizlibağ',   toName: 'Söğütlüçeşme', color: '#ef4444' },
-  { code: '34T',  fromIndex: 12, toIndex: 27, fromName: 'Avcılar',      toName: 'Topkapı',      color: '#14b8a6' },
-  { code: '34U',  fromIndex: 37, toIndex: 42, fromName: 'Zincirlikuyu', toName: 'Uzunçayır',    color: '#84cc16' },
+  { code: '34G',  fromIndex: 1,  toIndex: 44, color: '#a855f7', isNightCapable: true },
+  { code: '34BZ', fromIndex: 1,  toIndex: 37, color: '#00AFF0' },
+  { code: '34AS', fromIndex: 12, toIndex: 44, color: '#fbbf24' },
+  { code: '34C',  fromIndex: 1,  toIndex: 26, color: '#10b981' },
+  { code: '34Z',  fromIndex: 37, toIndex: 44, color: '#ec4899' },
+  { code: '34B',  fromIndex: 1,  toIndex: 12, color: '#3b82f6' },
+  { code: '34',   fromIndex: 12, toIndex: 37, color: '#f97316' },
+  { code: '34A',  fromIndex: 26, toIndex: 44, color: '#ef4444' },
+  { code: '34T',  fromIndex: 12, toIndex: 27, color: '#14b8a6' },
+  { code: '34U',  fromIndex: 37, toIndex: 42, color: '#84cc16' },
 ]

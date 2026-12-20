@@ -58,6 +58,11 @@ describe('Home', () => {
       </QueryClientProvider>
     )
     expect(screen.getByText('Sabitlenmiş Duraklar')).toBeInTheDocument()
+    const metrobus = screen.getByRole('link', { name: /^Metrobüs/ })
+    expect(metrobus).toHaveAttribute('href', '/metrobus')
+    expect(metrobus).toHaveTextContent('Metrobüs durakları ve sefer sıklıkları')
+    expect(metrobus.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument()
+    expect(metrobus).not.toHaveAccessibleName(/^34 /)
   })
 
   it('renders multiple active official announcements with İETT badge within 72h window', async () => {

@@ -1,8 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
-import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { MemoryRouter, Routes, Route, useLocation, useNavigationType } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import * as tickerClock from '@/hooks/useSharedRouteTickerClock'
+import { AnimatedMain } from '@/App'
 import RoutePage from '@/pages/RoutePage'
 import React from 'react'
 
@@ -21,6 +23,8 @@ vi.mock('@/api/client', () => ({
       ]),
       schedule: vi.fn().mockResolvedValue([]),
       stops: vi.fn().mockResolvedValue([]),
+      announcements: vi.fn().mockResolvedValue([]),
+      buses: vi.fn().mockResolvedValue([]),
     },
     stops: { announcements: vi.fn().mockResolvedValue([]) },
   },
@@ -31,14 +35,147 @@ vi.mock('react-leaflet', () => ({
     <div data-testid="map-container">{children}</div>
   ),
   TileLayer: () => <div data-testid="tile-layer" />,
-  Marker: () => <div data-testid="marker" />,
-  Popup: () => <div data-testid="popup" />,
+  Marker: ({ children, icon }: { children: React.ReactNode; icon: { options: { html: string } } }) => (
+    <div data-testid="marker" data-icon={icon.options.html}>{children}</div>
+  ),
+  Popup: ({ children }: { children: React.ReactNode }) => <div data-testid="popup">{children}</div>,
   CircleMarker: () => <div data-testid="circle-marker" />,
   useMap: () => ({ setView: vi.fn(), getBounds: vi.fn(), fitBounds: vi.fn(), addLayer: vi.fn(), removeLayer: vi.fn() }),
   useMapEvents: () => ({})
 }))
 
+function renderUkRoute(prefix = '') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[`${prefix}/routes/UK`]}>
+        <Routes>
+          <Route path={`${prefix}/routes/:hatKodu`} element={<RoutePage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
 describe('RoutePage', () => {
+  it('replaces the old Uzunçayır link without dropping kiosk options', async () => {
+    function LocationProbe() {
+      const location = useLocation()
+      return <output>{useNavigationType()} {location.pathname}{location.search}{location.hash}</output>
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/uzuncayir?kiosk=1#schedule']}>
+          <LocationProbe />
+          <AnimatedMain />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('REPLACE /routes/UK?kiosk=1#schedule')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Sıklık Özeti' })).toBeInTheDocument()
+    expect(screen.queryByTestId('route-back-btn')).toBeNull()
+  })
+
+  it('keeps UK bands static and shows short trips only in the full timetable', async () => {
+    const trip = { route_code: 'UK', route_name: 'UK', direction: 'G', day_type: 'H', service_type: 'Normal' }
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce([
+      ...['09:00', '09:03', '09:06'].map(departure_time => ({
+        ...trip, departure_time, route_variant: 'UK_G_D0',
+      })),
+      { ...trip, departure_time: '09:06', route_variant: 'UK_D_D7105', direction: 'D' },
+      { ...trip, departure_time: '09:09', route_variant: 'UK_G_D7104' },
+      { ...trip, departure_time: '09:22', route_variant: 'UK_G_D7178' },
+    ])
+    renderUkRoute()
+    const row = await screen.findByRole('listitem')
+    expect(row).toHaveTextContent('09:00 – 09:09')
+    expect(row).toHaveTextContent('3 dk')
+    expect(row.querySelector('button, [aria-expanded]')).toBeNull()
+    fireEvent.click(row)
+    expect(screen.queryByText('09:03')).toBeNull()
+    expect(screen.queryByText('U→K')).toBeNull()
+    expect(screen.queryByText('K→U')).toBeNull()
+    expect(screen.queryByRole('link', { name: /özel sayfası/ })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Harita' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Tüm Saatler' }))
+    expect(screen.getByTitle('Uzunçayır → Kadıköy')).toHaveTextContent('06U→K')
+    expect(screen.getByTitle('Kadıköy → Uzunçayır')).toHaveTextContent('09K→U')
+    expect(screen.getAllByTitle('Kadıköy > Uzunçayır > Kadıköy')).toHaveLength(3)
+    expect(screen.queryByText('22')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sıklık Özeti' }))
+    expect(screen.getByRole('listitem')).toHaveTextContent('3 dk')
+  })
+
+  it.each(['', '/embed'])('keeps both ends of the loop and omits the UK variant selector under %s/routes', async (prefix) => {
+    const stop = { direction: 'G', route_code: 'UK_G_D0', stop_code: '414031', stop_name: 'KADIKÖY', latitude: 41, longitude: 29, district: null }
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { ...stop, sequence: 1 },
+      { ...stop, sequence: 7, stop_code: '292212', stop_name: 'UZUNÇAYIR' },
+      { ...stop, sequence: 14 },
+      { ...stop, sequence: 1, route_code: 'UK_G_D7178', stop_name: 'GHOST' },
+      { ...stop, sequence: 1, route_code: 'UK_D_D7105', direction: 'D', stop_name: 'SHORT' },
+    ])
+    renderUkRoute(prefix)
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    expect(await screen.findByText('Ring Dönüş')).toBeInTheDocument()
+    expect(document.querySelector('[aria-haspopup="listbox"]')).toBeNull()
+    expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
+      `${prefix}/stops/414031`, `${prefix}/stops/292212`, `${prefix}/stops/414031`,
+    ])
+  })
+
+  it('uses the loop position for UK markers when both legs report G', async () => {
+    const stop = { direction: 'G', route_code: 'UK_G_D0', stop_name: 'STOP', latitude: 41, longitude: 29, district: null }
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { ...stop, sequence: 1, stop_code: '414031' },
+      { ...stop, sequence: 1, stop_code: '292212' },
+      { ...stop, sequence: 2, stop_code: '266891' },
+      { ...stop, sequence: 3, stop_code: '414031' },
+      { ...stop, sequence: 1, stop_code: 'OTHER', route_code: 'UK_G_D7104' },
+    ])
+    const bus = {
+      route_code: 'UK', route_variant: 'UK_G_D0', direction_letter: 'G', direction: 'G',
+      plate: null, latitude: 41, longitude: 29, speed: null, operator: null,
+      last_seen: '', route_name: null, nearest_stop: null,
+    }
+    vi.mocked(api.routes.buses).mockResolvedValueOnce([
+      { ...bus, kapino: 'OUT', stop_sequence: 2 },
+      { ...bus, kapino: 'BACK', stop_sequence: 3 },
+      { ...bus, kapino: 'UNKNOWN', stop_sequence: null },
+      { ...bus, kapino: 'SHORT', route_variant: 'UK_G_D7104', stop_sequence: 2 },
+      { ...bus, kapino: 'GHOST', route_variant: 'UK_G_D7178', stop_sequence: 1 },
+    ])
+    renderUkRoute()
+    fireEvent.click(screen.getByRole('tab', { name: 'Harita' }))
+    await screen.findByText('BACK')
+    expect(document.querySelector('[aria-haspopup="listbox"]')).toBeNull()
+    expect(screen.getAllByTestId('circle-marker')).toHaveLength(3)
+    const markers = screen.getAllByTestId('marker')
+    expect(markers).toHaveLength(3)
+    expect(markers[0]).toHaveTextContent('OUTUzunçayır’a gidiş')
+    expect(markers[0].dataset.icon).toContain('#2563eb')
+    expect(markers[1]).toHaveTextContent('BACKUzunçayır’dan dönüş')
+    expect(markers[1].dataset.icon).toContain('#f59e0b')
+    expect(markers[2].dataset.icon).toContain('#6b7280')
+    expect(screen.getAllByText('Uzunçayır’a gidiş')).toHaveLength(2)
+    expect(screen.getAllByText('Uzunçayır’dan dönüş')).toHaveLength(2)
+  })
+
+  it.each([
+    ['04:59', 'Cumartesi'],
+    ['05:00', 'Pazar'],
+  ])('switches the Istanbul UK service day at 05:00 (%s)', async (time, selectedDay) => {
+    const clock = vi.spyOn(tickerClock, 'useSharedRouteTickerNowMs')
+      .mockReturnValue(Date.parse(`2026-12-20T${time}:00+03:00`))
+    try {
+      renderUkRoute()
+      expect(await screen.findByRole('tab', { name: selectedDay })).toHaveAttribute('aria-selected', 'true')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it('links from 34G to the full Metrobüs corridor without setting a filter', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(

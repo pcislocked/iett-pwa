@@ -1,4 +1,4 @@
-import type { ScheduledDeparture, RouteStop, Arrival } from '@/api/client'
+import type { ScheduledDeparture, RouteStop, Arrival, BusPosition } from '@/api/client'
 
 /**
  * Special unified ring rules for Istanbul route UK (Kadıköy > Uzunçayır > Kadıköy).
@@ -15,10 +15,25 @@ export type UkFilterKind = 'all' | 'full_ring' | 'uzuncayir_to_kadikoy' | 'kadik
 
 export const UK_GHOST_VARIANTS = new Set(['UK_G_D7178'])
 export const UK_FULL_RING_VARIANT = 'UK_G_D0'
-export const UK_TURNAROUND_STOP_CODES = new Set(['292212', '266891'])
+const UK_RETURN_PLATFORM = '266891'
+export const UK_TURNAROUND_STOP_CODES = new Set(['292212', UK_RETURN_PLATFORM])
 
 export function isUkRoute(hatKodu: string | null | undefined): boolean {
   return (hatKodu ?? '').trim().toUpperCase() === 'UK'
+}
+
+export function isUkRingBus(bus: Pick<BusPosition, 'route_variant' | 'route_code' | 'direction_letter'>): boolean {
+  const variant = bus.route_variant?.trim() || (bus.route_code?.includes('_') ? bus.route_code : null)
+  // Older providers supply only the line code. UK's only D variant is a short turn.
+  return variant ? variant.toUpperCase() === UK_FULL_RING_VARIANT : bus.direction_letter !== 'D'
+}
+
+/** YBS gives a 1-based position. RouteStop.sequence can repeat, and both legs report G. */
+export function getUkRingLeg(position: number | null, loop: readonly RouteStop[]): 'to' | 'from' | null {
+  if (position == null || !Number.isInteger(position) || position < 1 || position > loop.length) return null
+  const firstReturnIndex = loop.findIndex((s) => s.stop_code === UK_RETURN_PLATFORM)
+  if (firstReturnIndex <= 0) return null
+  return position - 1 < firstReturnIndex ? 'to' : 'from'
 }
 
 export function classifyUkVariant(
@@ -87,10 +102,13 @@ export function selectUkLoopStops(stops: readonly RouteStop[]): RouteStop[] {
     .sort((a, b) => a.sequence - b.sequence)
   if (fullRing.length > 0) return fullRing
 
-  const nonGhostG = stops
-    .filter((s) => s.direction === 'G' && !UK_GHOST_VARIANTS.has(s.route_code.toUpperCase()))
+  // SOAP and HTML may report only UK. Never substitute a short turn for a missing loop.
+  const plain = stops.filter((s) => isUkRoute(s.route_code) && s.direction !== 'D')
+  const fallback = plain.find((s) => s.direction === 'G') ?? plain[0]
+  if (!fallback) return []
+  return plain
+    .filter((s) => s.direction === fallback.direction)
     .sort((a, b) => a.sequence - b.sequence)
-  return nonGhostG.length > 0 ? nonGhostG : [...stops].sort((a, b) => a.sequence - b.sequence)
 }
 
 /**

@@ -31,6 +31,7 @@ import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { DpadMapController } from '@/hooks/useDpadMapNavigation'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
 import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
+import MetrobusIcon from '@/components/MetrobusIcon'
 import {
   findMetrobusStationByStopCode,
   getMetrobusPlatformDirectionHint,
@@ -1487,7 +1488,7 @@ export default function StopPage() {
               to={metrobusStation ? `/metrobus?station=${metrobusStation.index}` : '/metrobus'}
               className="inline-flex items-center gap-1.5 font-semibold text-amber-400 hover:underline min-w-0 truncate"
             >
-              <span className="font-mono font-bold px-1 bg-amber-400/15 border border-amber-400/40 shrink-0">34</span>
+              <MetrobusIcon />
               <span className="truncate">{t('metrobus.openCorridor', { defaultValue: 'Metrobüs Hat Haritası' })}</span>
             </Link>
             {oppositeMetrobusCode && (

@@ -3,12 +3,15 @@ import {
   classifyUkSchedule,
   classifyUkVariant,
   formatUkArrivalDestination,
+  getUkRingLeg,
+  isUkRingBus,
   isUkRoute,
   selectUkLoopStops,
 } from '@/utils/ukRouteRules'
 import {
   findMetrobusStationByStopCode,
   getLinesServingStation,
+  getMetrobusStationNames,
   getOppositeMetrobusStopCode,
   isMetrobusRoute,
   isMetrobusStop,
@@ -27,6 +30,15 @@ describe('UK ring route rules', () => {
     expect(classifyUkVariant('UK_G_D7178', 'G')).toBe('ghost')
   })
 
+  it('checks the live variant and tolerates older responses without a variant', () => {
+    const bus = { route_code: 'UK', direction_letter: 'G' }
+    expect(isUkRingBus(bus)).toBe(true)
+    expect(isUkRingBus({ ...bus, route_code: 'UK_G_D7104' })).toBe(false)
+    expect(isUkRingBus({ ...bus, route_variant: 'UK_G_D7178' })).toBe(false)
+    expect(isUkRingBus({ ...bus, direction_letter: 'D' })).toBe(false)
+    expect(getUkRingLeg(3, [])).toBeNull()
+  })
+
   it('merges G and D trips chronologically and filters ghost trips', () => {
     const schedule = [
       { route_code: 'UK', route_name: 'UK', route_variant: 'UK_G_D0', direction: 'G', day_type: 'P', service_type: 'Normal', departure_time: '05:30' },
@@ -40,6 +52,17 @@ describe('UK ring route rules', () => {
     expect(classifyUkSchedule(schedule, 'P', 'uzuncayir_to_kadikoy')).toHaveLength(1)
   })
 
+  it('does not substitute a short turn when the ring is missing, but accepts a plain UK feed', () => {
+    const stop = { direction: 'G', sequence: 1, stop_code: '414031', stop_name: 'KADIKÖY', latitude: 41, longitude: 29, district: null }
+    const shorts = [
+      { ...stop, route_code: 'UK_G_D7104' },
+      { ...stop, route_code: 'UK_D_D7105', direction: 'D' },
+    ]
+    expect(selectUkLoopStops(shorts)).toEqual([])
+    const plain = { ...stop, route_code: 'UK' }
+    expect(selectUkLoopStops([...shorts, plain, { ...plain, direction: 'D' }])).toEqual([plain])
+  })
+
   it('selects full UK_G_D0 stop loop and formats StopPage arrival destination', () => {
     const stops = [
       { route_code: 'UK_G_D7178', direction: 'G', sequence: 1, stop_code: '999', stop_name: 'GHOST', latitude: 41, longitude: 29, district: null },
@@ -47,6 +70,7 @@ describe('UK ring route rules', () => {
       { route_code: 'UK_G_D0', direction: 'G', sequence: 1, stop_code: '414031', stop_name: 'KADIKÖY', latitude: 41, longitude: 29, district: null },
     ]
     expect(selectUkLoopStops(stops).map((s) => s.stop_code)).toEqual(['414031', '292212'])
+    expect(selectUkLoopStops([stops[0]])).toEqual([])
 
     expect(formatUkArrivalDestination({ route_code: 'UK', destination: 'UZUNÇAYIR - KADIKÖY' }))
       .toBe('Ring · Kadıköy > Uzunçayır > Kadıköy')
@@ -57,8 +81,8 @@ describe('UK ring route rules', () => {
   })
 })
 
-describe('Metrobüs 34xx & 900xxx rules', () => {
-  it('matches only true 34xx Metrobüs lines and excludes 134* / KM34', () => {
+describe('Metrobüs lines and platforms', () => {
+  it('matches Metrobüs lines and excludes 134* / KM34', () => {
     for (const line of METROBUS_LINES) {
       expect(isMetrobusRoute(line.code)).toBe(true)
     }
@@ -70,8 +94,8 @@ describe('Metrobüs 34xx & 900xxx rules', () => {
 
   it('contains all 44 ordered stations and resolves 900xxx platform pairs', () => {
     expect(METROBUS_STATIONS).toHaveLength(44)
-    expect(METROBUS_STATIONS[0].name).toContain('Beylikdüzü')
-    expect(METROBUS_STATIONS[43].name).toBe('Söğütlüçeşme')
+    expect(METROBUS_STATIONS[0].platformCodes).toEqual(['900441', '900442'])
+    expect(METROBUS_STATIONS[43].platformCodes).toEqual(['900011', '900012'])
 
     expect(isMetrobusStop('900031')).toBe(true)
     expect(isMetrobusStop('401031')).toBe(false)
@@ -79,8 +103,20 @@ describe('Metrobüs 34xx & 900xxx rules', () => {
     expect(getOppositeMetrobusStopCode('900032')).toBe('900031')
 
     const st = findMetrobusStationByStopCode('900031')
-    expect(st?.name).toBe('Uzunçayır')
     expect(st?.index).toBe(42)
     expect(getLinesServingStation(42).map((l) => l.code)).toEqual(['34G', '34AS', '34Z', '34A', '34U'])
+  })
+
+  it('matches official names by platform, preferring the full route over duplicates', () => {
+    const stop = { direction: 'G', sequence: 1, latitude: 41, longitude: 29, district: null, route_code: '34G_G_D0' }
+    const names = getMetrobusStationNames([
+      { ...stop, stop_code: '900072', stop_name: 'YENİ DURAK ADI' },
+      { ...stop, stop_code: '900072', stop_name: 'BRANCH', route_code: '34G_G_D1234' },
+      { ...stop, stop_code: '900332', stop_name: ' ' },
+      { ...stop, stop_code: '900331', stop_name: 'AVCILAR MRK.ÜNV.KMP.', route_code: '34G_D_D0' },
+    ])
+    expect(names.get(38)).toBe('YENİ DURAK ADI')
+    expect(names.get(12)).toBe('AVCILAR MRK.ÜNV.KMP.')
+    expect(names.size).toBe(2)
   })
 })

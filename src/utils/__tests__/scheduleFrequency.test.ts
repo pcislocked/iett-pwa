@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  formatFrequencyInterval,
+  formatCompactHeadway,
   groupDepartureFrequencies,
 } from '@/utils/scheduleFrequency'
 
@@ -48,8 +48,38 @@ describe('groupDepartureFrequencies', () => {
     const summary = groupDepartureFrequencies(times)
     expect(summary.bands).toHaveLength(1)
     expect(summary.bands[0].kind).toBe('interval')
-    expect(formatFrequencyInterval(summary.bands[0], 'tr')).toBe("4–5 dk'da bir")
-    expect(formatFrequencyInterval(summary.bands[0], 'en')).toBe('Every 4–5 min')
+    const { minIntervalMin, maxIntervalMin } = summary.bands[0]
+    expect(formatCompactHeadway(minIntervalMin, maxIntervalMin, 'tr')).toBe('4–5 dk')
+    expect(formatCompactHeadway(minIntervalMin, maxIntervalMin, 'en')).toBe('4–5 min')
+  })
+
+  it('keeps sustained one-minute shifts in the UK Saturday timetable separate', () => {
+    const times = [
+      ...seq(6 * 60, 6 * 60 + 40, 4),
+      ...seq(6 * 60 + 43, 8 * 60 + 52, 3),
+      ...seq(8 * 60 + 56, 12 * 60, 4),
+      ...seq(12 * 60 + 3, 14 * 60, 3),
+    ]
+    const { bands, activeBandIndex } = groupDepartureFrequencies(times, 12 * 60)
+    expect(bands.map((b) => [b.startTime, b.endTime, b.minIntervalMin, b.maxIntervalMin])).toEqual([
+      ['06:00', '06:40', 4, 4],
+      ['06:40', '08:52', 3, 3],
+      ['08:52', '12:00', 4, 4],
+      ['12:00', '14:00', 3, 3],
+    ])
+    expect(activeBandIndex).toBe(3)
+    expect(bands.filter((b) => b.isActiveNow)).toHaveLength(1)
+  })
+
+  it('limits irregular gaps to the affected hour and counts simultaneous trips separately', () => {
+    const times = [...seq(12 * 60, 16 * 60, 3), '14:40', '14:42']
+    const { bands, totalDepartures } = groupDepartureFrequencies(times)
+    expect(totalDepartures).toBe(times.length)
+    expect(bands.map((b) => [b.startTime, b.endTime, b.minIntervalMin, b.maxIntervalMin])).toEqual([
+      ['12:00', '14:00', 3, 3],
+      ['14:00', '15:00', 1, 3],
+      ['15:00', '16:00', 3, 3],
+    ])
   })
 
   it('handles post-midnight rollover (23:40 -> 00:00 -> 00:20) continuously', () => {
@@ -67,6 +97,15 @@ describe('groupDepartureFrequencies', () => {
     expect(summary.nextDeparture).toBe('00:10')
   })
 
+  it('keeps early morning departures at the end of the service day until 05:00', () => {
+    const times = ['00:15', '05:10', '23:55', '03:00', '04:59']
+    expect(groupDepartureFrequencies(times, 23 * 60 + 56)).toMatchObject({
+      firstDeparture: '05:10', lastDeparture: '04:59', nextDeparture: '00:15',
+    })
+    expect(groupDepartureFrequencies(times, 4 * 60 + 59).nextDeparture).toBe('04:59')
+    expect(groupDepartureFrequencies(times, 5 * 60).nextDeparture).toBe('05:10')
+  })
+
   it('keeps sparse early departures as exact times rather than misleading intervals', () => {
     const times = ['05:10', '05:45', '06:20']
     const summary = groupDepartureFrequencies(times)
@@ -74,5 +113,13 @@ describe('groupDepartureFrequencies', () => {
     expect(summary.bands[0].kind).toBe('exact')
     expect(summary.bands[0].times).toEqual(['05:10', '05:45', '06:20'])
     expect(summary.isDense).toBe(false)
+  })
+
+  it('does not present a break between two identical service periods as active service', () => {
+    const times = ['07:00', '07:03', '07:06', '12:00', '12:03', '12:06']
+    const summary = groupDepartureFrequencies(times, 9 * 60)
+    expect(summary.bands.map(b => b.times)).toEqual([times.slice(0, 3), times.slice(3)])
+    expect(summary.activeBandIndex).toBeNull()
+    expect(summary.nextDeparture).toBe('12:00')
   })
 })

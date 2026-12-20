@@ -23,6 +23,7 @@ import { useQuery } from '@tanstack/react-query'
 import { isRecentAnnouncement } from '@/utils/dateUtils'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
+import MetrobusIcon from '@/components/MetrobusIcon'
 import { useVersionBanner } from '@/hooks/useVersionBanner'
 import UpdateBanner from '@/components/UpdateBanner'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
@@ -702,12 +703,8 @@ export default function Home() {
           <QuickRow
             to="/metrobus"
             label={t('metrobus.title', { defaultValue: 'Metrobüs' })}
-            sub={t('metrobus.quickSub', { defaultValue: '34xx hat haritası ve sefer sıklıkları' })}
-            icon={
-              <span className="font-mono font-extrabold text-[11px] text-amber-400 border border-amber-400/60 px-1 leading-tight">
-                34
-              </span>
-            }
+            sub={t('metrobus.quickSub')}
+            icon={<MetrobusIcon />}
           />
           <QuickRow
             to="/nearby"

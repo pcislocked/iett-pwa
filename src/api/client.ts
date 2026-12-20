@@ -269,6 +269,7 @@ export interface BusPosition {
   operator: string | null
   last_seen: string
   route_code: string | null
+  route_variant?: string | null
   route_name: string | null
   direction: string | null        // terminal name, e.g. "YENİ CAMİİ"
   direction_letter: string | null // "G" or "D"

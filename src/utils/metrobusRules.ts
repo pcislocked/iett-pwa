@@ -1,4 +1,5 @@
 import { METROBUS_LINES, METROBUS_STATIONS, type MetrobusLineSpec, type MetrobusStation } from '@/data/metrobusCorridor'
+import type { RouteStop } from '@/api/client'
 
 const METROBUS_ROUTE_RE = /^34[A-Z]*$/i
 const METROBUS_STOP_RE = /^900\d{3}$/
@@ -18,6 +19,24 @@ export function getMetrobusLineSpec(hatKodu: string | null | undefined): Metrobu
 
 export function getLinesServingStation(stationIndex: number): MetrobusLineSpec[] {
   return METROBUS_LINES.filter((l) => stationIndex >= l.fromIndex && stationIndex <= l.toIndex)
+}
+
+/** Match by platform, never by row number. 34G includes both directions and several branches. */
+export function getMetrobusStationNames(stops: readonly RouteStop[]): Map<number, string> {
+  const primary = new Map<string, string>()
+  const other = new Map<string, string>()
+  for (const stop of stops) {
+    const name = stop.stop_name.trim()
+    if (!name) continue
+    const target = /^34G_[GD]_D0$/i.test(stop.route_code) ? primary : other
+    target.set(stop.stop_code.trim(), name)
+  }
+  const names = new Map<number, string>()
+  for (const { index, platformCodes: [west, east] } of METROBUS_STATIONS) {
+    const name = primary.get(east) ?? primary.get(west) ?? other.get(east) ?? other.get(west)
+    if (name) names.set(index, name)
+  }
+  return names
 }
 
 export function findMetrobusStationByStopCode(dcode: string | null | undefined): MetrobusStation | null {

@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import OrientationGuard from '@/components/OrientationGuard'
@@ -22,7 +22,6 @@ import SearchPage from '@/pages/SearchPage'
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
 const RoutePage = lazyWithRetry(() => import('@/pages/RoutePage'))
 const MetrobusPage = lazyWithRetry(() => import('@/pages/MetrobusPage'))
-const UzuncayirPage = lazyWithRetry(() => import('@/pages/UzuncayirPage'))
 const MapPage = lazyWithRetry(() => import('@/pages/MapPage'))
 const AracBusOverlayPage = lazyWithRetry(() => import('@/pages/AracBusOverlayPage'))
 const AracQueryPage = lazyWithRetry(() => import('@/pages/AracQueryPage'))
@@ -61,7 +60,7 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/stops/:dcode"        element={<LazyRoute><StopPage /></LazyRoute>} />
       <Route path="/routes/:hatKodu"     element={<LazyRoute><RoutePage /></LazyRoute>} />
       <Route path="/metrobus"            element={<LazyRoute><MetrobusPage /></LazyRoute>} />
-      <Route path="/uzuncayir"           element={<LazyRoute><UzuncayirPage /></LazyRoute>} />
+      <Route path="/uzuncayir"           element={<Navigate replace to={{ pathname: '/routes/UK', search: loc.search, hash: loc.hash }} />} />
       <Route path="/embed/stops/:dcode"  element={<LazyRoute><StopPage /></LazyRoute>} />
       <Route path="/embed/routes/:hatKodu" element={<LazyRoute><RoutePage /></LazyRoute>} />
       <Route path="/map"                 element={<LazyRoute><MapPage /></LazyRoute>} />
@@ -115,7 +114,7 @@ export function AnimatedMain() {
       const locTransition = (location.state as { transition?: string } | null)?.transition
       const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
       const isDetailRoute = (p: string) =>
-        p.startsWith('/stops/') || p.startsWith('/routes/') || p === '/metrobus' || p === '/uzuncayir'
+        p.startsWith('/stops/') || p.startsWith('/routes/') || p === '/metrobus'
       const isHomeSearchPair =
         (oldLoc.pathname === '/' && location.pathname === '/search') ||
         (oldLoc.pathname === '/search' && location.pathname === '/')

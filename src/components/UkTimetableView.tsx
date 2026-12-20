@@ -1,15 +1,16 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ScheduledDeparture } from '@/api/client'
 import {
   classifyUkSchedule,
+  classifyUkVariant,
   getUkShortBadge,
   getUkTripLabel,
   type UkTripKind,
 } from '@/utils/ukRouteRules'
-import { groupDepartureFrequencies } from '@/utils/scheduleFrequency'
+import { groupDepartureFrequencies, toUkServiceMinute, UK_SERVICE_DAY_START_HOUR } from '@/utils/scheduleFrequency'
 import { useSharedRouteTickerNowMs } from '@/hooks/useSharedRouteTickerClock'
-import FrequencyScheduleView, { type FrequencyTimeTag } from '@/components/FrequencyScheduleView'
+import FrequencyScheduleView from '@/components/FrequencyScheduleView'
 
 const DAY_TYPES = [
   { key: 'H', label: 'Hafta İçi' },
@@ -29,10 +30,7 @@ interface UkTimetableViewProps {
   onRetry: () => void
 }
 
-/**
- * Unified UK Ring timetable — combines all active variants chronologically with zero filter-chip clutter.
- * Short-turn trips (U→K, K→U) carry subtle inline tags inside expanded time bands and the raw hour grid.
- */
+/** Show short-turn tags only on the individual departures in All Times. */
 export default function UkTimetableView({
   schedule,
   scheduleError,
@@ -40,15 +38,16 @@ export default function UkTimetableView({
 }: UkTimetableViewProps) {
   const { t } = useTranslation()
   const istanbul = new Date(useSharedRouteTickerNowMs() + 3 * 3_600_000)
-  const today = getDayType(istanbul.getUTCDay())
   const minuteOfDay = istanbul.getUTCHours() * 60 + istanbul.getUTCMinutes()
+  // Post-midnight UK departures belong to the previous service day's timetable.
+  const today = getDayType((istanbul.getUTCDay() + (istanbul.getUTCHours() < UK_SERVICE_DAY_START_HOUR ? 6 : 0)) % 7)
   const [selectedDay, setDayType] = useState<'H' | 'C' | 'P' | null>(null)
   const dayType = selectedDay ?? today
   const [viewMode, setViewMode] = useState<'frequency' | 'raw'>('frequency')
 
   const availableDays = useMemo(() => {
     if (!schedule) return new Set<string>()
-    return new Set(schedule.map((d) => d.day_type))
+    return new Set(schedule.filter((d) => classifyUkVariant(d.route_variant, d.direction) !== 'ghost').map((d) => d.day_type))
   }, [schedule])
 
   const effectiveDayType = availableDays.size > 0 && !availableDays.has(dayType)
@@ -58,45 +57,6 @@ export default function UkTimetableView({
   const classified = useMemo(
     () => (schedule ? classifyUkSchedule(schedule, effectiveDayType, 'all') : []),
     [schedule, effectiveDayType],
-  )
-
-  // Track short-turn tags per HH:MM (only when a departure is U→K or K→U rather than full ring)
-  const shortTripTagByTime = useMemo(() => {
-    const kindsByTime = new Map<string, Set<Exclude<UkTripKind, 'ghost'>>>()
-    for (const dep of classified) {
-      const set = kindsByTime.get(dep.departure_time) ?? new Set<Exclude<UkTripKind, 'ghost'>>()
-      set.add(dep.ukKind)
-      kindsByTime.set(dep.departure_time, set)
-    }
-    const tags = new Map<string, FrequencyTimeTag>()
-    for (const [tm, kinds] of kindsByTime.entries()) {
-      // Tag departures that are U→K or K→U (if both full ring and short trip share the exact minute, still note the short trip)
-      if (kinds.has('uzuncayir_to_kadikoy') && !kinds.has('kadikoy_to_uzuncayir')) {
-        tags.set(tm, {
-          label: getUkShortBadge('uzuncayir_to_kadikoy'),
-          className: 'text-emerald-400',
-          title: getUkTripLabel('uzuncayir_to_kadikoy'),
-        })
-      } else if (kinds.has('kadikoy_to_uzuncayir') && !kinds.has('uzuncayir_to_kadikoy')) {
-        tags.set(tm, {
-          label: getUkShortBadge('kadikoy_to_uzuncayir'),
-          className: 'text-amber-400',
-          title: getUkTripLabel('kadikoy_to_uzuncayir'),
-        })
-      } else if (kinds.has('uzuncayir_to_kadikoy') && kinds.has('kadikoy_to_uzuncayir')) {
-        tags.set(tm, {
-          label: 'U→K/K→U',
-          className: 'text-amber-400',
-          title: `${getUkTripLabel('uzuncayir_to_kadikoy')} / ${getUkTripLabel('kadikoy_to_uzuncayir')}`,
-        })
-      }
-    }
-    return tags
-  }, [classified])
-
-  const getTimeTag = useCallback(
-    (tm: string): FrequencyTimeTag | null => shortTripTagByTime.get(tm) ?? null,
-    [shortTripTagByTime],
   )
 
   const nowMinutes = effectiveDayType === today ? minuteOfDay : null
@@ -120,11 +80,14 @@ export default function UkTimetableView({
     return map
   }, [classified])
 
-  const hours = useMemo(() => Array.from(hourMap.keys()).sort((a, b) => a - b), [hourMap])
+  const hours = useMemo(
+    () => Array.from(hourMap.keys()).sort((a, b) => toUkServiceMinute(a * 60) - toUkServiceMinute(b * 60)),
+    [hourMap],
+  )
 
   const badgeTone = (kind: Exclude<UkTripKind, 'ghost'>) => {
-    if (kind === 'uzuncayir_to_kadikoy') return 'text-emerald-400'
-    return 'text-amber-400'
+    if (kind === 'uzuncayir_to_kadikoy') return 'text-emerald-700 dark:text-emerald-400'
+    return 'text-amber-800 dark:text-amber-400'
   }
 
   return (
@@ -151,35 +114,22 @@ export default function UkTimetableView({
         </div>
       </div>
 
-      {/* Compact Frequency / All-Times Mode Toggle */}
-      <div className="flex items-center justify-end">
-        <div className="flex border border-surface-border bg-surface-card">
+      <div className="flex border border-surface-border bg-surface-card">
+        {(['frequency', 'raw'] as const).map((mode) => (
           <button
+            key={mode}
             type="button"
-            onClick={() => setViewMode('frequency')}
-            className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-              viewMode === 'frequency'
-                ? 'bg-surface-muted text-text-primary'
-                : 'text-text-muted hover:text-text-secondary'
+            aria-pressed={viewMode === mode}
+            onClick={() => setViewMode(mode)}
+            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${viewMode === mode
+              ? 'bg-surface-muted text-text-primary'
+              : 'text-text-secondary hover:text-text-primary'
             }`}
           >
-            {t('routes.frequencyView', { defaultValue: 'Sıklık Özeti' })}
+            {mode === 'frequency' ? t('routes.frequencyView') : t('routes.allTimesView')}
           </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('raw')}
-            className={`px-2.5 py-1 text-[11px] font-semibold transition-colors border-l border-surface-border ${
-              viewMode === 'raw'
-                ? 'bg-surface-muted text-text-primary'
-                : 'text-text-muted hover:text-text-secondary'
-            }`}
-          >
-            {t('routes.allTimesView', { defaultValue: 'Tüm Saatler' })}
-          </button>
-        </div>
+        ))}
       </div>
-
-      {/* Loading / Error */}
       {!schedule && !scheduleError && (
         <div className="flex flex-col gap-2">
           {[0, 1, 2, 3].map((i) => (
@@ -204,7 +154,7 @@ export default function UkTimetableView({
       )}
 
       {schedule && viewMode === 'frequency' && (
-        <FrequencyScheduleView summary={frequencySummary} getTimeTag={getTimeTag} />
+        <FrequencyScheduleView summary={frequencySummary} />
       )}
 
       {schedule && viewMode === 'raw' && (
@@ -217,7 +167,7 @@ export default function UkTimetableView({
             hours.map((h) => (
               <div key={h} className="flex items-start gap-3">
                 <div className="w-10 shrink-0 text-right">
-                  <span className="text-sm font-mono font-bold text-brand-400">
+                  <span className="text-sm font-mono font-bold text-sky-700 dark:text-brand-400">
                     {String(h).padStart(2, '0')}
                   </span>
                 </div>
@@ -230,7 +180,7 @@ export default function UkTimetableView({
                     >
                       {String(m).padStart(2, '0')}
                       {kind !== 'full_ring' && (
-                        <span className={`text-[9px] font-bold ${badgeTone(kind)}`}>
+                        <span className={`text-[11px] font-bold ${badgeTone(kind)}`}>
                           {getUkShortBadge(kind)}
                         </span>
                       )}
@@ -243,15 +193,18 @@ export default function UkTimetableView({
         </div>
       )}
 
-      {/* Subtle inline tag legend for short-turn trips */}
-      <div className="card py-2 px-3 text-[11px] text-text-muted flex flex-wrap gap-x-4 gap-y-1">
-        <span>
-          <strong className="text-emerald-400 font-mono">U→K:</strong> {getUkTripLabel('uzuncayir_to_kadikoy')}
-        </span>
-        <span>
-          <strong className="text-amber-400 font-mono">K→U:</strong> {getUkTripLabel('kadikoy_to_uzuncayir')}
-        </span>
-      </div>
+      {viewMode === 'raw' && classified.some((dep) => dep.ukKind !== 'full_ring') && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
+          {(['uzuncayir_to_kadikoy', 'kadikoy_to_uzuncayir'] as const).map((kind) =>
+            classified.some((dep) => dep.ukKind === kind) && (
+              <span key={kind}>
+                <strong className={`font-mono ${badgeTone(kind)}`}>{getUkShortBadge(kind)}</strong>
+                {' '}{getUkTripLabel(kind)}
+              </span>
+            ),
+          )}
+        </div>
+      )}
     </div>
   )
 }

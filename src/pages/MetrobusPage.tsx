@@ -4,14 +4,16 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, type Announcement, type MetrobusSummaryResponse } from '@/api/client'
 import { METROBUS_LINES, METROBUS_STATIONS, RAIL_LINE_STYLES } from '@/data/metrobusCorridor'
-import { getLinesServingStation, getMetrobusLineSpec } from '@/utils/metrobusRules'
+import MetrobusIcon from '@/components/MetrobusIcon'
+import { getLinesServingStation, getMetrobusLineSpec, getMetrobusStationNames } from '@/utils/metrobusRules'
+import { formatCompactHeadway } from '@/utils/scheduleFrequency'
 import CompactBackButton from '@/components/CompactBackButton'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { triggerHaptic } from '@/utils/haptics'
 
-type MetrobusTab = 'corridor' | 'frequency' | 'alerts'
+type MetrobusTab = 'corridor' | 'frequency' | 'alerts' | 'lines'
 
 const ALL_LINE_CODES: readonly string[] = METROBUS_LINES.map((l) => l.code)
 
@@ -35,19 +37,8 @@ function parseDayParam(raw: string | null): 'H' | 'C' | 'P' {
 }
 
 function parseTabParam(raw: string | null): MetrobusTab {
-  if (raw === 'frequency' || raw === 'alerts' || raw === 'corridor') return raw
+  if (raw === 'frequency' || raw === 'alerts' || raw === 'lines') return raw
   return 'corridor'
-}
-
-function formatCompactHeadway(
-  minIntervalMin: number | null,
-  maxIntervalMin: number | null,
-  lang: string,
-): string | null {
-  if (minIntervalMin === null || maxIntervalMin === null) return null
-  const unit = lang.startsWith('en') ? 'min' : 'dk'
-  if (minIntervalMin === maxIntervalMin) return `${minIntervalMin} ${unit}`
-  return `${minIntervalMin}–${maxIntervalMin} ${unit}`
 }
 
 function RailTransferBadge({ code }: { code: string }) {
@@ -102,6 +93,48 @@ export default function MetrobusPage() {
     [selectedLines],
   )
 
+  // 34G spans the entire corridor. Reuse the route page's query for all platforms.
+  const { data: stationNames, isLoading: loadingNames, refetch: refreshNames } = useQuery({
+    queryKey: ['stops', '34G'],
+    queryFn: ({ signal }) => api.routes.stops('34G', { signal }),
+    select: getMetrobusStationNames,
+    staleTime: 300_000,
+    retry: false,
+  })
+  const lineTerminals = (fromIndex: number, toIndex: number) => {
+    const from = stationNames?.get(fromIndex)
+    const to = stationNames?.get(toIndex)
+    return from && to ? `${from} ↔ ${to}` : null
+  }
+  const corridorTerminals = lineTerminals(1, METROBUS_STATIONS.length)
+
+  const renderLineLink = (code: string, headway?: string | null) => {
+    const spec = getMetrobusLineSpec(code)
+    const terminals = spec && lineTerminals(spec.fromIndex, spec.toIndex)
+    return (
+      <Link
+        key={code}
+        to={`/routes/${code}`}
+        onClick={() => triggerHaptic('selection', prefs.hapticFeedback)}
+        className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted/40 active:bg-surface-muted transition-colors"
+      >
+        <span className="size-2.5 rounded-full shrink-0" style={{ background: spec?.color ?? 'var(--wp-accent)' }} />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-mono font-bold text-text-primary">{code}</p>
+          {terminals && <p className="text-sm text-text-secondary leading-snug">{terminals}</p>}
+        </div>
+        {headway && (
+          <span className="text-sm font-mono font-bold text-sky-700 dark:text-[var(--wp-accent)] tabular-nums shrink-0">
+            {headway}
+          </span>
+        )}
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="size-4 text-text-muted shrink-0" aria-hidden="true">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+        </svg>
+      </Link>
+    )
+  }
+
   // Lazy microbundler fetch — when "Sefer Sıklığı" or "Duyurular" tab is open
   const {
     data: summaryData,
@@ -152,13 +185,14 @@ export default function MetrobusPage() {
   }
 
   const tabs: { id: MetrobusTab; label: string; badge?: number }[] = [
-    { id: 'corridor', label: t('metrobus.tabCorridor', { defaultValue: 'Hatlar & Duraklar' }) },
+    { id: 'corridor', label: t('nav.stops') },
     { id: 'frequency', label: t('metrobus.tabFrequency', { defaultValue: 'Sefer Sıklığı' }) },
     {
       id: 'alerts',
       label: t('stops.announcements', { defaultValue: 'Duyurular' }),
       badge: announcements.length > 0 ? announcements.length : undefined,
     },
+    { id: 'lines', label: t('nav.routes') },
   ]
 
   return (
@@ -169,15 +203,14 @@ export default function MetrobusPage() {
           <CompactBackButton alwaysShow testId="metrobus-back-btn" />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-lg font-bold text-amber-400 shrink-0 font-mono">34</span>
+              <MetrobusIcon />
               <h1 className="text-base font-bold text-text-primary truncate">
                 {t('metrobus.title', { defaultValue: 'Metrobüs' })}
               </h1>
             </div>
-            <p className="text-xs text-text-muted truncate">
-              {t('metrobus.subtitle', {
-                defaultValue: 'Beylikdüzü (TÜYAP) ↔ Söğütlüçeşme · 44 durak · 10 hat',
-              })}
+            <p className="text-xs text-text-secondary leading-snug">
+              {corridorTerminals && `${corridorTerminals} · `}
+              {t('metrobus.subtitle', { stations: METROBUS_STATIONS.length, lines: METROBUS_LINES.length })}
             </p>
           </div>
         </div>
@@ -213,7 +246,7 @@ export default function MetrobusPage() {
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div key={tab} className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
         <div className="max-w-2xl w-full mx-auto pb-8">
           {/* Corridor and line filters */}
           {tab === 'corridor' && (
@@ -243,7 +276,7 @@ export default function MetrobusPage() {
                         role="checkbox"
                         aria-checked={checked}
                         onClick={() => handleToggleLine(line.code)}
-                        title={`${line.code}: ${line.fromName} – ${line.toName}`}
+                        title={lineTerminals(line.fromIndex, line.toIndex) ?? undefined}
                         className={`w-full h-full flex flex-col items-center justify-end gap-1.5 py-0.5 cursor-pointer transition-opacity ${
                           checked ? 'opacity-100' : 'opacity-30 hover:opacity-65'
                         }`}
@@ -275,9 +308,17 @@ export default function MetrobusPage() {
                 </div>
               </div>
 
-              {/* 44 Stations Corridor Rows */}
+              {!loadingNames && stationNames?.size !== METROBUS_STATIONS.length && (
+                <div className="flex items-center justify-between gap-3 px-4 py-2 text-sm text-text-secondary">
+                  {t('metrobus.namesUnavailable')}
+                  <button type="button" className="shrink-0 py-2 font-semibold underline" onClick={() => void refreshNames()}>
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
               <div>
                 {METROBUS_STATIONS.map((station) => {
+                  const name = stationNames?.get(station.index)
                   const servedBySelected =
                     noneSelected ||
                     selectedLineSpecs.some(
@@ -364,7 +405,7 @@ export default function MetrobusPage() {
                               } ${servedBySelected ? 'opacity-100' : 'opacity-25'}`}
                               style={{ textShadow: '0 1px 6px var(--color-bg), 0 0 2px var(--color-bg)' }}
                             >
-                              {station.shortName}
+                              {name ?? (loadingNames ? '…' : station.platformCodes.join(' / '))}
                             </span>
                             {station.transfers && station.transfers.length > 0 && (
                               <span
@@ -441,7 +482,7 @@ export default function MetrobusPage() {
                       {isSelected && (
                         <div
                           role="group"
-                          aria-label={station.name}
+                          aria-label={name ?? station.platformCodes.join(' / ')}
                           className="flex flex-col divide-y divide-surface-border bg-surface-card border-b border-[var(--wp-accent)]/60"
                         >
                           <p className="px-4 py-2 text-sm text-text-secondary whitespace-nowrap overflow-x-auto no-scrollbar">
@@ -576,7 +617,7 @@ export default function MetrobusPage() {
 
                           <div className="flex items-center gap-3 shrink-0">
                             {freqText && (
-                              <span className="text-sm font-mono font-bold text-[var(--wp-accent)] tabular-nums">
+                              <span className="text-sm font-mono font-bold text-sky-700 dark:text-[var(--wp-accent)] tabular-nums">
                                 {freqText}
                               </span>
                             )}
@@ -597,57 +638,10 @@ export default function MetrobusPage() {
 
                         {isExpanded && perLineRows.length > 0 && (
                           <div className="border-t border-surface-border/70 divide-y divide-surface-border/50 bg-[var(--color-bg)]/50">
-                            {perLineRows.map((entry) => {
-                              const spec = getMetrobusLineSpec(entry.route_code)
-                              const lineFreq = formatCompactHeadway(
-                                entry.min_interval_min,
-                                entry.max_interval_min,
-                                i18n.language,
-                              )
-                              return (
-                                <Link
-                                  key={entry.route_code}
-                                  to={`/routes/${entry.route_code}`}
-                                  onClick={() => triggerHaptic('selection', prefs.hapticFeedback)}
-                                  className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-surface-muted/40 active:bg-surface-muted transition-colors"
-                                >
-                                  <div className="flex items-center gap-3 min-w-0">
-                                    <span
-                                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                                      style={{ background: spec?.color ?? 'var(--wp-accent)' }}
-                                    />
-                                    <div className="min-w-0">
-                                      <p className="text-sm font-mono font-bold text-text-primary leading-tight">
-                                        {entry.route_code}
-                                      </p>
-                                      {spec && (
-                                        <p className="text-xs text-text-secondary truncate mt-0.5">
-                                          {spec.fromName} ↔ {spec.toName}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-2.5 shrink-0">
-                                    {lineFreq && (
-                                      <span className="text-sm font-mono font-bold text-[var(--wp-accent)] tabular-nums">
-                                        {lineFreq}
-                                      </span>
-                                    )}
-                                    <svg
-                                      viewBox="0 0 24 24"
-                                      fill="none"
-                                      stroke="currentColor"
-                                      strokeWidth={2}
-                                      className="w-4 h-4 text-text-muted shrink-0"
-                                      aria-hidden="true"
-                                    >
-                                      <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-                                    </svg>
-                                  </div>
-                                </Link>
-                              )
-                            })}
+                            {perLineRows.map((entry) => renderLineLink(
+                              entry.route_code,
+                              formatCompactHeadway(entry.min_interval_min, entry.max_interval_min, i18n.language),
+                            ))}
                           </div>
                         )}
                       </div>
@@ -688,6 +682,12 @@ export default function MetrobusPage() {
                   <p className="text-sm text-text-primary">{a.message}</p>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === 'lines' && (
+            <div className="divide-y divide-surface-border bg-surface-card">
+              {METROBUS_LINES.map(({ code }) => renderLineLink(code))}
             </div>
           )}
         </div>
