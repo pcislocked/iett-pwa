@@ -1,6 +1,29 @@
 {
-  "updatedAt": "2026-12-06",
+  "updatedAt": "2026-12-20",
   "releases": [
+    {
+      "version": "0.5.0.1",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "Aynı-Origin /v1/ API Geçişi ve Erişim Güvenliği Yaması",
+        "en": "Same-Origin /v1/ API Migration and Access Security Hotfix"
+      },
+      "changes": {
+        "tr": [
+          "Resmi PWA derlemeleri artık harici genel API adresi yerine varsayılan olarak aynı-origin göreli /v1/ proxy yolunu kullanır.",
+          "Eski iettapi.pcislocked.net adresini yerel ayarlarda (localStorage) veya yedeklerde saklayan istemciler açılışta otomatik olarak aynı-origin /v1/ yapısına geçirilir.",
+          "Tüm API isteklerine iett-pwa istemci başlığı eklendi; nginx /v1/ proxy katmanı çapraz site, doğrudan tarayıcı gezinmesi ve yetkisiz bot isteklerine karşı hız limiti ve erişim korumasıyla sıkılaştırıldı.",
+          "Sağlık uçları (/health, /healthz, /v1/health) arka uçtaki dinamik Better Stack ve dahili IP doğrulamasına yönlendirildi."
+        ],
+        "en": [
+          "Official PWA builds now default to same-origin relative /v1/ proxying instead of an external public API host.",
+          "Clients with a saved retired iettapi.pcislocked.net URL in localStorage or backups are automatically migrated to same-origin /v1/ on startup.",
+          "Added the iett-pwa client header to API requests and hardened nginx /v1/ proxying with rate limiting plus cross-site, direct-navigation, and unauthorized scraper blocks.",
+          "Proxied health endpoints (/health, /healthz, /v1/health) directly to iett-middle's dynamic Better Stack and internal IP allowlist."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.1"
+    },
     {
       "version": "0.5.0",
       "date": "2026-12-06",
