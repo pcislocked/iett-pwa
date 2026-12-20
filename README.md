@@ -1,5 +1,5 @@
-﻿> **⚠️ API & Erişim Politikası:**
-> Kötüye kullanım ve İETT ile olan trafiğin olumsuz etkilenmesi sebebiyle ekiplerle yapılan görüşmeler sonucunda; an itibarıyla iett-pwa uç noktalarına otomatik botlar yoluyla geldiği ve kötü niyetli olduğu değerlendirilen istekler önceden uyarı olmaksızın engellenecektir. Hayır hizmeti yapıyoruz, bokunu çıkarmayın. Normal tarayıcı kullanımı etkilenmeyecektir. Kendi projeniz için iett-middle'ı makul limitler içinde kullanabilir veya self-host edebilirsiniz.
+﻿> **⚠️ Dış API Erişimi Kapatıldı:**
+> Yoğun kötüye kullanım nedeniyle dış erişim kalıcı olarak kapatılmıştır. Normal uygulama kullanımı etkilenmez. Kendi projeleriniz için [iett-middle](https://github.com/pcislocked/iett-middle)'ı kendi sunucunuzda self-host edebilirsiniz.
 
 # iett-pwa
 
@@ -116,7 +116,7 @@ npm run preview
 Statik dosyaları derlemek ve Nginx ile sunmak için çok aşamalı (multi-stage) Dockerfile kullanır:
 
 ```bash
-docker build -t iett-pwa:latest --build-arg VITE_API_BASE_URL=https://iettapi.pcislocked.net .
+docker build -t iett-pwa:latest .
 docker run --rm -p 8080:80 iett-pwa:latest
 ```
 
@@ -230,7 +230,7 @@ npm run preview
 ### 📦 Docker Deployment
 
 ```bash
-docker build -t iett-pwa:latest --build-arg VITE_API_BASE_URL=https://iettapi.pcislocked.net .
+docker build -t iett-pwa:latest .
 docker run --rm -p 8080:80 iett-pwa:latest
 ```
 
