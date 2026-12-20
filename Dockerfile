@@ -15,7 +15,8 @@ COPY . .
 RUN npm run build && rm -f dist/announcements.json
 
 # ── Stage 2: serve ───────────────────────────────────────────────────────────
-FROM nginx:1.27-alpine AS serve
+# Pinned >= 1.27.3 for OSS upstream `resolve` runtime DNS support.
+FROM nginx:1.27.5-alpine AS serve
 
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
