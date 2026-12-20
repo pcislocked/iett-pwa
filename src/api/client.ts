@@ -11,6 +11,8 @@ import {
   resolveStrictApiDestination,
 } from '@/utils/settings'
 
+export const PWA_CLIENT_HEADER = 'X-IETT-Client'
+export const PWA_CLIENT_HEADER_VALUE = 'iett-pwa'
 const REQUEST_TIMEOUT_MS = 30_000
 const NETWORK_ERROR_TEXT = 'Sunucuya baglanilamadi. Ayarlar > iett-middle Sunucu Adresi bolumunu kontrol edin.'
 const LOCATION_QUERY_PARAM_RE = /([?&](?:lat|lon|latitude|longitude)=)[^&]*/gi
@@ -207,11 +209,30 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
     const userSignal = fetchInit.signal ?? undefined
     const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, REQUEST_TIMEOUT_MS)
     try {
+      const mergedHeaders: Record<string, string> = {}
+      if (fetchInit.headers instanceof Headers) {
+        fetchInit.headers.forEach((value, key) => {
+          mergedHeaders[key] = value
+        })
+      } else if (Array.isArray(fetchInit.headers)) {
+        for (const [key, value] of fetchInit.headers) {
+          mergedHeaders[key] = value
+        }
+      } else if (fetchInit.headers) {
+        Object.assign(mergedHeaders, fetchInit.headers)
+      }
+      const hasClientHeader = Object.keys(mergedHeaders).some(
+        (k) => k.toLowerCase() === PWA_CLIENT_HEADER.toLowerCase(),
+      )
+      if (!hasClientHeader) {
+        mergedHeaders[PWA_CLIENT_HEADER] = PWA_CLIENT_HEADER_VALUE
+      }
       // Force redirect: 'error' AFTER merging caller options for all strict-origin requests
       // so HTTP 3xx redirects cannot forward GPS coordinates, vehicle session headers, or POST bodies
       // to an unauthorized destination or bypass beforeDispatch.
       const requestInit: RequestInit = {
         ...fetchInit,
+        headers: mergedHeaders,
         ...(finalSignal ? { signal: finalSignal } : {}),
         ...(requiresStrictOrigin ? { redirect: 'error' as const } : {}),
       }

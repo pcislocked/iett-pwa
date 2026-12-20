@@ -12,3 +12,12 @@ if [ -n "$CLEAN_KEY" ]; then
 else
   printf 'window.__RUNTIME_CONFIG__ = {};\n' > "$OUT_FILE"
 fi
+
+# Optionally inject shared internal proxy token for iett-middle (always overwrites/strips
+# any client-supplied X-IETT-Internal-Token header before proxying to iett-middle:8000).
+SNIPPET_DIR="/etc/nginx/snippets"
+TOKEN_FILE="${SNIPPET_DIR}/iett-internal-token.conf"
+mkdir -p "$SNIPPET_DIR"
+RAW_TOKEN="${INTERNAL_API_TOKEN:-}"
+CLEAN_TOKEN="$(printf '%s' "$RAW_TOKEN" | tr -d '\000-\037\177' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+printf 'proxy_set_header X-IETT-Internal-Token "%s";\n' "$CLEAN_TOKEN" > "$TOKEN_FILE"

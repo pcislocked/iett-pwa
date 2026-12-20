@@ -2,6 +2,11 @@ export const SETTINGS_KEY = 'iett_settings'
 export const REFRESH_INTERVAL_MIN = 5
 export const REFRESH_INTERVAL_MAX = 300
 
+/** Public API hosts that have been retired in favor of same-origin `/v1/` proxying. */
+export const RETIRED_API_HOSTS: ReadonlySet<string> = new Set([
+  'iettapi.pcislocked.net',
+])
+
 export interface Settings {
   apiBase: string
   refreshInterval: number
@@ -12,6 +17,18 @@ export const DEFAULT_SETTINGS: Settings = {
   apiBase: '',
   refreshInterval: 20,
   autoLocate: false,
+}
+
+export function isRetiredApiBase(url: string): boolean {
+  if (typeof url !== 'string') return false
+  const trimmed = url.trim()
+  if (!trimmed || trimmed.startsWith('/')) return false
+  try {
+    const parsed = new URL(trimmed)
+    return RETIRED_API_HOSTS.has(parsed.hostname.toLowerCase())
+  } catch {
+    return false
+  }
 }
 
 export function isValidRefreshInterval(val: unknown): val is number {
@@ -26,6 +43,7 @@ export function isValidRefreshInterval(val: unknown): val is number {
 export function isValidApiBaseInput(raw: unknown): raw is string {
   if (typeof raw !== 'string') return false
   if (raw.trim() === '') return true
+  if (isRetiredApiBase(raw)) return true
   return sanitizeApiBase(raw) !== ''
 }
 
@@ -92,7 +110,35 @@ export function loadSettingsStrict(): SettingsReadResult {
   }
 }
 
+/**
+ * Automatically clears any retired public API host (e.g. `https://iettapi.pcislocked.net`)
+ * from persisted `iett_settings` so existing clients transparently switch to same-origin `/v1/`.
+ */
+export function migrateRetiredApiBase(): boolean {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY)
+    if (!raw) return false
+    const parsed = JSON.parse(raw) as Partial<Settings>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
+    if (typeof parsed.apiBase === 'string' && isRetiredApiBase(parsed.apiBase)) {
+      const migrated: Settings = {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        apiBase: '',
+        refreshInterval: clampRefreshInterval(parsed.refreshInterval),
+        autoLocate: Boolean(parsed.autoLocate),
+      }
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(migrated))
+      return true
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+  return false
+}
+
 export function loadSettings(): Settings {
+  migrateRetiredApiBase()
   const res = loadSettingsStrict()
   return res.status === 'error' ? { ...DEFAULT_SETTINGS } : res.settings
 }
@@ -119,6 +165,7 @@ export function sanitizeApiBase(url: string): string {
   try {
     const parsed = new URL(trimmed)
     if (parsed.username || parsed.password) return ''
+    if (RETIRED_API_HOSTS.has(parsed.hostname.toLowerCase())) return ''
     const isLocalhost =
       parsed.hostname === 'localhost' ||
       parsed.hostname === '127.0.0.1' ||

@@ -1,13 +1,13 @@
-﻿> **⚠️ API & Erişim Politikası:**
-> Kötüye kullanım ve İETT ile olan trafiğin olumsuz etkilenmesi sebebiyle ekiplerle yapılan görüşmeler sonucunda; an itibarıyla iett-pwa uç noktalarına otomatik botlar yoluyla geldiği ve kötü niyetli olduğu değerlendirilen istekler önceden uyarı olmaksızın engellenecektir. Hayır hizmeti yapıyoruz, bokunu çıkarmayın. Normal tarayıcı kullanımı etkilenmeyecektir. Kendi projeniz için iett-middle'ı makul limitler içinde kullanabilir veya self-host edebilirsiniz.
+﻿> **⚠️ Dış API Erişimi Kapatıldı:**
+> Yoğun kötüye kullanım nedeniyle dış erişim kalıcı olarak kapatılmıştır. Normal uygulama kullanımı etkilenmez. Kendi projeleriniz için [iett-middle](https://github.com/pcislocked/iett-middle)'ı kendi sunucunuzda self-host edebilirsiniz.
 
 # iett-pwa
 
-[![Tests](https://img.shields.io/badge/tests-393%20passed-brightgreen)](#-geliştirme-development)
+[![Tests](https://img.shields.io/badge/tests-464%20passed-brightgreen)](#-geliştirme-development)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa)](https://web.dev/progressive-web-apps/)
-[![Version](https://img.shields.io/badge/version-0.4.13.1-orange)](https://github.com/pcislocked/iett-pwa/releases)
+[![Version](https://img.shields.io/badge/version-0.5.0.2-orange)](https://github.com/pcislocked/iett-pwa/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY%204.0-blue)](https://data.ibb.gov.tr/license)
 
 [🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english)
@@ -116,7 +116,7 @@ npm run preview
 Statik dosyaları derlemek ve Nginx ile sunmak için çok aşamalı (multi-stage) Dockerfile kullanır:
 
 ```bash
-docker build -t iett-pwa:latest --build-arg VITE_API_BASE_URL=https://iettapi.pcislocked.net .
+docker build -t iett-pwa:latest .
 docker run --rm -p 8080:80 iett-pwa:latest
 ```
 
@@ -230,7 +230,7 @@ npm run preview
 ### 📦 Docker Deployment
 
 ```bash
-docker build -t iett-pwa:latest --build-arg VITE_API_BASE_URL=https://iettapi.pcislocked.net .
+docker build -t iett-pwa:latest .
 docker run --rm -p 8080:80 iett-pwa:latest
 ```
 

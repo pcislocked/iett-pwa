@@ -9,12 +9,15 @@ import 'leaflet/dist/leaflet.css'
 import './index.css'
 import { setupAppUpdateChecks } from '@/utils/appUpdate'
 import { initThemeFromStorage } from '@/hooks/useTheme'
+import { migrateRetiredApiBase } from '@/utils/settings'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { tryGuardedChunkReload } from '@/utils/lazyWithRetry'
 
 // Must run synchronously BEFORE React renders — prevents flash of wrong theme
-// without writing inferred defaults to localStorage on clean first visits.
+// without writing inferred defaults to localStorage on clean first visits,
+// and scrubs any retired public API host (e.g. iettapi.pcislocked.net) to same-origin /v1/.
 initThemeFromStorage()
+migrateRetiredApiBase()
 
 window.addEventListener('vite:preloadError', (event) => {
   if (tryGuardedChunkReload()) {
