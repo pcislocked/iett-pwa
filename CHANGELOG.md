@@ -3,6 +3,12 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.1.1] - 2026-12-21
+
+### Fixed
+- Aligned the Settings hub and sub-pages (`.settings-page`, `.settings-group`, `.settings-heading`) with the shared application theme tokens (`--color-bg`, `--color-surface-card`, `--color-border`, `--color-brand`) across Dark, AMOLED, and Light themes, removing the mismatched slate-blue dark override and theme-breaking hover classes.
+- Fixed the Stop page vehicle detail sheet open/close background jump by clipping the fixed sheet overlay (`overflow-hidden`) and using `focus({ preventScroll: true })` so focusing the animating sheet no longer scrolls the background map and header off-screen.
+
 ## [0.5.1] - 2026-12-21
 
 ### Added

@@ -902,7 +902,7 @@ export default function SettingsPage() {
                 triggerHaptic('success', prefs.hapticFeedback)
                 exportAllData()
               }}
-              className="flex items-center gap-3 py-2.5 px-3 bg-surface-muted hover:bg-slate-700 rounded-xl text-sm text-text-primary transition-colors w-full text-left"
+              className="flex items-center gap-3 py-2.5 px-3 bg-surface-muted hover:bg-surface-border rounded-xl text-sm text-text-primary transition-colors w-full text-left"
             >
               <span className="text-base">&#x1F4E4;</span>{' '}
               {t('settings.exportData', { defaultValue: 'Ayarları Dışa Aktar' })}
@@ -915,7 +915,7 @@ export default function SettingsPage() {
                   ? 'bg-emerald-900/50 text-emerald-300'
                   : importStatus === 'err'
                   ? 'bg-red-900/50 text-red-300'
-                  : 'bg-surface-muted hover:bg-slate-700 text-text-primary'
+                  : 'bg-surface-muted hover:bg-surface-border text-text-primary'
               }`}
             >
               <span className="text-base">&#x1F4E5;</span>

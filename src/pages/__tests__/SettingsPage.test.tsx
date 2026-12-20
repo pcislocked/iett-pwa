@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { render, screen, fireEvent, within, renderHook } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -240,5 +242,14 @@ describe('SettingsPage', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByTestId('factory-reset-dialog')).toBeNull()
     expect(opener).toHaveFocus()
+  })
+
+  it('inherits shared app theme palette in .settings-page without separate dark/light overrides', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../index.css'), 'utf-8')
+    expect(css).toContain('--settings-accent: var(--color-brand);')
+    expect(css).not.toContain('[data-theme="dark"] .settings-page')
+    expect(css).not.toContain('[data-theme="light"] .settings-page')
+    expect(css).not.toContain('#151e27')
+    expect(css).not.toContain('#1d2733')
   })
 })
