@@ -7,11 +7,14 @@ import 'leaflet/dist/leaflet.css'
 import './index.css'
 import { setupAppUpdateChecks } from '@/utils/appUpdate'
 import { applyTheme, getInitialTheme } from '@/hooks/useTheme'
+import { migrateRetiredApiBase } from '@/utils/settings'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { tryGuardedChunkReload } from '@/utils/lazyWithRetry'
 
 // Must run synchronously BEFORE React renders — prevents flash of wrong theme
+// and scrubs any retired public API host (e.g. iettapi.pcislocked.net) to same-origin /v1/.
 applyTheme(getInitialTheme())
+migrateRetiredApiBase()
 
 window.addEventListener('vite:preloadError', (event) => {
   if (tryGuardedChunkReload()) {

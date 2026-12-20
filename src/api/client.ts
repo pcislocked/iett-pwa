@@ -4,9 +4,12 @@
  * then same origin as a final fallback.
  */
 
-import { loadSettings } from '@/utils/settings'
+import { loadSettings, sanitizeApiBase } from '@/utils/settings'
 
-const STATIC_BASE = normalizeBase(import.meta.env.VITE_API_BASE_URL ?? '')
+export const PWA_CLIENT_HEADER = 'X-IETT-Client'
+export const PWA_CLIENT_HEADER_VALUE = 'iett-pwa'
+
+const STATIC_BASE = sanitizeApiBase(import.meta.env.VITE_API_BASE_URL ?? '')
 const REQUEST_TIMEOUT_MS = 30_000
 const NETWORK_ERROR_TEXT = 'Sunucuya baglanilamadi. Ayarlar > iett-middle Sunucu Adresi bolumunu kontrol edin.'
 
@@ -134,7 +137,29 @@ async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data:
     const userSignal = init?.signal ?? undefined
     const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, REQUEST_TIMEOUT_MS)
     try {
-      const requestInit = finalSignal ? { ...init, signal: finalSignal } : init
+      const mergedHeaders: Record<string, string> = {}
+      if (init?.headers instanceof Headers) {
+        init.headers.forEach((value, key) => {
+          mergedHeaders[key] = value
+        })
+      } else if (Array.isArray(init?.headers)) {
+        for (const [key, value] of init.headers) {
+          mergedHeaders[key] = value
+        }
+      } else if (init?.headers) {
+        Object.assign(mergedHeaders, init.headers)
+      }
+      const hasClientHeader = Object.keys(mergedHeaders).some(
+        (k) => k.toLowerCase() === PWA_CLIENT_HEADER.toLowerCase(),
+      )
+      if (!hasClientHeader) {
+        mergedHeaders[PWA_CLIENT_HEADER] = PWA_CLIENT_HEADER_VALUE
+      }
+      const requestInit: RequestInit = {
+        ...init,
+        headers: mergedHeaders,
+        ...(finalSignal ? { signal: finalSignal } : {}),
+      }
       const res = await fetch(url, requestInit)
       if (!res.ok) {
         const text = await res.text().catch(() => '')

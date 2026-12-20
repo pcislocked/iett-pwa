@@ -53,11 +53,10 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
-          # VITE_API_BASE_URL is baked into the JS at build time.
-          # Set it as a GitHub Actions variable (Settings → Variables → Actions):
-          #   VITE_API_BASE_URL = https://api.your-domain.com
+          # Official images intentionally leave VITE_API_BASE_URL empty so the PWA uses
+          # same-origin relative /v1/ proxied internally by nginx to iett-middle:8000.
           build-args: |
-            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL }}
+            VITE_API_BASE_URL=
           cache-from: type=gha,scope=pwa-amd64
           cache-to: type=gha,mode=max,scope=pwa-amd64
 
@@ -101,11 +100,10 @@ jobs:
           platforms: linux/arm64
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ steps.meta.outputs.labels }}
-          # VITE_API_BASE_URL is baked into the JS at build time.
-          # Set it as a GitHub Actions variable (Settings → Variables → Actions):
-          #   VITE_API_BASE_URL = https://api.your-domain.com
+          # Official images intentionally leave VITE_API_BASE_URL empty so the PWA uses
+          # same-origin relative /v1/ proxied internally by nginx to iett-middle:8000.
           build-args: |
-            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL }}
+            VITE_API_BASE_URL=
           cache-from: type=gha,scope=pwa-arm64
           cache-to: type=gha,mode=max,scope=pwa-arm64
 

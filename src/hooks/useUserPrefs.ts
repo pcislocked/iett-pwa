@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { applyTheme, type Theme } from '@/hooks/useTheme'
 import i18n from '@/i18n'
-import { loadSettings, saveSettings, type Settings } from '@/utils/settings'
+import { loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
@@ -645,20 +645,7 @@ export function useUserPrefs() {
         // Restore Settings
         if (v2.settings && typeof v2.settings === 'object') {
           const s = v2.settings as Partial<Settings>
-          let safeApiBase = ''
-          if (typeof s.apiBase === 'string') {
-            const trimmed = s.apiBase.trim().replace(/\/+$/, '')
-            if (trimmed === '' || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
-              safeApiBase = trimmed
-            } else {
-              try {
-                const parsedUrl = new URL(trimmed)
-                if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
-                  safeApiBase = trimmed
-                }
-              } catch { /* ignore invalid URL */ }
-            }
-          }
+          const safeApiBase = typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : ''
           const safeRefresh =
             typeof s.refreshInterval === 'number' && Number.isFinite(s.refreshInterval)
               ? Math.min(120, Math.max(10, Math.round(s.refreshInterval)))
