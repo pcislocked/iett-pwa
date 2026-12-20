@@ -31,10 +31,10 @@ vi.mock('@/api/client', () => ({
 }))
 
 vi.mock('react-leaflet', () => ({
-  MapContainer: ({ children }: { children?: React.ReactNode }) => (
-    <div data-testid="map-container">{children}</div>
+  MapContainer: ({ children, dragging }: { children?: React.ReactNode; dragging?: boolean }) => (
+    <div data-testid="map-container" data-locked={dragging === false}>{children}</div>
   ),
-  TileLayer: () => <div data-testid="tile-layer" />,
+  TileLayer: ({ url }: { url: string }) => <div data-testid="tile-layer" data-url={url} />,
   Marker: ({ children, icon }: { children: React.ReactNode; icon: { options: { html: string } } }) => (
     <div data-testid="marker" data-icon={icon.options.html}>{children}</div>
   ),
@@ -48,7 +48,7 @@ function renderUkRoute(prefix = '') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`${prefix}/routes/UK`]}>
+      <MemoryRouter initialEntries={[`${prefix}/routes/UK${prefix ? '?interactive=1' : ''}`]}>
         <Routes>
           <Route path={`${prefix}/routes/:hatKodu`} element={<RoutePage />} />
         </Routes>
@@ -58,6 +58,43 @@ function renderUkRoute(prefix = '') {
 }
 
 describe('RoutePage', () => {
+  function renderBoard(search: string) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/embed/routes/15TY' + search]}>
+          <Routes><Route path="/embed/routes/:hatKodu" element={<RoutePage />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+  }
+
+  it('locks a standalone route map, hides the header and skips unused queries', async () => {
+    vi.clearAllMocks()
+    renderBoard('?map=only&header=0&satellite=1&refresh=45')
+    expect(await screen.findByTestId('map-container')).toHaveAttribute('data-locked', 'true')
+    expect(screen.getByTestId('tile-layer').getAttribute('data-url')).toContain('World_Imagery')
+    expect(screen.getByTestId('map-container').closest('[inert]')).toBeTruthy()
+    expect(screen.queryByRole('tablist')).toBeNull()
+    expect(screen.queryByText('15TY')).toBeNull()
+    expect(screen.queryByText('Haritaya gir')).toBeNull()
+    expect(api.routes.buses).toHaveBeenCalled()
+    expect(api.routes.schedule).not.toHaveBeenCalled()
+    expect(api.routes.announcements).not.toHaveBeenCalled()
+  })
+
+  it('retains the query on interactive stop links and removes hidden tabs', async () => {
+    const query = '?interactive=1&map=hidden&announcements=0&lang=en'
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([{
+      direction: 'G', route_code: '15TY_G', sequence: 1, stop_code: '220601',
+      stop_name: 'TEST', latitude: 41, longitude: 29, district: null,
+    }])
+    renderBoard(query)
+    expect(screen.queryByRole('tab', { name: /Harita|Duyurular/ })).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    expect(await screen.findByRole('link', { name: /TEST/ })).toHaveAttribute('href', '/embed/stops/220601' + query)
+    expect(screen.queryByTestId('map-container')).toBeNull()
+  })
   it('replaces the old Uzunçayır link without dropping kiosk options', async () => {
     function LocationProbe() {
       const location = useLocation()
@@ -121,7 +158,7 @@ describe('RoutePage', () => {
     expect(await screen.findByText('Ring Dönüş')).toBeInTheDocument()
     expect(document.querySelector('[aria-haspopup="listbox"]')).toBeNull()
     expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
-      `${prefix}/stops/414031`, `${prefix}/stops/292212`, `${prefix}/stops/414031`,
+      ...['414031', '292212', '414031'].map(code => `${prefix}/stops/${code}${prefix ? '?interactive=1' : ''}`),
     ])
   })
 

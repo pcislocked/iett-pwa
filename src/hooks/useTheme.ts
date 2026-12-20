@@ -29,12 +29,9 @@ export function useTheme() {
   const [theme, setThemeState] = useState<Theme>(getInitialTheme)
 
   useEffect(() => {
-    // Ensure classList matches current data-theme
-    if (theme === 'light') {
-      document.documentElement.classList.remove('dark')
-    } else {
-      document.documentElement.classList.add('dark')
-    }
+    // Lazy map views may mount after the board has applied a session override.
+    const root = document.documentElement
+    root.classList.toggle('dark', (root.dataset.boardTheme ?? theme) !== 'light')
   }, [theme])
 
   useEffect(() => {
@@ -46,6 +43,7 @@ export function useTheme() {
         const val = e.newValue as Theme
         if (val === 'dark' || val === 'amoled' || val === 'light') {
           setThemeState(val)
+          if (document.documentElement.dataset.boardTheme) return
           document.documentElement.setAttribute('data-theme', val)
           if (val === 'light') {
             document.documentElement.classList.remove('dark')

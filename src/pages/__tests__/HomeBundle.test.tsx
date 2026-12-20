@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiHttpError } from '@/api/client'
@@ -12,7 +12,7 @@ describe('Home bundle errors', () => {
     localStorage.clear()
   })
 
-  it.each([429, 503])('does not request every row again on HTTP %i', async (status) => {
+  function renderWithUnsupportedBundle(status: number) {
     localStorage.setItem('iett-prefs', JSON.stringify({
       gpsConsent: 'denied', pinnedStops: [{ dcode: '401031', nick: 'Home', order: 0 }],
     }))
@@ -25,6 +25,19 @@ describe('Home bundle errors', () => {
         <MemoryRouter><Home /></MemoryRouter>
       </QueryClientProvider>,
     )
+    return { bundle, fetch }
+  }
+
+  it.each([404, 405])('uses legacy stop data on older servers returning HTTP %i', async (status) => {
+    const arrivals = vi.spyOn(api.stops, 'arrivals').mockResolvedValue({ data: [], headers: new Headers() })
+    const { bundle } = renderWithUnsupportedBundle(status)
+    await waitFor(() => expect(arrivals).toHaveBeenCalledTimes(1))
+    expect(arrivals.mock.calls[0][0]).toBe('401031')
+    expect(bundle).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([429, 503])('does not request every row again on HTTP %i', async (status) => {
+    const { bundle, fetch } = renderWithUnsupportedBundle(status)
     expect(await screen.findByText('Tekrar Dene')).toBeInTheDocument()
     expect(bundle).toHaveBeenCalledTimes(1)
     expect(fetch.mock.calls.filter(([url]) => String(url).includes('/v1/'))).toHaveLength(0)

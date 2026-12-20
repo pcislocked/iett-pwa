@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { recordBundleTime } from '@/utils/timeSync'
 import { api, ApiHttpError, type HomeBundleRequest, type HomeBundleResponse } from '@/api/client'
 
 export interface UseHomeBundleOptions {
@@ -63,7 +64,10 @@ export function useHomeBundle({
         include_official_announcements: true,
       }
       try {
-        return await api.home.bundle(payload, { signal })
+        const sent = Date.now()
+        const result = await api.home.bundle(payload, { signal })
+        if (!signal.aborted) recordBundleTime(result.server_time?.timestamp_ms, sent, Date.now())
+        return result
       } catch (err) {
         if (err instanceof ApiHttpError && (err.status === 404 || err.status === 405)) {
           setUnsupported(true)

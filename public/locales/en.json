@@ -183,6 +183,14 @@
     "metrobusSpecialBanner": "Dedicated Metrobüs page available"
   },
   "map": {
+    "enter": "Enter map",
+    "panHint": "↔ ↕ Pan · OK Menu",
+    "move": "Pan map",
+    "chooseCenter": "Select center",
+    "browsePins": "Stops and buses",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "noPins": "No markers · OK Back",
     "searchPlaceholder": "Search route (e.g. 500T, 14M)…",
     "entitySearchPlaceholder": "Search door code / plate (e.g. C-1515)",
     "loadingVehicles": "Loading vehicle positions…",
@@ -253,6 +261,7 @@
     "capacityCount": "{{count}} PAX"
   },
   "settings": {
+    "resetFailed": "Some data could not be cleared. Check your browser’s site data permissions and try again.",
     "title": "Settings",
     "language": "Language",
     "theme": "Theme",
@@ -615,6 +624,9 @@
     "featurePwaTitle": "An app without the app store",
     "featurePwaDesc": "Save it to your home screen as a web app, open it in 1–2 seconds, and check your favorite stops in (genuinely) one tap.",
     "installAction": "Let's do that",
+    "installHttps": "Open https://iett.pcislocked.net to install the app. Installation is unavailable on this development connection.",
+    "installIos": "In Safari, open Share, choose Add to Home Screen, then tap Add.",
+    "installMenu": "Look for Install app or Add to Home screen in your browser menu. If neither appears, your browser is not offering installation right now.",
     "featureFleetTitle": "{{count}} buses at your fingertips",
     "featureFleetDesc": "Live locations. Assigned trips. AC, passenger capacity, arrival ETAs. All right here.",
     "featureCleanTitle": "Stuck on \"1 min\" for 15 minutes?",

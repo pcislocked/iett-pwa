@@ -183,6 +183,14 @@
     "metrobusSpecialBanner": "⠀"
   },
   "map": {
+    "enter": "⠀",
+    "panHint": "⠀",
+    "move": "⠀",
+    "chooseCenter": "⠀",
+    "browsePins": "⠀",
+    "zoomIn": "⠀",
+    "zoomOut": "⠀",
+    "noPins": "⠀",
     "searchPlaceholder": "⠀",
     "entitySearchPlaceholder": "⠀",
     "loadingVehicles": "⠀",
@@ -253,6 +261,7 @@
     "capacityCount": "⠀"
   },
   "settings": {
+    "resetFailed": "⠀",
     "title": "⠀",
     "language": "⠀",
     "theme": "⠀",
@@ -615,6 +624,9 @@
     "featurePwaTitle": "⠀",
     "featurePwaDesc": "⠀",
     "installAction": "⠀",
+    "installHttps": "⠀",
+    "installIos": "⠀",
+    "installMenu": "⠀",
     "featureFleetTitle": "⠀",
     "featureFleetDesc": "⠀",
     "featureCleanTitle": "⠀",

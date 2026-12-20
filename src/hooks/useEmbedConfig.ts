@@ -125,3 +125,12 @@ export function useEmbedConfig(): EmbedConfig {
   }
   return useMemo(() => parseEmbedConfig(pathname, search), [pathname, search])
 }
+
+/** Keep navigation inside the frame and retain the board options in both directions. */
+export function useBoardNavigation() {
+  const config = useEmbedConfig()
+  const { search } = useLocation()
+  const locked = config.isHeadless && !config.interactive
+  const href = (path: string) => config.isHeadless ? `/embed${path}${search}` : path
+  return { config, locked, href }
+}

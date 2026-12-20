@@ -22,11 +22,11 @@ export function useFleet(options?: { enabled?: boolean }) {
   return mapQuery(query)
 }
 
-export function useRouteBuses(hatKodu: string) {
+export function useRouteBuses(hatKodu: string, refreshMs = 15_000) {
   const query = useQuery<BusPosition[]>({
     queryKey: ['route_buses', hatKodu],
     queryFn: ({ signal }) => api.routes.buses(hatKodu, { signal }),
-    refetchInterval: 15_000,
+    refetchInterval: refreshMs,
     enabled: !!hatKodu,
   })
   return mapQuery(query)

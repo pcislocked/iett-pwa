@@ -3,49 +3,37 @@
  * Clears app localStorage keys, sessionStorage keys, and runtime Cache Storage entries.
  */
 
-const EXACT_STORAGE_KEYS = [
-  'iett-prefs',
-  'iett_favorites',
-  'iett_recent',
-  'iett-pwa-settings',
-  'iett-pwa-theme',
-  'iett-pwa-lang',
-  'map-satellite',
-  'iett_satellite',
-]
+const APP_KEYS = new Set([
+  'iett-prefs', 'iett_favorites', 'iett_recent', 'iett_settings', 'iett-pwa-settings',
+  'iett-pwa-theme', 'iett-pwa-lang', 'map-satellite', 'iett_satellite', 'iett-install-dismissed',
+  'iett_dismissed_pwa_announcements', 'iett_seen_single_pwa_announcements',
+  'iett_orientation_guard_dismissed', 'iett:last-seen-version', 'iett:previous-version',
+  'iett:update-reloaded-version', 'iett:update-reloaded-timestamp', 'iett:chunk-reload-attempted',
+  'iett:github-releases-cache',
+])
 
-const PREFIX_STORAGE_KEYS = ['iett-', 'iett_']
-
+/** Preserve unrelated storage and the service worker's offline application shell. */
 export async function performFactoryReset(): Promise<void> {
-  if (typeof localStorage !== 'undefined') {
+  let failed = false
+  for (const kind of ['localStorage', 'sessionStorage'] as const) {
     try {
-      const toRemove = new Set<string>(EXACT_STORAGE_KEYS)
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i)
-        if (key && PREFIX_STORAGE_KEYS.some((p) => key.startsWith(p))) {
-          toRemove.add(key)
+      const storage = window[kind]
+      for (let i = storage.length - 1; i >= 0; i--) {
+        const key = storage.key(i)
+        if (key && (APP_KEYS.has(key) || (kind === 'sessionStorage' && key.startsWith('arac-session-')))) {
+          try { storage.removeItem(key) } catch { failed = true }
         }
       }
-      for (const key of toRemove) {
-        localStorage.removeItem(key)
+    } catch { failed = true }
+  }
+  if ('caches' in window) {
+    try {
+      for (const name of await window.caches.keys()) {
+        if (name === 'iett-api' || /^map-tiles(-v\d+)?$/.test(name)) {
+          try { await window.caches.delete(name) } catch { failed = true }
+        }
       }
-    } catch { /* ignore storage errors */ }
+    } catch { failed = true }
   }
-
-  if (typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.clear()
-    } catch { /* ignore */ }
-  }
-
-  if (typeof caches !== 'undefined' && typeof caches.keys === 'function') {
-    try {
-      const names = await caches.keys()
-      await Promise.all(
-        names
-          .filter((name) => name.includes('iett') || name.includes('map-tiles'))
-          .map((name) => caches.delete(name)),
-      )
-    } catch { /* ignore cache errors */ }
-  }
+  if (failed) throw new Error('Incomplete factory reset')
 }

@@ -3,6 +3,24 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Added
+- Sarı Hat app icons, a two-step welcome screen with optional installation, GPS-free confirmation and replay under Settings → Advanced.
+- A Metrobüs corridor with station transfers, directional arrivals on expansion, scheduled frequencies, alerts and direct route links. UK combines the ring in one route view and identifies short trips in the full timetable.
+- Categorized settings, compact home rows, stop name recovery, validated backup imports and a scoped reset that reports incomplete cleanup.
+- [Stop and route embeds](docs/EMBED_KIOSK.md) with display parameters, keyboard map controls and a small-screen stop menu that scrolls.
+
+### Changed
+- Home uses a bounded bundle for pinned stops, nearby arrivals, routes, notices and time. Older servers returning 404 or 405 retain individual queries. Temporary upstream errors do not trigger a second wave of requests.
+- Wide desktop layouts use shorter transitions. Detail screens share a back control. A map entry button lets D-pad users opt into map navigation and return to page controls.
+
+## [0.5.0.5] - 2026-12-20
+
+### Fixed
+- Service worker activation, iOS standalone header protection and satellite mode synchronization.
+- Announcement reset and retry behavior, GPS timestamp copy, translation coverage, and vehicle lookup source labels. Updated vulnerable dependencies and hardened request handling.
+
 ## [0.5.0.4] - 2026-12-20
 
 ### Changed

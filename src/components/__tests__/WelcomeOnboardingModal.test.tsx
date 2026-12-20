@@ -65,14 +65,27 @@ describe('WelcomeOnboardingModal', () => {
     expect(screen.getByText(onboarding.featurePwaDesc).nextElementSibling).toBe(install)
     fireEvent.click(install)
     expect(event.prompt).toHaveBeenCalledOnce()
-    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+    fireEvent.click(install)
+    expect(event.prompt).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status')).toBeInTheDocument()
     expect(screen.getByText('Adım 1 / 2')).toBeInTheDocument()
     expect(getCurrentPosition).not.toHaveBeenCalled()
   })
 
-  it('only shows a pending offer on step one and clears it on external install', () => {
+  it('shows installation help on HTTP without a browser offer', () => {
+    vi.stubGlobal('isSecureContext', false)
     render(<InstallHost />)
-    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+    fireEvent.click(screen.getByText(onboarding.installAction))
+    expect(screen.getByRole('status')).toHaveTextContent(onboarding.installHttps)
+    const event = offerInstall()
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByText(onboarding.installAction))
+    expect(event.prompt).toHaveBeenCalledOnce()
+  })
+
+  it('offers installation on step one and clears it on external install', () => {
+    render(<InstallHost />)
+    expect(screen.getByText(onboarding.installAction)).toBeInTheDocument()
     nextStep()
     offerInstall()
     expect(screen.queryByText(onboarding.installAction)).toBeNull()

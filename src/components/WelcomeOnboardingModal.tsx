@@ -58,6 +58,7 @@ export default function WelcomeOnboardingModal({
 }: WelcomeOnboardingModalProps) {
   const { t, i18n } = useTranslation()
   const install = useContext(InstallPromptContext)
+  const [showInstallHelp, setShowInstallHelp] = useState(false)
   const [step, setStep] = useState<1 | 2>(1)
   const [showMockNotice, setShowMockNotice] = useState(false)
   const { request, cancel: cancelPendingGeolocation, isLocating } = useGeolocationRequest()
@@ -204,22 +205,27 @@ export default function WelcomeOnboardingModal({
             </div>
 
             <div className="flex flex-col gap-2">
-              <div className="flex items-start gap-3 p-3 rounded-xl bg-surface-muted/40 border border-surface-border">
-                <span className="text-base leading-none shrink-0 mt-0.5" aria-hidden="true">⚡</span>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-text-primary">{t('onboarding.featurePwaTitle')}</p>
-                  <p className="text-xs text-text-secondary leading-snug mt-0.5">{t('onboarding.featurePwaDesc')}</p>
-                  {install && (
-                    <button
-                      type="button"
-                      onClick={install}
-                      title={t('common.install')}
-                      className="mt-2 min-h-10 rounded-lg border border-brand-300 bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-900 dark:border-brand-500/30 dark:bg-brand-600/20 dark:text-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
-                    >
-                      {t('onboarding.installAction')}
-                    </button>
-                  )}
-                </div>
+              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 p-3 rounded-xl bg-surface-muted/40 border border-surface-border">
+                <span className="row-span-2 text-base leading-none mt-0.5" aria-hidden="true">⚡</span>
+                <p className="text-xs font-semibold text-text-primary">{t('onboarding.featurePwaTitle')}</p>
+                <p className="text-xs text-text-secondary leading-snug mt-0.5">{t('onboarding.featurePwaDesc')}</p>
+                {install && (
+                  <button
+                    type="button"
+                    onClick={typeof install === 'function' ? install : () => setShowInstallHelp(open => !open)}
+                    aria-expanded={typeof install === 'function' ? undefined : showInstallHelp}
+                    title={t('common.install')}
+                    className="col-span-2 justify-self-center mt-2 min-h-8 rounded-md border border-brand-300 bg-brand-100 px-2.5 py-1 text-xs font-semibold text-brand-900 dark:border-brand-500/30 dark:bg-brand-600/20 dark:text-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  >
+                    {t('onboarding.installAction')}
+                  </button>
+                )}
+                {showInstallHelp && install && typeof install !== 'function' && (
+                  <p role="status" className="col-span-2 mt-2 text-sm text-text-secondary leading-snug">
+                    {install === 'https' ? t('onboarding.installHttps')
+                      : install === 'ios' ? t('onboarding.installIos') : t('onboarding.installMenu')}
+                  </p>
+                )}
               </div>
               <div className="flex items-start gap-3 p-3 rounded-xl bg-surface-muted/40 border border-surface-border">
                 <span className="text-base leading-none shrink-0 mt-0.5" aria-hidden="true">🚌</span>

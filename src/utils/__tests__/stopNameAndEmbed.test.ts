@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   backfillStopNameInStorage,
   isPlaceholderStopName,
@@ -100,10 +100,29 @@ describe('validateBackupPayload & performFactoryReset', () => {
     localStorage.setItem('iett_favorites', '[]')
     localStorage.setItem('iett_recent', '[]')
     localStorage.setItem('map-satellite', '1')
+    sessionStorage.setItem('arac-session-global', 'value')
+    sessionStorage.setItem('iett:github-releases-cache', '[]')
+    sessionStorage.setItem('another-app', 'keep')
+    localStorage.setItem('iett-unrelated', 'keep')
     await performFactoryReset()
+    expect(sessionStorage.getItem('arac-session-global')).toBeNull()
+    expect(sessionStorage.getItem('iett:github-releases-cache')).toBeNull()
+    expect(sessionStorage.getItem('another-app')).toBe('keep')
+    expect(localStorage.getItem('iett-unrelated')).toBe('keep')
     expect(localStorage.getItem('iett-prefs')).toBeNull()
     expect(localStorage.getItem('iett_favorites')).toBeNull()
     expect(localStorage.getItem('iett_recent')).toBeNull()
     expect(localStorage.getItem('map-satellite')).toBeNull()
+  })
+
+  it('reports a partial reset and only attempts application runtime caches', async () => {
+    const remove = vi.fn().mockRejectedValueOnce(new Error('blocked')).mockResolvedValue(true)
+    vi.stubGlobal('caches', { keys: async () => ['other-iett', 'iett-api', 'workbox-precache', 'map-tiles-v2'], delete: remove })
+    try {
+      await expect(performFactoryReset()).rejects.toThrow('Incomplete factory reset')
+      expect(remove.mock.calls).toEqual([['iett-api'], ['map-tiles-v2']])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -56,6 +56,8 @@ vi.mock('@/api/client', async () => {
 })
 
 vi.mock('@/utils/timeSync', () => ({
+  syncIfStale: vi.fn(),
+  recordBundleTime: vi.fn(),
   syncServerTime: vi.fn().mockResolvedValue(0),
   getServerOffsetMs: vi.fn().mockReturnValue(0),
 }))

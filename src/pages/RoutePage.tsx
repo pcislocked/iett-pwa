@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { MapContainer, TileLayer, Marker, Popup, CircleMarker } from 'react-leaflet'
+import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMap } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
 import { useRouteBuses } from '@/hooks/useFleet'
@@ -16,7 +16,9 @@ import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
 import CompactBackButton from '@/components/CompactBackButton'
-import { useKioskMode } from '@/hooks/useKioskMode'
+import { useBoardNavigation } from '@/hooks/useEmbedConfig'
+import { useWakeLock } from '@/hooks/useWakeLock'
+import { DpadMapController } from '@/components/DpadMapController'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { triggerHaptic } from '@/utils/haptics'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
@@ -335,16 +337,35 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
 
 type Tab = 'schedule' | 'map' | 'stops' | 'alerts'
 
+function FitRoute({ stops }: { stops: RouteStop[] }) {
+  const map = useMap()
+  useEffect(() => {
+    if (stops.length) {
+      map.fitBounds(stops.map(s => [s.latitude, s.longitude] as [number, number]), {
+        padding: [12, 12], maxZoom: 16, animate: false,
+      })
+    }
+  }, [map, stops])
+  return null
+}
+
 export default function RoutePage() {
   const { t } = useTranslation()
   const { prefs } = useUserPrefs()
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
-  const isKiosk = useKioskMode()
+  const { config, locked, href } = useBoardNavigation()
+  const isKiosk = config.isHeadless
+  const mapOnly = isKiosk && config.map === 'only'
+  const split = isKiosk && config.map === 'split'
+  const showAlerts = !isKiosk || (config.announcements !== false && !mapOnly)
+  useWakeLock({ enabled: isKiosk && config.wakelock !== false })
+  const markers = useRef(new Map<string, L.Marker>())
   const isUk = isUkRoute(hatKodu)
   const isMetrobus = isMetrobusRoute(hatKodu)
-  const [tab, setTab] = useState<Tab>('schedule')
+  const [selectedTab, setTab] = useState<Tab>('schedule')
+  const tab = mapOnly ? 'map' : selectedTab
   const [activeDir, setActiveDir] = useState('')
   const [activeVariant, setActiveVariant] = useState('')
   const [infoModalOpen, setInfoModalOpen] = useState(false)
@@ -363,7 +384,7 @@ export default function RoutePage() {
     setActiveVariant(variantCode)
   }, [prefs.hapticFeedback])
 
-  const { data: routeBuses, stale } = useRouteBuses(hatKodu ?? '')
+  const { data: routeBuses, stale } = useRouteBuses(hatKodu ?? '', isKiosk ? (config.refreshSec ?? 20) * 1000 : undefined)
   const buses = useMemo(() => isUk ? routeBuses?.filter(isUkRingBus) : routeBuses, [routeBuses, isUk])
 
   const stopsFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.stops(hatKodu ?? '', { signal }), [hatKodu])
@@ -372,8 +393,8 @@ export default function RoutePage() {
   const metaFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.metadata(hatKodu ?? '', { signal }), [hatKodu])
 
   const { data: stops, error: stopsError, refetch: refreshStops } = useQuery<RouteStop[]>({ queryKey: ['stops', hatKodu], queryFn: stopsFetcher, refetchInterval: 300_000, enabled: !!hatKodu })
-  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, refetchInterval: 300_000, enabled: !!hatKodu })
-  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, refetchInterval: 300_000, enabled: !!hatKodu })
+  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, refetchInterval: 300_000, enabled: !!hatKodu && !mapOnly })
+  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, refetchInterval: 300_000, enabled: !!hatKodu && showAlerts })
   const { data: metadata, isLoading: metaLoading, error: metaError } = useQuery<RouteMetadata[]>({ queryKey: ['metadata', hatKodu], queryFn: metaFetcher, refetchInterval: 600_000, enabled: !!hatKodu })
 
   // Unique direction keys from stops — "G" / "D"
@@ -434,10 +455,17 @@ export default function RoutePage() {
     [isUk, stops, stopsForDir],
   )
   const stopsForMap = useMemo(() => {
-    if (!isUk) return stopsForList
-    const located = stopsForList.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
+    const source = !isUk && (mapOnly || split) ? stops ?? [] : stopsForList
+    const located = source.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
     return [...new Map(located.map((s) => [s.stop_code, s])).values()]
-  }, [isUk, stopsForList])
+  }, [isUk, mapOnly, split, stops, stopsForList])
+  const mapBuses = (buses ?? []).filter(b =>
+    Number.isFinite(b.latitude) && Number.isFinite(b.longitude) &&
+    (isUk || mapOnly || split || (
+      (!effectiveDir || b.direction_letter === effectiveDir) &&
+      (!effectiveVariant || !b.route_code?.includes('_') || b.route_code === effectiveVariant)
+    )),
+  )
 
   const { isFavorite, toggle } = useFavorites()
   const routeName = isUk ? getUkTripLabel('full_ring') : metadata?.[0]?.full_name ?? hatKodu ?? ''
@@ -445,7 +473,10 @@ export default function RoutePage() {
   const favorited = isFavorite(favItem)
 
   
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+    satelliteOverride: isKiosk ? config.satellite ?? false : null,
+    themeOverride: config.theme,
+  })
 
   if (!hatKodu) return null
 
@@ -488,10 +519,12 @@ export default function RoutePage() {
   ]
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div ref={el => { el?.toggleAttribute('inert', locked) }}
+      className={`flex-1 min-h-0 flex flex-col overflow-hidden ${locked ? 'pointer-events-none select-none' : ''}`}>
       {/* Header */}
+      {(!isKiosk || config.header !== false || (!locked && !mapOnly)) && (
       <div className="shrink-0 z-40 bg-surface-card border-b border-surface-muted ios-top-safe">
-        <div className="page-container px-4 py-3 flex items-center gap-2">
+        {(!isKiosk || config.header !== false) && <div className="page-container px-4 py-3 flex items-center gap-2">
           {!isKiosk && <CompactBackButton alwaysShow testId="route-back-btn" />}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
@@ -532,7 +565,7 @@ export default function RoutePage() {
               </svg>
             </button>
           </div>}
-        </div>
+        </div>}
 
         {!isKiosk && isMetrobus && (
           <div className="border-t border-surface-border/70 bg-surface-muted/40">
@@ -549,10 +582,14 @@ export default function RoutePage() {
         )}
 
         {/* Tab bar — Metro flat style */}
-        <div ref={tabScrollRef} role="tablist" aria-label={t('routes.tabs', 'Sekmeler')} className="max-w-2xl mx-auto px-4 pb-0 flex gap-0 overflow-x-auto no-scrollbar cursor-grab">
-          {tabs.map(({ id, label, badge }) => (
+        {!mapOnly && (!locked || config.header !== false) && <div ref={tabScrollRef} role="tablist" aria-label={t('routes.tabs', 'Sekmeler')} className="max-w-2xl mx-auto px-4 pb-0 flex gap-0 overflow-x-auto no-scrollbar cursor-grab">
+          {tabs.filter(({ id }) =>
+            (id !== 'map' || (!split && (!isKiosk || config.map !== 'hidden'))) &&
+            (id !== 'alerts' || showAlerts) && (!locked || id === tab)
+          ).map(({ id, label, badge }) => (
             <button
               role="tab"
+              disabled={locked}
               aria-selected={tab === id}
               key={id}
               onClick={() => {
@@ -572,15 +609,16 @@ export default function RoutePage() {
               )}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
+      )}
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-      <div className="max-w-2xl w-full mx-auto px-4 pb-6 pt-2">
+      <div className={`flex-1 min-h-0 overscroll-contain ${locked ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+      <div className={mapOnly || split ? 'h-full flex flex-col' : 'max-w-2xl w-full mx-auto px-4 pb-6 pt-2'}>
 
         {/* Timetable tab */}
-        {tab === 'schedule' && (isUk ? (
+        {tab === 'schedule' && <div className={split ? 'shrink-0 px-4' : undefined}>{isUk ? (
           <UkTimetableView
             schedule={schedule ?? null}
             scheduleError={scheduleError ? String(scheduleError) : null}
@@ -588,12 +626,13 @@ export default function RoutePage() {
           />
         ) : (
           <TimetableView schedule={schedule ?? null} scheduleError={scheduleError ? String(scheduleError) : null} onRetry={refreshSchedule} metadata={metadata ?? null} stops={stops ?? null} hatKodu={hatKodu} onSelectVariant={handleSelectVariant} />
-        ))}
+        )}</div>}
 
         {/* Map tab */}
-        {tab === 'map' && (
-          <div className="flex flex-col gap-2">
-            {isUk ? (
+        {(tab === 'map' || split) && (
+          <div className={mapOnly || split ? 'order-first shrink-0' : 'flex flex-col gap-2'}
+            style={mapOnly || split ? { height: mapOnly ? '100%' : `${config.mapHeight ?? 40}%` } : undefined}>
+            {!mapOnly && !split && (isUk ? (
               <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 py-2 text-sm text-text-secondary">
                 {Object.entries(ukLegs).map(([leg, { color, label }]) => (
                   <span key={leg} className="flex items-center gap-1.5">
@@ -613,8 +652,8 @@ export default function RoutePage() {
                   onChange={handleChangeVariant}
                 />
               </div>
-            )}
-            {!isUk && buses && buses.length > 0 && (
+            ))}
+            {!mapOnly && !split && !isUk && buses && buses.length > 0 && (
               <div className="flex items-center gap-4 px-1">
                 {[...new Map(buses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
                   <div key={b.direction_letter} className="flex items-center gap-1.5">
@@ -624,8 +663,15 @@ export default function RoutePage() {
                 ))}
               </div>
             )}
-            <div className="rounded-2xl overflow-hidden border border-surface-muted" style={{ height: 420 }}>
+            <div className={mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'}>
               <MapContainer
+                keyboard={false}
+                zoomControl={!locked}
+                dragging={!locked}
+                touchZoom={!locked}
+                scrollWheelZoom={!locked}
+                doubleClickZoom={!locked}
+                boxZoom={!locked}
                 center={center}
                 zoom={13}
                 minZoom={MAP_MIN_ZOOM}
@@ -646,7 +692,13 @@ export default function RoutePage() {
                   updateWhenZooming={false}
                 />
                 
-                {/* Route shape / bounds effect would go here */}
+                <FitRoute stops={stopsForMap} />
+                {!locked && <DpadMapController
+                  stops={stopsForMap}
+                  buses={mapBuses}
+                  onStop={code => navigate(href(`/stops/${encodeURIComponent(code)}`))}
+                  onBus={id => markers.current.get(id)?.openPopup()}
+                />}
 
                 {!isKiosk && <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
                   <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
@@ -658,12 +710,11 @@ export default function RoutePage() {
                     center={[s.latitude, s.longitude]}
                     radius={5}
                     pathOptions={{ color: '#94a3b8', fillColor: '#94a3b8', fillOpacity: 1, weight: 2 }}
-                    eventHandlers={{ click: () => { navigate(`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`) } }}
+                    interactive={!locked}
+                    eventHandlers={locked ? undefined : { click: () => navigate(href(`/stops/${encodeURIComponent(s.stop_code)}`)) }}
                   />
                 ))}
-                {buses?.map((b) => {
-                  if (!isUk && effectiveDir && b.direction_letter !== effectiveDir) return null
-                  if (!isUk && effectiveVariant && b.route_code?.includes('_') && b.route_code !== effectiveVariant) return null
+                {mapBuses.map((b) => {
                   const leg = isUk ? getUkRingLeg(b.stop_sequence, stopsForList) : null
                   const icon = isUk
                     ? (leg ? ukLegs[leg].icon : busIconUnknown)
@@ -672,6 +723,12 @@ export default function RoutePage() {
                   return (
                     <Marker
                       key={b.kapino}
+                      ref={marker => {
+                        if (marker) markers.current.set(b.kapino, marker)
+                        else markers.current.delete(b.kapino)
+                      }}
+                      keyboard={false}
+                      interactive={!locked}
                       position={[b.latitude, b.longitude]}
                       icon={icon}
                       title={isUk ? label ?? undefined : undefined}
@@ -728,7 +785,7 @@ export default function RoutePage() {
             {stopsForList.map((s, index) => (
               <Link
                 key={`${s.direction}-${s.stop_code}-${s.sequence}`}
-                to={`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`}
+                to={href(`/stops/${encodeURIComponent(s.stop_code)}`)}
                 className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
               >
                 <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">

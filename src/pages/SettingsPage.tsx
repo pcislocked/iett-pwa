@@ -19,7 +19,7 @@ import LocationConsentModal from '@/components/LocationConsentModal'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
-import { DpadMapController } from '@/hooks/useDpadMapNavigation'
+import { DpadMapController } from '@/components/DpadMapController'
 
 type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
 
@@ -171,6 +171,7 @@ function MockLocationPicker({
       }}
     >
       <MapContainer
+        keyboard={false}
         center={[initialLat, initialLon]}
         zoom={13}
         minZoom={MAP_MIN_ZOOM}
@@ -233,13 +234,27 @@ export default function SettingsPage() {
   } = useUserPrefs()
   const [showResetModal, setShowResetModal] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [resetFailed, setResetFailed] = useState(false)
+  const resetController = useRef<AbortController | null>(null)
+  useEffect(() => () => resetController.current?.abort(), [])
   const [showWelcomeModal, setShowWelcomeModal] = useState(false)
 
   const handleFactoryReset = async () => {
+    if (resetController.current) return
+    const controller = new AbortController()
+    resetController.current = controller
     setResetting(true)
+    setResetFailed(false)
     triggerHaptic('warning', prefs.hapticFeedback)
-    await performFactoryReset()
-    window.location.reload()
+    try {
+      await performFactoryReset()
+      if (!controller.signal.aborted) window.location.reload()
+    } catch {
+      if (controller.signal.aborted) return
+      resetController.current = null
+      setResetFailed(true)
+      setResetting(false)
+    }
   }
 
   const handleWelcomeComplete = (consent: 'granted' | 'denied') => {
@@ -985,7 +1000,7 @@ export default function SettingsPage() {
             aria-modal="true"
             aria-labelledby="factory-reset-modal-title"
             data-testid="factory-reset-dialog"
-            className="w-full max-w-sm bg-surface-card border border-red-500/60 p-5 flex flex-col gap-3 shadow-2xl"
+            className="w-full max-w-sm max-h-full overflow-y-auto bg-surface-card border border-red-500/60 p-5 flex flex-col gap-3 shadow-2xl"
           >
             <h2 id="factory-reset-modal-title" className="text-base font-bold text-red-400">
               {t('settings.factoryResetConfirmTitle', { defaultValue: 'Tüm Veriler Silinsin mi?' })}
@@ -996,11 +1011,12 @@ export default function SettingsPage() {
                   'Sabitlenen duraklar, favoriler, son aramalar, tema/dil tercihleri ve yerel önbellek tamamen temizlenecek. Bu işlem geri alınamaz.',
               })}
             </p>
+            {resetFailed && <p role="alert" className="text-sm text-text-primary">{t('settings.resetFailed')}</p>}
             <div className="flex gap-2 pt-2">
               <button
                 type="button"
                 disabled={resetting}
-                onClick={() => setShowResetModal(false)}
+                onClick={() => { setShowResetModal(false); setResetFailed(false) }}
                 className="flex-1 py-2 text-xs font-semibold border border-surface-border bg-surface-muted text-text-primary"
               >
                 {t('nearby.closeModal', { defaultValue: 'İptal' })}

@@ -5,15 +5,15 @@ import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { InstallPromptContext, useInstallPrompt } from '@/hooks/useInstallPrompt'
-import { useKioskMode } from '@/hooks/useKioskMode'
 import { useEmbedConfig } from '@/hooks/useEmbedConfig'
+import { getInitialTheme } from '@/hooks/useTheme'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import { useAppBack } from '@/hooks/useAppBack'
 import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
-import { syncServerTime } from '@/utils/timeSync'
+import { syncIfStale } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
 import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
@@ -209,12 +209,13 @@ function AppShell() {
   const goBack = useAppBack()
   const location = useLocation()
   useViewportLock()
-  useDpadNavigation({
-    onBack: window.self === window.top && location.pathname !== '/' ? goBack : undefined,
-  })
-  const isKiosk = useKioskMode()
-  const install = useInstallPrompt(!isKiosk)
   const embedConfig = useEmbedConfig()
+  const isKiosk = embedConfig.isHeadless
+  useDpadNavigation({
+    disabled: isKiosk && !embedConfig.interactive,
+    onBack: !isKiosk && window.self === window.top && location.pathname !== '/' ? goBack : undefined,
+  })
+  const install = useInstallPrompt(!isKiosk)
   const { i18n } = useTranslation()
   const hideAppBar = useIsAppBarHidden()
 
@@ -222,15 +223,15 @@ function AppShell() {
   useEffect(() => {
     if (!embedConfig.theme) return
     const el = document.documentElement
-    const prevTheme = el.getAttribute('data-theme')
-    const hadDark = el.classList.contains('dark')
+    el.dataset.boardTheme = embedConfig.theme
     el.setAttribute('data-theme', embedConfig.theme)
     if (embedConfig.theme === 'light') el.classList.remove('dark')
     else el.classList.add('dark')
     return () => {
-      if (prevTheme) el.setAttribute('data-theme', prevTheme)
-      else el.removeAttribute('data-theme')
-      el.classList.toggle('dark', hadDark)
+      delete el.dataset.boardTheme
+      const saved = getInitialTheme()
+      el.setAttribute('data-theme', saved)
+      el.classList.toggle('dark', saved !== 'light')
     }
   }, [embedConfig.theme])
 
@@ -306,14 +307,20 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    syncServerTime()
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncServerTime()
-      }
+    let timer: number | undefined
+    const sync = () => {
+      window.clearTimeout(timer)
+      if (document.visibilityState === 'hidden') return
+      // Give a fresh Home bundle first chance to set the clock, including on resume.
+      if (window.location.pathname === '/') timer = window.setTimeout(syncIfStale, 3000)
+      else syncIfStale()
     }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => document.removeEventListener('visibilitychange', handleVisibility)
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
   }, [])
 
   useEffect(() => {

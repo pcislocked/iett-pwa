@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { syncServerTime, getServerOffsetMs, resetServerOffsetForTesting } from '../timeSync'
+import { syncServerTime, getServerOffsetMs, resetServerOffsetForTesting, recordBundleTime, syncIfStale } from '../timeSync'
 import { api } from '@/api/client'
 
 vi.mock('@/api/client', () => ({
@@ -15,6 +15,21 @@ describe('timeSync', () => {
     resetServerOffsetForTesting()
     vi.clearAllMocks()
     vi.restoreAllMocks()
+  })
+
+  it('uses the home midpoint until stale and rejects invalid, slow and superseded responses', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(2000)
+    recordBundleTime(2220, 1000, 1040)
+    recordBundleTime(5000, 990, 1050)
+    recordBundleTime(NaN, 1100, 1120)
+    recordBundleTime(9000, 2000, 6000)
+    syncIfStale()
+    expect(getServerOffsetMs()).toBe(1200)
+    expect(api.system.time).not.toHaveBeenCalled()
+    vi.mocked(Date.now).mockReturnValue(40000)
+    syncIfStale()
+    await syncServerTime()
+    expect(api.system.time).toHaveBeenCalledOnce()
   })
 
   it('calculates offset correctly with timestamp_ms and RTT', async () => {
