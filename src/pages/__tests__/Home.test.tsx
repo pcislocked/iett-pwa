@@ -22,6 +22,7 @@ vi.mock('@/hooks/useRecentSearches', () => ({
 }))
 vi.mock('@/api/client', () => ({
   api: {
+    fleet: { meta: vi.fn().mockResolvedValue({ bus_count: 6957 }) },
     stops: { nearby: vi.fn().mockResolvedValue([]), detail: vi.fn().mockResolvedValue({ dcode: '1234' }) },
     notices: {
       global: vi.fn().mockResolvedValue([]),

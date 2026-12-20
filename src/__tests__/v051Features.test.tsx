@@ -25,6 +25,7 @@ import {
 } from '@/utils/ukRouteRules'
 import { nukeAllAppData } from '@/utils/nukeAppData'
 import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
+import { hasExistingUserFootprint, coercePrefs } from '@/hooks/useUserPrefs'
 import { api } from '@/api/client'
 import type L from 'leaflet'
 
@@ -87,6 +88,7 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
         </QueryClientProvider>,
       )
 
+      fireEvent.click(screen.getByTestId('settings-nav-appearance'))
       fireEvent.click(screen.getByTestId('reset-hidden-announcements-btn'))
 
       expect(localStorage.getItem('iett_dismissed_pwa_announcements')).toBeNull()
@@ -216,18 +218,102 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
   })
 
   describe('Section 2: Welcome Onboarding, Categorized Settings, and Nuke Everything', () => {
-    it('walks through 2-step WelcomeOnboardingModal cleanly', () => {
+    it('walks through 2-step WelcomeOnboardingModal with live bus count floor (6957), Back navigation, Escape-to-step-1, and direct GPS-free option', async () => {
+      const metaSpy = vi
+        .spyOn(api.fleet, 'meta')
+        .mockResolvedValueOnce({ bus_count: 1200, updated_at: null })
       const onGrant = vi.fn()
       const onMock = vi.fn()
       render(<WelcomeOnboardingModal onGrantGps={onGrant} onUseMockLocation={onMock} />)
 
       expect(screen.getByTestId('welcome-onboarding-modal')).toBeInTheDocument()
+      // Floor at 6957 when live bus_count < 6957
+      await waitFor(() => expect(metaSpy).toHaveBeenCalledTimes(1))
+      expect(screen.getByTestId('onboarding-fleet-count').textContent).toMatch(/6\.?957/)
+      // Step 1 must NOT show the awkward mock-location shortcut
+      expect(screen.queryByTestId('onboarding-skip-btn')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('onboarding-back-btn')).not.toBeInTheDocument()
+
       fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
       expect(screen.getByTestId('onboarding-gps-btn')).toBeInTheDocument()
+      expect(screen.getByTestId('onboarding-back-btn')).toBeInTheDocument()
 
+      // Back button returns cleanly from Step 2 to Step 1
+      fireEvent.click(screen.getByTestId('onboarding-back-btn'))
+      expect(screen.getByTestId('onboarding-continue-btn')).toBeInTheDocument()
+
+      // Escape on Step 2 returns to Step 1 without dismissing
+      fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.getByTestId('onboarding-continue-btn')).toBeInTheDocument()
+      expect(onMock).not.toHaveBeenCalled()
+
+      // Continuing without GPS on Step 2 immediately completes onboarding (no amber warning sub-screen)
+      fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
       fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
-      fireEvent.click(screen.getByTestId('onboarding-done-mock-btn'))
       expect(onMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('displays live fleet bus count when >= 6957', async () => {
+      vi.spyOn(api.fleet, 'meta').mockResolvedValueOnce({ bus_count: 7215, updated_at: '2026-12-20T04:00:00Z' })
+      render(<WelcomeOnboardingModal onGrantGps={vi.fn()} onUseMockLocation={vi.fn()} />)
+      await waitFor(() => {
+        expect(screen.getByTestId('onboarding-fleet-count').textContent).toMatch(/7\.?215/)
+      })
+    })
+
+    it('never triggers onboarding for existing users with legacy storage footprints while ignoring boot theme/lang keys', () => {
+      localStorage.clear()
+      // Auto-written boot keys must NOT suppress onboarding for genuinely new users
+      localStorage.setItem('iett-pwa-theme', 'amoled')
+      localStorage.setItem('iett-pwa-lang', 'tr')
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, '0.5.0')
+      expect(hasExistingUserFootprint()).toBe(false)
+
+      // Upgrading from an older version suppresses onboarding
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, '0.4.13.1')
+      expect(hasExistingUserFootprint()).toBe(true)
+      localStorage.removeItem(LAST_SEEN_VERSION_KEY)
+
+      // Existing favorites/recents/settings/announcements also suppress onboarding
+      localStorage.setItem('iett_favorites', '[{"kind":"route","hat_kodu":"500T","name":"500T"}]')
+      expect(hasExistingUserFootprint()).toBe(true)
+
+      // Any pre-v0.5.1 iett-prefs object defaults onboardingCompleted=true
+      expect(coercePrefs({ gpsConsent: 'pending', pinnedStops: [] }).onboardingCompleted).toBe(true)
+      expect(coercePrefs({ onboardingCompleted: false }).onboardingCompleted).toBe(false)
+    })
+
+    it('Settings renders Telegram-style sub-menu and replays WelcomeOnboardingModal without revoking GPS on dismiss', async () => {
+      vi.spyOn(api.fleet, 'meta').mockResolvedValueOnce({ bus_count: 7000, updated_at: null })
+      localStorage.setItem(
+        'iett-prefs',
+        JSON.stringify({ gpsConsent: 'granted', onboardingCompleted: true }),
+      )
+
+      const qc = createTestClient()
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/settings']}>
+            <SettingsPage />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const menu = screen.getByTestId('settings-menu')
+      expect(menu.querySelectorAll('button').length).toBe(5)
+      expect(screen.getByTestId('settings-about-footer')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByTestId('settings-nav-appearance'))
+      fireEvent.click(screen.getByTestId('replay-welcome-btn'))
+      expect(screen.getByTestId('welcome-onboarding-modal')).toBeInTheDocument()
+      expect(screen.getByTestId('onboarding-close-btn')).toBeInTheDocument()
+
+      // Closing replay via Escape on Step 1 must NOT revoke existing granted GPS consent
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(screen.queryByTestId('welcome-onboarding-modal')).not.toBeInTheDocument()
+      const savedPrefs = JSON.parse(localStorage.getItem('iett-prefs') || '{}')
+      expect(savedPrefs.gpsConsent).toBe('granted')
     })
 
     it('nukeAllAppData wipes ONLY app-owned keys/caches and preserves unrelated origin data', async () => {
@@ -275,7 +361,7 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       expect(deletedCaches).toEqual(['iett-api', 'map-tiles-v2'])
     })
 
-    it('SettingsPage shows categorized sections and Nuke confirmation modal', () => {
+    it('SettingsPage shows Telegram-style menu categories, sub-menu navigation, and Nuke confirmation modal', () => {
       const qc = createTestClient()
       render(
         <QueryClientProvider client={qc}>
@@ -285,11 +371,20 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
         </QueryClientProvider>,
       )
 
-      expect(screen.getByText('Görünüm & Dil')).toBeInTheDocument()
-      expect(screen.getByText('Durak & Zaman Çubuğu')).toBeInTheDocument()
-      expect(screen.getByText('Harita & Yakın Duraklar')).toBeInTheDocument()
-      expect(screen.getByTestId('toggle-home-compact')).toBeInTheDocument()
+      expect(screen.getByText('Dil')).toBeInTheDocument()
+      expect(screen.getByText('Görünüm')).toBeInTheDocument()
+      expect(screen.getByText('Durak Ekranı')).toBeInTheDocument()
+      expect(screen.getByText('Harita ve GPS')).toBeInTheDocument()
+      expect(screen.getByText('Gelişmiş')).toBeInTheDocument()
 
+      // Drill into Görünüm, verify compact toggle, go back to root menu
+      fireEvent.click(screen.getByTestId('settings-nav-appearance'))
+      expect(screen.getByTestId('toggle-home-compact')).toBeInTheDocument()
+      fireEvent.click(screen.getByTestId('settings-sub-back-btn'))
+      expect(screen.getByTestId('settings-menu')).toBeInTheDocument()
+
+      // Drill into Gelişmiş and verify Nuke confirmation modal
+      fireEvent.click(screen.getByTestId('settings-nav-advanced'))
       fireEvent.click(screen.getByTestId('nuke-all-btn'))
       expect(screen.getByTestId('nuke-confirm-modal')).toBeInTheDocument()
       fireEvent.keyDown(document, { key: 'Escape' })

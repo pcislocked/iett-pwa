@@ -112,7 +112,7 @@ export default function AppBar() {
         <AppBtn icon={<IconBack />}     label={t('nav.back', { defaultValue: 'Geri' })}    dim={isHome}      onPress={() => navigate(-1)} />
         <AppBtn icon={<IconHome />}     label={t('nav.home', { defaultValue: 'Ana' })}     active={isHome}   onPress={() => { if (location.pathname !== '/') navigate('/') }} />
         <AppBtn icon={<IconSearch />}   label={t('nav.search', { defaultValue: 'Ara' })}     active={isSearch} onPress={() => { if (!isSearch) navigate('/search', { state: { transition: 'fade' } }) }} />
-        <AppBtn icon={<IconSettings />} label={t('nav.settings', { defaultValue: 'Ayarlar' })} active={isSettings} onPress={() => { if (!isSettings) navigate('/settings') }} />
+        <AppBtn icon={<IconSettings />} label={t('nav.settings', { defaultValue: 'Ayarlar' })} active={isSettings} onPress={() => { if (!isSettings || location.search) navigate('/settings') }} />
       </div>
     </div>
   )

@@ -488,6 +488,7 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
       </BottomBarContext.Provider>,
     )
 
+    fireEvent.click(screen.getByTestId('settings-nav-appearance'))
     const toggle = screen.getByTestId('toggle-page-transitions')
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     fireEvent.click(toggle)
@@ -670,6 +671,7 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
       </BottomBarContext.Provider>,
     )
 
+    fireEvent.click(screen.getByTestId('settings-nav-map'))
     const toggle = screen.getByTestId('toggle-map-color-filter')
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     expect(document.documentElement.getAttribute('data-map-filter')).toBe('on')

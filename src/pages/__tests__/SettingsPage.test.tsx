@@ -40,6 +40,7 @@ describe('SettingsPage', () => {
       </QueryClientProvider>
     )
 
+    fireEvent.click(screen.getByTestId('settings-nav-appearance'))
     const resetBtn = screen.getByTestId('reset-hidden-announcements-btn')
     expect(resetBtn).toBeInTheDocument()
 
@@ -64,6 +65,7 @@ describe('SettingsPage', () => {
       </QueryClientProvider>,
     )
 
+    fireEvent.click(screen.getByTestId('settings-nav-advanced'))
     const input = screen.getByDisplayValue('20') as HTMLInputElement
     fireEvent.change(input, { target: { value: '' } })
     expect(input.value).toBe('')

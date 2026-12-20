@@ -73,6 +73,7 @@ describe('showRouteRibbon setting (fresh false, upgrade true)', () => {
       </MemoryRouter>,
     )
 
+    fireEvent.click(screen.getByTestId('settings-nav-stop'))
     const sw = screen.getByTestId('toggle-route-ribbon')
     expect(sw.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(sw)

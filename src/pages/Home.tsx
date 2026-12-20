@@ -24,6 +24,7 @@ import UpdateBanner from '@/components/UpdateBanner'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import AnnouncementCard from '@/components/AnnouncementCard'
 import pkg from '../../package.json'
+import AppLogo from '@/components/AppLogo'
 
 // ── Quick-access item ──────────────────────────────────────────────────────────
 function QuickRow({
@@ -270,6 +271,36 @@ export default function Home() {
     }
   }, [fetchNearby])
 
+  // Silently resolve legacy pending GPS consent for returning/upgrading users
+  // whose onboardingCompleted was inferred from existing storage footprints.
+  useEffect(() => {
+    if (isKiosk || !prefs.onboardingCompleted || prefs.gpsConsent !== 'pending') return
+    let cancelled = false
+    const resolveLegacyConsent = async () => {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+          const status = await navigator.permissions.query({
+            name: 'geolocation' as PermissionName,
+          })
+          if (cancelled) return
+          if (status.state === 'granted') {
+            setGpsConsent('granted')
+            return
+          }
+        }
+      } catch {
+        // Permissions API unsupported (e.g. Safari)
+      }
+      if (!cancelled) {
+        setGpsConsent('denied')
+      }
+    }
+    void resolveLegacyConsent()
+    return () => {
+      cancelled = true
+    }
+  }, [isKiosk, prefs.onboardingCompleted, prefs.gpsConsent, setGpsConsent])
+
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
       <div className="page-container pb-4">
@@ -278,6 +309,7 @@ export default function Home() {
       <div className="safe-area-pt border-b border-surface-border">
         <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 h-8">
+            <AppLogo className="w-6 h-6 shrink-0" />
             <span className="text-xl font-bold text-text-primary tracking-tight truncate">iett-pwa</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">

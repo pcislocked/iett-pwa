@@ -138,6 +138,41 @@ function createDefaultPrefs(): UserPrefs {
 
 const KEY = 'iett-prefs'
 
+const EXISTING_USER_STORAGE_KEYS = [
+  'iett_favorites',
+  'iett_recent',
+  'iett_settings',
+  'iett_dismissed_pwa_announcements',
+  'iett_seen_single_pwa_announcements',
+  'iett-install-dismissed',
+  'map-satellite',
+  'iett_satellite',
+  'iett:previous-version',
+  'iett:update-reloaded-version',
+] as const
+
+/**
+ * Detect returning/upgrading users who already have saved app data before v0.5.1,
+ * even if they never wrote `iett-prefs` or answered `gpsConsent`.
+ * Deliberately excludes keys auto-written on first boot (`iett-pwa-theme`, `iett-pwa-lang`).
+ */
+export function hasExistingUserFootprint(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    for (const k of EXISTING_USER_STORAGE_KEYS) {
+      if (localStorage.getItem(k) !== null) return true
+    }
+    const lastSeen = localStorage.getItem(LAST_SEEN_VERSION_KEY)?.trim()
+    const currentVer = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__.trim() : ''
+    if (lastSeen && currentVer && lastSeen !== currentVer) {
+      return true
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false
+}
+
 export function coercePrefs(raw: unknown): UserPrefs {
   if (!raw || typeof raw !== 'object') return createDefaultPrefs()
   const r = raw as Partial<UserPrefs>
@@ -202,10 +237,9 @@ export function coercePrefs(raw: unknown): UserPrefs {
         ? r.arrivalListDensity
         : 'comfortable',
     homeCompactMode: typeof r.homeCompactMode === 'boolean' ? r.homeCompactMode : false,
+    // Any pre-v0.5.1 saved `iett-prefs` object belongs to an existing user, so skip onboarding unless explicitly false.
     onboardingCompleted:
-      typeof r.onboardingCompleted === 'boolean'
-        ? r.onboardingCompleted
-        : (r.gpsConsent === 'granted' || r.gpsConsent === 'denied'),
+      typeof r.onboardingCompleted === 'boolean' ? r.onboardingCompleted : true,
     pageTransitions:
       typeof r.pageTransitions === 'boolean'
         ? r.pageTransitions
@@ -218,10 +252,14 @@ export function coercePrefs(raw: unknown): UserPrefs {
 function load(): UserPrefs {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return createDefaultPrefs()
+    if (!raw) {
+      const defaults = createDefaultPrefs()
+      return hasExistingUserFootprint() ? { ...defaults, onboardingCompleted: true } : defaults
+    }
     return coercePrefs(JSON.parse(raw))
   } catch {
-    return createDefaultPrefs()
+    const defaults = createDefaultPrefs()
+    return hasExistingUserFootprint() ? { ...defaults, onboardingCompleted: true } : defaults
   }
 }
 
@@ -581,7 +619,7 @@ export function useUserPrefs() {
       // Detect Schema v2
       if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
         const v2 = parsed as unknown as BackupDataV2
-        const coerced = coercePrefs(v2.preferences)
+        const coerced: UserPrefs = { ...coercePrefs(v2.preferences), onboardingCompleted: true }
         patch(() => coerced)
 
         // Restore Search History
@@ -716,7 +754,7 @@ export function useUserPrefs() {
 
       // Backward Compatibility: Schema v1
       if ('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed) {
-        const coerced = coercePrefs(parsed)
+        const coerced: UserPrefs = { ...coercePrefs(parsed), onboardingCompleted: true }
         patch(() => coerced)
         // Synthesize iett_favorites from v1 favStops/favRoutes
         if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {

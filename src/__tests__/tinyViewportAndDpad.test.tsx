@@ -283,6 +283,7 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
           </MemoryRouter>
         </QueryClientProvider>,
       )
+      fireEvent.click(screen.getByTestId('settings-nav-appearance'))
       const toggle = screen.getByRole('switch', { name: /Alt Gezinme Çubuğunu Gizle/i })
       expect(toggle).toHaveAttribute('aria-checked', 'false')
       fireEvent.click(toggle)
