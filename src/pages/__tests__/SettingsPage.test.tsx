@@ -47,11 +47,14 @@ describe('SettingsPage', () => {
     expect(localStorage.getItem('iett-prefs')).toBe(saved)
     fireEvent.click(replay)
     fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
+    fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
     fireEvent.click(screen.getByTestId('onboarding-close-btn'))
     expect(localStorage.getItem('iett-prefs')).toBe(saved)
     fireEvent.click(replay)
     fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
     fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+    expect(localStorage.getItem('iett-prefs')).toBe(saved)
+    fireEvent.click(screen.getByRole('button', { name: 'Anladım' }))
     expect(screen.queryByTestId('welcome-onboarding-modal')).toBeNull()
     expect(JSON.parse(localStorage.getItem('iett-prefs')!)).toMatchObject({
       gpsConsent: 'denied', onboardingSeen: true,
@@ -67,6 +70,7 @@ describe('SettingsPage', () => {
       fireEvent.click(screen.getByTestId('replay-welcome-btn'))
       fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
       fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+      fireEvent.click(screen.getByRole('button', { name: 'Anladım' }))
     }
 
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

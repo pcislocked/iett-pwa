@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useContext, useEffect, useRef, useState, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import AppLogo from '@/components/AppLogo'
+import MockLocationNotice from '@/components/MockLocationNotice'
 import { useGeolocationRequest, type GpsErrorKind } from '@/hooks/useGeolocationRequest'
+import { InstallPromptContext } from '@/hooks/useInstallPrompt'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface WelcomeOnboardingModalProps {
@@ -47,7 +49,7 @@ function getVariantCopy(
 /**
  * Two-step first-visit onboarding screen:
  *   Step 1: Candid product overview with live fleet bus count (min 6957)
- *   Step 2: Honest location & KVKK privacy choice with Back navigation and direct GPS-free option
+ *   Step 2: Location & KVKK privacy choice with a mock location acknowledgement
  */
 export default function WelcomeOnboardingModal({
   onGrantGps,
@@ -55,7 +57,9 @@ export default function WelcomeOnboardingModal({
   onDismiss,
 }: WelcomeOnboardingModalProps) {
   const { t, i18n } = useTranslation()
+  const install = useContext(InstallPromptContext)
   const [step, setStep] = useState<1 | 2>(1)
+  const [showMockNotice, setShowMockNotice] = useState(false)
   const { request, cancel: cancelPendingGeolocation, isLocating } = useGeolocationRequest()
   const [gpsError, setGpsError] = useState<GpsErrorKind | 'blocked' | null>(null)
   const [busCount, setBusCount] = useState<number>(MIN_DISPLAY_BUS_COUNT)
@@ -63,8 +67,7 @@ export default function WelcomeOnboardingModal({
     Math.floor(Math.random() * HEADER_VARIANT_COUNT),
   )
 
-  const step1HeadingRef = useRef<HTMLHeadingElement>(null)
-  const step2HeadingRef = useRef<HTMLHeadingElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
 
   // Fetch live fleet count for Step 1 copy, flooring at 6957
@@ -85,34 +88,30 @@ export default function WelcomeOnboardingModal({
     return () => controller.abort()
   }, [])
 
-  const handleBackToStep1 = useCallback(() => {
-    // Invalidate any in-flight geolocation callback so a late result cannot override navigation
+  const handleBack = useCallback(() => {
     cancelPendingGeolocation()
-    setGpsError(null)
-    setStep(1)
-  }, [cancelPendingGeolocation])
-
-  const handleEscape = useCallback(() => {
-    if (step === 2) {
-      handleBackToStep1()
+    if (showMockNotice) {
+      setShowMockNotice(false)
+    } else if (step === 2) {
+      setGpsError(null)
+      setStep(1)
     } else if (onDismiss) {
-      cancelPendingGeolocation()
       onDismiss()
     } else {
-      cancelPendingGeolocation()
-      onUseMockLocation()
+      // Skipping first-run onboarding also requires acknowledging the GPS-free choice.
+      setShowMockNotice(true)
     }
-  }, [step, handleBackToStep1, onDismiss, onUseMockLocation, cancelPendingGeolocation])
+  }, [step, showMockNotice, onDismiss, cancelPendingGeolocation])
 
   useModalFocusTrap(dialogRef, true, {
-    initialFocusRef: step === 1 ? step1HeadingRef : step2HeadingRef,
-    focusKey: step,
-    onEscape: handleEscape,
+    initialFocusRef: headingRef,
+    focusKey: showMockNotice ? 'mock' : step,
+    onEscape: handleBack,
   })
 
   useEffect(() => {
     if (dialogRef.current) dialogRef.current.scrollTop = 0
-  }, [step])
+  }, [step, showMockNotice])
 
   const handleRequestGps = () => {
     setGpsError(null)
@@ -123,7 +122,7 @@ export default function WelcomeOnboardingModal({
 
   const handleContinueWithoutGps = () => {
     cancelPendingGeolocation()
-    onUseMockLocation()
+    setShowMockNotice(true)
   }
 
   const handleClose = () => {
@@ -150,7 +149,7 @@ export default function WelcomeOnboardingModal({
         className="bg-surface-card border border-surface-border rounded-2xl w-full max-w-md p-5 sm:p-6 flex flex-col gap-4 shadow-2xl min-h-0 max-h-full overflow-y-auto overscroll-contain [&>*]:shrink-0 break-words"
       >
         <div className="flex items-center justify-between gap-2">
-          {step === 1 ? (
+          {step === 1 && !showMockNotice ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-tight px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-900 border border-brand-300 dark:bg-brand-600/20 dark:text-brand-300 dark:border-brand-500/30">
               <AppLogo className="w-4 h-4 shrink-0" /> {t('onboarding.badge')}
             </span>
@@ -158,7 +157,7 @@ export default function WelcomeOnboardingModal({
             <button
               type="button"
               data-testid="onboarding-back-btn"
-              onClick={handleBackToStep1}
+              onClick={handleBack}
               className="inline-flex items-center gap-1 text-xs font-semibold text-text-secondary hover:text-text-primary px-2 py-1 -ml-2 rounded-lg hover:bg-surface-muted transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
             >
               <span aria-hidden="true">←</span> {t('common.back')}
@@ -166,7 +165,7 @@ export default function WelcomeOnboardingModal({
           )}
           <div className="flex items-center gap-2">
             <span className="text-xs font-mono text-text-secondary">
-              {t('onboarding.stepIndicator', { current: step, total: 2 })}
+              {t('onboarding.stepIndicator', { current: showMockNotice ? 2 : step, total: 2 })}
             </span>
             {onDismiss && (
               <button
@@ -182,11 +181,17 @@ export default function WelcomeOnboardingModal({
           </div>
         </div>
 
-        {step === 1 ? (
+        {showMockNotice ? (
+          <MockLocationNotice
+            titleId="welcome-onboarding-title"
+            titleRef={headingRef}
+            onConfirm={onUseMockLocation}
+          />
+        ) : step === 1 ? (
           <>
             <div>
               <h2
-                ref={step1HeadingRef}
+                ref={headingRef}
                 tabIndex={-1}
                 id="welcome-onboarding-title"
                 className="text-lg font-bold text-text-primary leading-snug focus:outline-none"
@@ -204,6 +209,16 @@ export default function WelcomeOnboardingModal({
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-text-primary">{t('onboarding.featurePwaTitle')}</p>
                   <p className="text-xs text-text-secondary leading-snug mt-0.5">{t('onboarding.featurePwaDesc')}</p>
+                  {install && (
+                    <button
+                      type="button"
+                      onClick={install}
+                      title={t('common.install')}
+                      className="mt-2 min-h-10 rounded-lg border border-brand-300 bg-brand-100 px-3 py-2 text-sm font-semibold text-brand-900 dark:border-brand-500/30 dark:bg-brand-600/20 dark:text-brand-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                    >
+                      {t('onboarding.installAction')}
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="flex items-start gap-3 p-3 rounded-xl bg-surface-muted/40 border border-surface-border">
@@ -246,7 +261,7 @@ export default function WelcomeOnboardingModal({
           <>
             <div className="flex flex-col gap-2 text-left">
               <h2
-                ref={step2HeadingRef}
+                ref={headingRef}
                 tabIndex={-1}
                 id="welcome-onboarding-title"
                 className="text-base font-bold text-text-primary leading-snug focus:outline-none"

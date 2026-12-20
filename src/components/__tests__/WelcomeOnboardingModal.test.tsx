@@ -1,8 +1,26 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
+import { InstallPromptContext, useInstallPrompt } from '@/hooks/useInstallPrompt'
 import WelcomeOnboardingModal from '../WelcomeOnboardingModal'
-import { onboarding } from '../../../public/locales/tr.json'
+import { nearby, onboarding } from '../../../public/locales/tr.json'
+
+function InstallHost({ open = true, kiosk = false }) {
+  const install = useInstallPrompt(!kiosk)
+  return (
+    <InstallPromptContext.Provider value={install}>
+      {open && <WelcomeOnboardingModal onGrantGps={vi.fn()} onUseMockLocation={vi.fn()} />}
+    </InstallPromptContext.Provider>
+  )
+}
+
+function offerInstall() {
+  const event = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+    prompt: vi.fn().mockResolvedValue(undefined),
+  })
+  fireEvent(window, event)
+  return event
+}
 
 function openWelcome() {
   const onGrantGps = vi.fn()
@@ -34,6 +52,43 @@ describe('WelcomeOnboardingModal', () => {
     else Reflect.deleteProperty(navigator, 'geolocation')
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps an earlier install offer for the first card and uses it just once', () => {
+    const { rerender } = render(<InstallHost open={false} />)
+    const event = offerInstall()
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.queryByRole('button')).toBeNull()
+    rerender(<InstallHost />)
+    const install = screen.getByRole('button', { name: 'Öyle yapalım o zaman' })
+    expect(screen.getByText(onboarding.featurePwaDesc).nextElementSibling).toBe(install)
+    fireEvent.click(install)
+    expect(event.prompt).toHaveBeenCalledOnce()
+    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+    expect(screen.getByText('Adım 1 / 2')).toBeInTheDocument()
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+  })
+
+  it('only shows a pending offer on step one and clears it on external install', () => {
+    render(<InstallHost />)
+    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+    nextStep()
+    offerInstall()
+    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+    fireEvent.click(screen.getByTestId('onboarding-back-btn'))
+    expect(screen.getByText(onboarding.installAction)).toBeInTheDocument()
+    fireEvent(window, new Event('appinstalled'))
+    expect(screen.queryByText(onboarding.installAction)).toBeNull()
+  })
+
+  it('leaves install events alone in kiosk and standalone modes', () => {
+    const { rerender } = render(<InstallHost kiosk />)
+    expect(offerInstall().defaultPrevented).toBe(false)
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    rerender(<InstallHost />)
+    expect(offerInstall().defaultPrevented).toBe(false)
+    expect(screen.queryByText(onboarding.installAction)).toBeNull()
   })
 
   it.each([
@@ -73,7 +128,7 @@ describe('WelcomeOnboardingModal', () => {
     expect(signal?.aborted).toBe(true)
   })
 
-  it('allows keyboard navigation and a direct GPS-free choice even offline', () => {
+  it('waits for mock location acknowledgement even offline and supports Back', () => {
     vi.mocked(api.fleet.meta).mockRejectedValue(new Error('offline'))
     const { onGrantGps, onUseMockLocation } = openWelcome()
     fireEvent.keyDown(document, { key: 'Tab' })
@@ -85,9 +140,26 @@ describe('WelcomeOnboardingModal', () => {
     expect(onUseMockLocation).not.toHaveBeenCalled()
     nextStep()
     fireEvent.click(screen.getByRole('button', { name: onboarding.continueWithoutGps }))
+    expect(screen.getByRole('heading', { name: nearby.mockLocationTitle })).toHaveFocus()
+    expect(screen.getByText(nearby.mockLocationDesc)).toBeInTheDocument()
+    expect(screen.getByText('Adım 2 / 2')).toBeInTheDocument()
+    expect(onUseMockLocation).not.toHaveBeenCalled()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('heading', { name: onboarding.locationStepTitle })).toHaveFocus()
+    fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+    fireEvent.click(screen.getByRole('button', { name: 'Anladım' }))
     expect(onUseMockLocation).toHaveBeenCalledOnce()
     expect(getCurrentPosition).not.toHaveBeenCalled()
     expect(onGrantGps).not.toHaveBeenCalled()
+  })
+
+  it('does not silently choose mock location when skipping first-run onboarding', () => {
+    const { onUseMockLocation } = openWelcome()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: nearby.mockLocationTitle })).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('onboarding-back-btn'))
+    expect(screen.getByText('Adım 1 / 2')).toBeInTheDocument()
+    expect(onUseMockLocation).not.toHaveBeenCalled()
   })
 
   it('handles denial and allows an explicit retry', () => {
@@ -112,6 +184,7 @@ describe('WelcomeOnboardingModal', () => {
     act(() => getCurrentPosition.mock.calls[0][0]({} as GeolocationPosition))
     expect(screen.getByRole('alert')).toHaveTextContent('kaydedilemedi')
     fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+    fireEvent.click(screen.getByRole('button', { name: 'Anladım' }))
     expect(onUseMockLocation).toHaveBeenCalledOnce()
   })
 

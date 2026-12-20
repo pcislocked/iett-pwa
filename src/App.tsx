@@ -4,8 +4,7 @@ import { useTranslation } from 'react-i18next'
 import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
-import InstallBanner from '@/components/InstallBanner'
-import { useInstallBanner } from '@/hooks/useInstallBanner'
+import { InstallPromptContext, useInstallPrompt } from '@/hooks/useInstallPrompt'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useEmbedConfig } from '@/hooks/useEmbedConfig'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
@@ -206,12 +205,6 @@ export function AnimatedMain() {
   )
 }
 
-function InstallBannerWrapper() {
-  const { show, dismiss, install } = useInstallBanner()
-  if (!show) return null
-  return <InstallBanner onDismiss={dismiss} onInstall={install} />
-}
-
 function AppShell() {
   const goBack = useAppBack()
   const location = useLocation()
@@ -220,6 +213,7 @@ function AppShell() {
     onBack: window.self === window.top && location.pathname !== '/' ? goBack : undefined,
   })
   const isKiosk = useKioskMode()
+  const install = useInstallPrompt(!isKiosk)
   const embedConfig = useEmbedConfig()
   const { i18n } = useTranslation()
   const hideAppBar = useIsAppBarHidden()
@@ -270,8 +264,9 @@ function AppShell() {
           className="ios-top-shield fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
         />
       )}
-      <AnimatedMain />
-      {!isKiosk && <InstallBannerWrapper />}
+      <InstallPromptContext.Provider value={install}>
+        <AnimatedMain />
+      </InstallPromptContext.Provider>
       {!hideAppBar && <AppBar />}
     </div>
   )
