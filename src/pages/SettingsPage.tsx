@@ -433,14 +433,12 @@ export default function SettingsPage() {
                 }}
               />
 
+              {/* Saved preferences and backups store the inverse flag. */}
               <ToggleRow
-                id="hideBottomBar"
-                label={t('settings.hideBottomBar', { defaultValue: 'Alt Gezinme Çubuğunu Gizle' })}
-                description={t('settings.hideBottomBarDesc', {
-                  defaultValue:
-                    'Alt çubuğu gizler ve ana sayfanın üstünde hızlı arama çubuğu gösterir. Çok küçük ekranlarda otomatik olarak aktiftir.',
-                })}
-                checked={prefs.hideBottomBar}
+                id="showBottomBar"
+                label={t('settings.showBottomBar')}
+                description={t('settings.showBottomBarDesc')}
+                checked={!prefs.hideBottomBar}
                 onToggle={() => {
                   triggerHaptic('selection', prefs.hapticFeedback)
                   setHideBottomBar(!prefs.hideBottomBar)
@@ -491,10 +489,8 @@ export default function SettingsPage() {
 
             <ToggleRow
               id="showUpdateBanner"
-              label={t('settings.showUpdateBanner', { defaultValue: 'Güncelleme Bildirimi Çubuğu' })}
-              description={t('settings.showUpdateBannerDesc', {
-                defaultValue: 'Uygulama yeni bir sürüme güncellendiğinde ana sayfada bilgi çubuğu göster',
-              })}
+              label={t('settings.showUpdateBanner')}
+              description={t('settings.showUpdateBannerDesc')}
               checked={prefs.showUpdateBanner}
               onToggle={() => {
                 triggerHaptic('medium', prefs.hapticFeedback)
@@ -587,11 +583,8 @@ export default function SettingsPage() {
               <ToggleRow
                 id="showRouteRibbon"
                 testId="toggle-route-ribbon"
-                label={t('settings.showRouteRibbon', { defaultValue: 'Durak Hat Filtre Şeridi' })}
-                description={t('settings.showRouteRibbonDesc', {
-                  defaultValue:
-                    'Durak ekranının altındaki hat filtreleme butonlarını gösterir (kapatılırsa hat filtreleme gizlenir; eski sürümden geçişlerde açık kalır).',
-                })}
+                label={t('settings.showRouteRibbon')}
+                description={t('settings.showRouteRibbonDesc')}
                 checked={prefs.showRouteRibbon}
                 onToggle={() => {
                   triggerHaptic('selection', prefs.hapticFeedback)
@@ -608,10 +601,8 @@ export default function SettingsPage() {
 
             <ToggleRow
               id="showTimebar"
-              label={t('settings.showTimebar', { defaultValue: 'Zaman & Yenileme Çubuğunu Göster' })}
-              description={t('settings.showTimebarDesc', {
-                defaultValue: 'Durak ve araç ekranında GPS/önbellek zaman ve yenileme şeridini gösterir.',
-              })}
+              label={t('settings.showTimebar')}
+              description={t('settings.showTimebarDesc')}
               checked={prefs.showTimebar}
               onToggle={() => {
                 triggerHaptic('selection', prefs.hapticFeedback)
@@ -637,7 +628,7 @@ export default function SettingsPage() {
               </div>
               <div>
                 <label htmlFor="timebarFormat" className="text-sm text-text-secondary block mb-1">
-                  {t('settings.timebarFormat', { defaultValue: 'Zaman Barı Formatı' })}
+                  {t('settings.timebarFormat')}
                 </label>
                 <select
                   id="timebarFormat"
@@ -653,10 +644,8 @@ export default function SettingsPage() {
 
               <ToggleRow
                 id="showCurrentTime"
-                label={t('settings.showCurrentTime', { defaultValue: 'Canlı Saati Göster (hh:mm:ss)' })}
-                description={t('settings.showCurrentTimeDesc', {
-                  defaultValue: 'Durak ve Araç zaman barında mevcut saati canlı gösterir',
-                })}
+                label={t('settings.showCurrentTime')}
+                description={t('settings.showCurrentTimeDesc')}
                 checked={prefs.showCurrentTime}
                 onToggle={() => setShowCurrentTime(!prefs.showCurrentTime)}
               />

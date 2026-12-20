@@ -51,6 +51,27 @@ describe('SettingsPage', () => {
     vi.unstubAllGlobals()
   })
 
+  it('shows a previously hidden bottom bar as off and preserves the saved preference format', () => {
+    localStorage.setItem('iett-prefs', JSON.stringify({ hideBottomBar: true, showUpdateBanner: true }))
+    renderSettings('/settings/appearance')
+
+    const bar = screen.getByRole('switch', { name: 'Alt Gezinme Çubuğunu Göster' })
+    expect(bar).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('switch', { name: 'Güncelleme Bildirimini Göster' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(bar)
+    expect(bar).toHaveAttribute('aria-checked', 'true')
+    expect(JSON.parse(localStorage.getItem('iett-prefs') || '{}').hideBottomBar).toBe(false)
+  })
+
+  it('reflects the saved visibility of the route filter, time bar and clock', () => {
+    localStorage.setItem('iett-prefs', JSON.stringify({ showRouteRibbon: false, showTimebar: true, showCurrentTime: true }))
+    renderSettings('/settings/stop')
+
+    expect(screen.getByRole('switch', { name: 'Hat Filtresini Göster' })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByRole('switch', { name: 'Zaman Çubuğunu Göster' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('switch', { name: 'Canlı Saati Göster' })).toHaveAttribute('aria-checked', 'true')
+  })
+
   it('resets hidden announcements without rewinding the version banner (BUG-1)', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
     localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify([1, 2]))
