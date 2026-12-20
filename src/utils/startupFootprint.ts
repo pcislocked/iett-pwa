@@ -8,6 +8,7 @@
  */
 
 export const ONBOARDING_PENDING_KEY = 'iett-onboarding-pending'
+export const RESET_INCOMPLETE_KEY = 'iett-reset-incomplete'
 
 const PRE_BOOTSTRAP_THEME_OR_LANG_KEYS = ['iett-pwa-theme', 'iett-pwa-lang'] as const
 
@@ -78,5 +79,29 @@ export function setOnboardingPendingFlag(pending: boolean): void {
     }
   } catch {
     // Ignore storage access errors
+  }
+}
+
+export function isResetIncompleteFlagSet(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    return window.localStorage.getItem(RESET_INCOMPLETE_KEY) === '1'
+  } catch {
+    // Fail closed if the incomplete-reset marker cannot be read safely
+    return true
+  }
+}
+
+export function setResetIncompleteFlag(incomplete: boolean): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false
+    if (incomplete) {
+      window.localStorage.setItem(RESET_INCOMPLETE_KEY, '1')
+      return window.localStorage.getItem(RESET_INCOMPLETE_KEY) === '1'
+    }
+    window.localStorage.removeItem(RESET_INCOMPLETE_KEY)
+    return window.localStorage.getItem(RESET_INCOMPLETE_KEY) === null
+  } catch {
+    return false
   }
 }

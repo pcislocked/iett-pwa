@@ -128,7 +128,7 @@ describe('v0.5.1 Astra R9 Hardening Regressions', () => {
   it('map_reset_never_reuses_previous_gps_center', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -249,7 +249,7 @@ describe('v0.5.1 Astra R9 Hardening Regressions', () => {
     triggerAppResetSync()
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     localStorage.setItem('iett_favorites', JSON.stringify([]))
 
@@ -295,7 +295,7 @@ describe('v0.5.1 Astra R9 Hardening Regressions', () => {
   it('backup_api_origin_change_requires_fresh_gps_consent', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://trusted.example.com' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://trusted.example.com', gpsConsentGrantId: 'test-grant-1' }),
     )
     localStorage.setItem(
       SETTINGS_KEY,
@@ -397,7 +397,7 @@ describe('v0.5.1 Astra R9 Hardening Regressions', () => {
     localStorage.clear()
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     let geoSuccess!: (pos: GeolocationPosition) => void
     Object.defineProperty(navigator, 'geolocation', {

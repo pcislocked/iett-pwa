@@ -113,7 +113,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
       'iett-prefs',
       JSON.stringify({
         onboardingCompleted: true,
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
         nearbyRadius: 1100,
         nearbyMax: 16,
       }),
@@ -295,7 +295,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
       'iett-prefs',
       JSON.stringify({
         onboardingCompleted: true,
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
         homeCompactMode: false,
         pinnedStops: [{ dcode: '301341', nick: 'Ev', order: 0 }],
       }),
@@ -341,7 +341,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
       'iett-prefs',
       JSON.stringify({
         onboardingCompleted: true,
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
       }),
     )
 
@@ -535,7 +535,7 @@ describe('v0.5.1 Astra R5 hardening regressions', () => {
   it('map_same_coordinate_retry_and_remote_back_keys_work_after_pin_selection', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
 
     let geoMode: 'ok' | 'unavailable' = 'ok'

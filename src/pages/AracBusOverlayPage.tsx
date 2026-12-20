@@ -8,6 +8,8 @@ import { clearAracSession, loadAracSession, saveAracSession } from '@/api/aracSe
 import {
   api,
   ApiHttpError,
+  isAbortError,
+  isDispatchGuardError,
   type AracMissionItem,
   type AracMissionsResponse,
   type AracSessionCredentials,
@@ -44,6 +46,11 @@ function boolBadge(value: boolean | null | undefined, t: TFunction) {
 }
 
 function errorText(error: unknown, t: TFunction): string {
+  if (isDispatchGuardError(error)) {
+    return t('arac.dispatchGuardFailed', {
+      defaultValue: 'Sunucu ayarı geçici olarak doğrulanamadı. Lütfen yeniden deneyin.',
+    })
+  }
   if (error instanceof ApiHttpError) {
     if (error.status === 429) {
       return t('arac.rateLimitError', { defaultValue: 'İETT sistemi şu an çok yoğun. Lütfen biraz bekleyip tekrar deneyin. (429)' })
@@ -444,7 +451,12 @@ export default function AracBusOverlayPage() {
               handleOriginChangedAbort()
               return
             }
-            if (err instanceof Error && err.name === 'AbortError') return
+            if (isDispatchGuardError(err)) {
+              setViewState('error')
+              setFatalError(errorText(err, t))
+              return
+            }
+            if (isAbortError(err)) return
             // Devam et, bir sonraki denemeye geç
           }
         }
@@ -469,7 +481,12 @@ export default function AracBusOverlayPage() {
         handleOriginChangedAbort()
         return
       }
-      if (error instanceof Error && error.name === 'AbortError') return
+      if (isDispatchGuardError(error)) {
+        setViewState('error')
+        setFatalError(errorText(error, t))
+        return
+      }
+      if (isAbortError(error)) return
       setViewState('error')
       setFatalError(errorText(error, t))
     }
@@ -582,7 +599,12 @@ export default function AracBusOverlayPage() {
         handleOriginChangedAbort()
         return
       }
-      if (error instanceof Error && error.name === 'AbortError') return
+      if (isDispatchGuardError(error)) {
+        setViewState('error')
+        setFatalError(errorText(error, t))
+        return
+      }
+      if (isAbortError(error)) return
       setViewState('manual-required')
       setInlineWarning(t('arac.captchaFailed', { defaultValue: 'Captcha doğrulanamadı: {{error}}', error: errorText(error, t) }))
       try {
@@ -593,7 +615,12 @@ export default function AracBusOverlayPage() {
           handleOriginChangedAbort()
           return
         }
-        if (captchaErr instanceof Error && captchaErr.name === 'AbortError') return
+        if (isDispatchGuardError(captchaErr)) {
+          setViewState('error')
+          setFatalError(errorText(captchaErr, t))
+          return
+        }
+        if (isAbortError(captchaErr)) return
         setViewState('error')
         setFatalError(errorText(captchaErr, t))
       }
@@ -635,7 +662,12 @@ export default function AracBusOverlayPage() {
         handleOriginChangedAbort()
         return
       }
-      if (error instanceof Error && error.name === 'AbortError') return
+      if (isDispatchGuardError(error)) {
+        setViewState('error')
+        setFatalError(errorText(error, t))
+        return
+      }
+      if (isAbortError(error)) return
       setInlineWarning(errorText(error, t))
     }
   }, [fetchCaptcha, handleOriginChangedAbort, t])
@@ -736,7 +768,12 @@ export default function AracBusOverlayPage() {
         )}
 
         {inlineWarning && viewState !== 'ready' && (
-          <div className="px-4 py-3 border-b border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300 text-xs flex items-center gap-3">
+          <div
+            id="arac-inline-warning"
+            role="status"
+            aria-live="polite"
+            className="px-4 py-3 border-b border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-3"
+          >
             <p className="flex-1 min-w-0">{inlineWarning}</p>
             <button
               onClick={() => { void startFlow(true) }}
@@ -751,7 +788,7 @@ export default function AracBusOverlayPage() {
           <div className="p-4 space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-text-primary">{t('arac.captchaManual', { defaultValue: 'Güvenlik Doğrulaması' })}</h2>
-              <p className="text-xs text-text-secondary mt-1">{t('arac.captchaInstruction', { defaultValue: 'Oturum açmak için koddaki karakterleri girin.' })}</p>
+              <p id="arac-captcha-instruction" className="text-xs text-text-secondary mt-1">{t('arac.captchaInstruction', { defaultValue: 'Oturum açmak için koddaki karakterleri girin.' })}</p>
             </div>
             {captchaImage && (
               <img
@@ -766,6 +803,12 @@ export default function AracBusOverlayPage() {
               onChange={(event) => setManualAnswer(event.target.value.toUpperCase().slice(0, 6))}
               placeholder={t('arac.captchaAnswer', { defaultValue: 'Captcha cevabı' })}
               aria-label={t('arac.captchaAnswer', { defaultValue: 'Captcha cevabı' })}
+              aria-describedby={
+                inlineWarning
+                  ? 'arac-captcha-instruction arac-inline-warning'
+                  : 'arac-captcha-instruction'
+              }
+              aria-invalid={Boolean(inlineWarning)}
               className="w-full border border-surface-border bg-surface-card px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-primary"
             />
             <div className="flex flex-wrap gap-2">
@@ -786,7 +829,11 @@ export default function AracBusOverlayPage() {
         )}
 
         {(viewState === 'error' || fatalError) && (
-          <div className="p-4 text-red-600 dark:text-red-200 bg-red-500/10 dark:bg-red-950/20 border-b border-red-500/30 dark:border-red-800/40">
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="p-4 text-red-700 dark:text-red-200 bg-red-500/10 dark:bg-red-950/20 border-b border-red-500/30 dark:border-red-800/40"
+          >
             <p className="text-sm font-semibold">{t('arac.failedToOpen', { defaultValue: 'Bağlantı Hatası' })}</p>
             <p className="text-xs mt-1">{fatalError ?? t('arac.unknownError', { defaultValue: 'Bilinmeyen hata' })}</p>
           </div>

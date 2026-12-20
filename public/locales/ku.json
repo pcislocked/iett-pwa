@@ -450,6 +450,7 @@
     "amenityUnknown": "⠀",
     "doorCodeMissing": "⠀",
     "invalidApiEndpoint": "⠀",
+    "dispatchGuardFailed": "⠀",
     "endpointChanged": "⠀",
     "sessionExpired": "⠀",
     "enterCaptcha": "⠀",

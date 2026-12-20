@@ -77,6 +77,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
     const reqId = ++reqIdRef.current
     setIsLocating(true)
     geoHandleRef.current = startGuardedGeolocation({
+      mode: 'reconsent',
       isStillValid: () => isMountedRef.current && reqIdRef.current === reqId,
       onRejected: () => {
         if (!isMountedRef.current || reqIdRef.current !== reqId) return

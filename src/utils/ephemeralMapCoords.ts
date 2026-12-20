@@ -4,13 +4,11 @@ import {
   subscribeAppReset,
 } from '@/utils/appResetBus'
 import {
-  authorizeGpsDispatch,
   hasActivePersistedPrefsKey,
-  isGpsGrantAuthorizedForOrigin,
-  readPersistedPrefsStrict,
+  inspectLiveGpsAuthorization,
+  isGpsDispatchAuthorizedPure,
   type GpsAuthorizationRecord,
 } from '@/hooks/useUserPrefs'
-import { resolveStrictApiDestination } from '@/utils/settings'
 
 export type EphemeralCoordsSource = 'gps' | 'manual'
 
@@ -22,6 +20,7 @@ interface EphemeralCoordsEntry {
   source: EphemeralCoordsSource
   origin?: string
   consentRev?: number
+  grantId?: string
 }
 
 const MAX_ENTRIES = 16
@@ -46,8 +45,9 @@ function detachResetSubscriptionIfEmpty(): void {
  * Store transient map-to-nearby coordinates in JS heap memory ONLY and return an
  * opaque token safe to place in React Router history state.
  * For GPS-derived handoffs, binds the entry to the original authorization record
- * (origin, persisted consentRev, resetGen, consentGen) so revocation, origin switch,
- * or queued deny->regrant invalidates the token synchronously.
+ * (origin, persisted consentRev, persisted unique grantId, resetGen, consentGen) so
+ * revocation, origin switch, queued deny->regrant, or reset + same-origin regrant
+ * invalidates the token synchronously.
  */
 export function registerEphemeralMapCoords(
   lat: number,
@@ -61,12 +61,12 @@ export function registerEphemeralMapCoords(
   const token = `mc-${Date.now().toString(36)}-${tokenSeq.toString(36)}-${rand}`
   let resolvedGpsAuth = gpsAuth
   if (source === 'gps' && !resolvedGpsAuth) {
-    const dest = resolveStrictApiDestination()
-    const read = readPersistedPrefsStrict()
-    if (dest.ok && read.status === 'ok' && isGpsGrantAuthorizedForOrigin(read.prefs, dest.origin)) {
+    const info = inspectLiveGpsAuthorization()
+    if (info.dispatchAuthorized && info.destOrigin && info.rawGrantId) {
       resolvedGpsAuth = {
-        origin: dest.origin,
-        consentRev: read.prefs.gpsConsentRev ?? 0,
+        origin: info.destOrigin,
+        consentRev: info.rawRev,
+        grantId: info.rawGrantId,
         resetGen: getResetGeneration(),
         consentGen: getConsentGeneration(),
       }
@@ -79,7 +79,11 @@ export function registerEphemeralMapCoords(
     consentGen: resolvedGpsAuth?.consentGen ?? getConsentGeneration(),
     source,
     ...(source === 'gps' && resolvedGpsAuth
-      ? { origin: resolvedGpsAuth.origin, consentRev: resolvedGpsAuth.consentRev }
+      ? {
+          origin: resolvedGpsAuth.origin,
+          consentRev: resolvedGpsAuth.consentRev,
+          grantId: resolvedGpsAuth.grantId,
+        }
       : {}),
   })
   while (coordsRegistry.size > MAX_ENTRIES) {
@@ -91,9 +95,10 @@ export function registerEphemeralMapCoords(
 }
 
 /**
- * Resolve an opaque history token back to coordinates and original authorization
- * metadata iff it exists in heap memory, matches current reset/consent generations,
- * AND (for GPS tokens) passes synchronous live persisted origin + revision verification.
+ * Pure, side-effect-free resolution of an opaque history token back to coordinates and
+ * original authorization metadata iff it exists in heap memory, matches current reset/consent
+ * generations, AND (for GPS tokens) passes synchronous live persisted origin + revision +
+ * unique grantId verification without broadcasting preference snapshots during render.
  */
 export function readEphemeralMapCoords(
   token: string | null | undefined,
@@ -104,6 +109,7 @@ export function readEphemeralMapCoords(
   consentGen: number
   origin?: string
   consentRev?: number
+  grantId?: string
 } | null {
   if (!token || typeof token !== 'string') return null
   const entry = coordsRegistry.get(token)
@@ -122,7 +128,13 @@ export function readEphemeralMapCoords(
       entry.consentGen !== getConsentGeneration() ||
       !entry.origin ||
       entry.consentRev === undefined ||
-      !authorizeGpsDispatch(hasActivePersistedPrefsKey(), entry.origin, entry.consentRev)
+      !entry.grantId ||
+      !isGpsDispatchAuthorizedPure(
+        hasActivePersistedPrefsKey(),
+        entry.origin,
+        entry.consentRev,
+        entry.grantId,
+      )
     ) {
       coordsRegistry.delete(token)
       detachResetSubscriptionIfEmpty()
@@ -136,6 +148,7 @@ export function readEphemeralMapCoords(
     consentGen: entry.consentGen,
     origin: entry.origin,
     consentRev: entry.consentRev,
+    grantId: entry.grantId,
   }
 }
 

@@ -450,6 +450,7 @@
     "amenityUnknown": "Bilinmiyor",
     "doorCodeMissing": "Kapı kodu bulunamadı.",
     "invalidApiEndpoint": "Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.",
+    "dispatchGuardFailed": "Sunucu ayarı geçici olarak doğrulanamadı. Lütfen yeniden deneyin.",
     "endpointChanged": "Sunucu adresi değişti. Lütfen yeniden deneyin.",
     "sessionExpired": "aracapi oturumu süresi doldu. Yeniden captcha akışı başlatılıyor.",
     "enterCaptcha": "Lütfen captcha yanıtını girin.",

@@ -610,7 +610,8 @@ export default function SettingsPage() {
         const alreadyDurablyDenied =
           livePrefsRes.status === 'ok' &&
           livePrefsRes.prefs.gpsConsent === 'denied' &&
-          livePrefsRes.prefs.gpsConsentOrigin === undefined
+          livePrefsRes.prefs.gpsConsentOrigin === undefined &&
+          livePrefsRes.prefs.gpsConsentGrantId === undefined
         if (!alreadyDurablyDenied) {
           const deniedPersisted = setGpsConsent('denied')
           if (!deniedPersisted) {

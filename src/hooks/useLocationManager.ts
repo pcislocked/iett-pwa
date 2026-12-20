@@ -19,6 +19,7 @@ interface GpsFixState {
   consentGen: number
   origin: string
   consentRev: number
+  grantId: string
 }
 
 export function useLocationManager() {
@@ -201,14 +202,18 @@ export function useLocationManager() {
     const startDest = resolveStrictApiDestination()
     const startConsentRev =
       startRead.status === 'ok' ? (startRead.prefs.gpsConsentRev ?? 0) : 0
+    const startGrantId =
+      startRead.status === 'ok' ? startRead.prefs.gpsConsentGrantId : undefined
     if (
       startRead.status !== 'ok' ||
       !startDest.ok ||
+      !startGrantId ||
       !reconcileLiveConsentForGeolocation(
         'granted',
         hasActivePersistedPrefsKey(),
         startDest.origin,
         startConsentRev,
+        startGrantId,
       )
     ) {
       cancelActiveRequest()
@@ -307,6 +312,7 @@ export function useLocationManager() {
           consentGen: startConsentGen,
           origin: guard.expectedOrigin ?? startDest.origin,
           consentRev: guard.expectedConsentRev ?? startConsentRev,
+          grantId: guard.expectedGrantId ?? startGrantId,
         })
         setFixRevision((n) => n + 1)
       },
@@ -331,7 +337,8 @@ export function useLocationManager() {
     gpsFix.resetGen === resetGeneration &&
     gpsFix.consentGen === consentGeneration &&
     gpsFix.origin === currentDest.origin &&
-    gpsFix.consentRev === (prefs.gpsConsentRev ?? 0)
+    gpsFix.consentRev === (prefs.gpsConsentRev ?? 0) &&
+    gpsFix.grantId === prefs.gpsConsentGrantId
   const hasCurrentFallback =
     prefs.gpsConsent === 'granted' &&
     gpsFallbackUsed !== null &&
@@ -375,6 +382,7 @@ export function useLocationManager() {
     isGpsLocation: hasCurrentGpsFix,
     locationOrigin: hasCurrentGpsFix ? gpsFix.origin : null,
     locationConsentRev: hasCurrentGpsFix ? gpsFix.consentRev : null,
+    locationGrantId: hasCurrentGpsFix ? gpsFix.grantId : null,
     locationResetGen: hasCurrentGpsFix ? gpsFix.resetGen : resetGeneration,
     locationConsentGen: hasCurrentGpsFix ? gpsFix.consentGen : consentGeneration,
     loading,

@@ -41,6 +41,20 @@ vi.mock('@/api/client', () => {
 
   return {
     ApiHttpError,
+    isDispatchGuardError: (error: unknown) =>
+      Boolean(
+        error &&
+          typeof error === 'object' &&
+          (error as { dispatchGuardRejected?: boolean }).dispatchGuardRejected === true,
+      ),
+    isAbortError: (error: unknown) =>
+      !(
+        error &&
+        typeof error === 'object' &&
+        (error as { dispatchGuardRejected?: boolean }).dispatchGuardRejected === true
+      ) &&
+      ((error instanceof DOMException && error.name === 'AbortError') ||
+        (error instanceof Error && error.name === 'AbortError')),
     api: {
       arac: {
         captcha: mocks.captcha,

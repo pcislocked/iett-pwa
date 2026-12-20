@@ -10,7 +10,8 @@ import {
   type PinnedStop,
 } from '@/hooks/useUserPrefs'
 import { useRecentSearches } from '@/hooks/useRecentSearches'
-import { api, sanitizeDiagnosticMessage, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
+import { api, isDispatchGuardError, sanitizeDiagnosticMessage, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
+import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
 import { distanceLabel } from '@/utils/distance'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useLocationManager } from '@/hooks/useLocationManager'
@@ -241,6 +242,9 @@ export default function Home() {
     isGpsLocation,
     locationOrigin,
     locationConsentRev,
+    locationGrantId,
+    locationResetGen,
+    locationConsentGen,
     loading: gpsLoading,
     requestLocation,
   } = useLocationManager()
@@ -263,10 +267,13 @@ export default function Home() {
     const isGpsDerived = isGpsLocation
     const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
     const expectedConsentRev = isGpsDerived ? (locationConsentRev ?? undefined) : undefined
+    const expectedGrantId = isGpsDerived ? (locationGrantId ?? undefined) : undefined
+    const startResetGen = locationResetGen
+    const startConsentGen = locationConsentGen
     // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
-    // unnotified cross-tab revocation, origin change, revision bump, or reset never resends old GPS.
+    // unnotified cross-tab revocation, origin change, revision bump, grant rotation, or reset never resends old GPS.
     if (isGpsDerived) {
-      if (!expectedOrigin || expectedConsentRev === undefined) {
+      if (!expectedOrigin || expectedConsentRev === undefined || !expectedGrantId) {
         nearbyAbortRef.current?.abort()
         setNearbyStops([])
         setApiLoading(false)
@@ -278,6 +285,7 @@ export default function Home() {
         startedWithStoredKey,
         expectedOrigin,
         expectedConsentRev,
+        expectedGrantId,
       )
       if (liveStatus === 'storage_error') {
         nearbyAbortRef.current?.abort()
@@ -303,17 +311,36 @@ export default function Home() {
       signal: abort.signal,
       ...(isGpsDerived
         ? {
+            expectedOrigin,
+            skipOriginFallback: true,
             beforeDispatch: (targetOrigin) =>
+              Boolean(expectedOrigin) &&
+              expectedOrigin === targetOrigin &&
               authorizeGpsDispatch(
                 startedWithStoredKey,
-                expectedOrigin ?? targetOrigin,
+                expectedOrigin,
                 expectedConsentRev,
+                expectedGrantId,
               ),
           }
         : {}),
     })
       .then(stops => {
         if (abort.signal.aborted) return
+        if (
+          isGpsDerived &&
+          (startResetGen !== getResetGeneration() ||
+            startConsentGen !== getConsentGeneration() ||
+            !authorizeGpsDispatch(
+              startedWithStoredKey,
+              expectedOrigin,
+              expectedConsentRev,
+              expectedGrantId,
+            ))
+        ) {
+          setNearbyStops([])
+          return
+        }
         setNearbyStops(
           [...stops]
             .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
@@ -322,9 +349,7 @@ export default function Home() {
       })
       .catch((err) => {
         if (abort.signal.aborted) return
-        const isGuardRejected = Boolean(
-          err && typeof err === 'object' && (err as { dispatchGuardRejected?: boolean }).dispatchGuardRejected,
-        )
+        const isGuardRejected = isDispatchGuardError(err)
         if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
         if (!isGuardRejected) {
           console.error(
@@ -341,7 +366,16 @@ export default function Home() {
         }
       })
     return abort
-  }, [location, isGpsLocation, locationOrigin, locationConsentRev, t])
+  }, [
+    location,
+    isGpsLocation,
+    locationOrigin,
+    locationConsentRev,
+    locationGrantId,
+    locationResetGen,
+    locationConsentGen,
+    t,
+  ])
 
   useEffect(() => {
     fetchNearby()

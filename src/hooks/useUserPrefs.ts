@@ -18,9 +18,12 @@ import {
   triggerAppResetSync,
 } from '@/utils/appResetBus'
 import {
+  RESET_INCOMPLETE_KEY,
   hadPreBootstrapThemeOrLang,
   isOnboardingPendingFlagSet,
+  isResetIncompleteFlagSet,
   setOnboardingPendingFlag,
+  setResetIncompleteFlag,
 } from '@/utils/startupFootprint'
 import {
   commitStorageTransaction,
@@ -60,6 +63,7 @@ export interface UserPrefs {
   gpsConsent: 'pending' | 'granted' | 'denied'
   gpsConsentOrigin?: string
   gpsConsentRev?: number
+  gpsConsentGrantId?: string
   timestampMode: 'relative' | 'absolute' | 'both'
   timebarFormat: 'standard' | 'compact' | 'emoji'
   showTimebar: boolean
@@ -162,6 +166,7 @@ export interface ImportOptions {
 export interface GpsAuthorizationRecord {
   origin: string
   consentRev: number
+  grantId: string
   resetGen: number
   consentGen: number
 }
@@ -172,21 +177,59 @@ export interface ConsentMutationGuard {
   expectedPersistedConsent?: UserPrefs['gpsConsent']
   expectedOrigin?: string
   expectedConsentRev?: number
+  expectedGrantId?: string
+  /** True when explicitly re-consenting via modal/onboarding (compares against raw persisted snapshot). */
+  isReconsent?: boolean
+}
+
+export interface LiveGpsAuthorizationInspection {
+  rawStatus: 'ok' | 'missing' | 'error'
+  rawPrefs: UserPrefs | null
+  rawConsent: UserPrefs['gpsConsent']
+  rawOrigin: string | undefined
+  rawRev: number
+  rawGrantId: string | undefined
+  effectiveConsent: UserPrefs['gpsConsent']
+  destOk: boolean
+  destOrigin: string | null
+  resetIncomplete: boolean
+  revocationFloorActive: boolean
+  dispatchAuthorized: boolean
+}
+
+export interface ReconsentSnapshot {
+  rawStatus: 'ok' | 'missing'
+  rawConsent: UserPrefs['gpsConsent']
+  rawOrigin: string | undefined
+  rawRev: number
+  rawGrantId: string | undefined
+  resetIncomplete: boolean
+  destOrigin: string
+}
+
+function generateGpsConsentGrantId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `gps-${crypto.randomUUID()}`
+  }
+  return `gps-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
 /**
- * Return true iff a persisted GPS grant is explicitly bound to the supplied destination origin.
- * Unbound legacy grants (missing `gpsConsentOrigin`) and cross-origin grants fail closed and
- * require explicit user consent for the current destination.
+ * Return true iff a persisted GPS grant is explicitly bound to the supplied destination origin
+ * AND carries a non-empty persisted unique grant identifier.
+ * Unbound legacy grants (missing `gpsConsentOrigin` or `gpsConsentGrantId`) and cross-origin
+ * grants fail closed and require explicit user consent for the current destination.
  */
 export function isGpsGrantAuthorizedForOrigin(
-  prefs: Pick<UserPrefs, 'gpsConsent' | 'gpsConsentOrigin'>,
+  prefs: Pick<UserPrefs, 'gpsConsent' | 'gpsConsentOrigin' | 'gpsConsentGrantId'>,
   origin: string | null | undefined,
 ): boolean {
   return (
     prefs.gpsConsent === 'granted' &&
     typeof prefs.gpsConsentOrigin === 'string' &&
     prefs.gpsConsentOrigin.trim() !== '' &&
+    typeof prefs.gpsConsentGrantId === 'string' &&
+    prefs.gpsConsentGrantId.trim() !== '' &&
     typeof origin === 'string' &&
     origin.trim() !== '' &&
     prefs.gpsConsentOrigin === origin
@@ -289,6 +332,10 @@ export function coercePrefs(raw: unknown): UserPrefs {
       typeof r.gpsConsentRev === 'number' && Number.isFinite(r.gpsConsentRev) && r.gpsConsentRev >= 0
         ? Math.floor(r.gpsConsentRev)
         : undefined,
+    gpsConsentGrantId:
+      r.gpsConsent === 'granted' && typeof r.gpsConsentGrantId === 'string' && r.gpsConsentGrantId.trim() !== ''
+        ? r.gpsConsentGrantId.trim()
+        : undefined,
     timestampMode: (r.timestampMode === 'relative' || r.timestampMode === 'absolute' || r.timestampMode === 'both')
       ? r.timestampMode
       : 'both',
@@ -334,21 +381,27 @@ function isInMemoryRevocationFloorActive(): boolean {
   return (
     (inMemoryRevocationFloorErasedGen !== null &&
       inMemoryRevocationFloorErasedGen === getConfirmedPrefsErasedGeneration()) ||
-    hasFailedPrefsResetRevocationFloor()
+    hasFailedPrefsResetRevocationFloor() ||
+    isResetIncompleteFlagSet()
   )
 }
 
 function applyInMemoryRevocationFloor(p: UserPrefs): UserPrefs {
   if (isInMemoryRevocationFloorActive() && p.gpsConsent !== 'denied') {
-    return { ...p, gpsConsent: 'denied', gpsConsentOrigin: undefined }
+    return {
+      ...p,
+      gpsConsent: 'denied',
+      gpsConsentOrigin: undefined,
+      gpsConsentGrantId: undefined,
+    }
   }
   return p
 }
 
 /**
- * Enforce origin-bound authorization for in-memory UI/hook state without mutating disk storage:
- * unbound legacy grants or grants bound to a different origin expose effective `'denied'`
- * until the user explicitly grants location for the current strictly resolved destination.
+ * Enforce origin-bound + grant-ID-bound authorization for in-memory UI/hook state without
+ * mutating disk storage: unbound legacy grants, cross-origin grants, or incomplete-reset
+ * remnants expose effective `'denied'` until the user explicitly grants fresh location consent.
  */
 function enforceEffectiveConsentOrigin(p: UserPrefs): UserPrefs {
   const floored = applyInMemoryRevocationFloor(p)
@@ -357,7 +410,12 @@ function enforceEffectiveConsentOrigin(p: UserPrefs): UserPrefs {
   }
   const dest = resolveStrictApiDestination()
   if (!dest.ok || !isGpsGrantAuthorizedForOrigin(floored, dest.origin)) {
-    return { ...floored, gpsConsent: 'denied', gpsConsentOrigin: undefined }
+    return {
+      ...floored,
+      gpsConsent: 'denied',
+      gpsConsentOrigin: undefined,
+      gpsConsentGrantId: undefined,
+    }
   }
   return floored
 }
@@ -426,6 +484,12 @@ export function readRawPersistedPrefsStrict(): PersistedPrefsReadResult {
       return { status: 'error' }
     }
     if (
+      parsed.gpsConsentGrantId !== undefined &&
+      typeof parsed.gpsConsentGrantId !== 'string'
+    ) {
+      return { status: 'error' }
+    }
+    if (
       parsed.gpsConsentRev !== undefined &&
       (typeof parsed.gpsConsentRev !== 'number' ||
         !Number.isFinite(parsed.gpsConsentRev) ||
@@ -441,6 +505,146 @@ export function readRawPersistedPrefsStrict(): PersistedPrefsReadResult {
   } catch {
     return { status: 'error' }
   }
+}
+
+/**
+ * Pure, side-effect-free inspection of raw, effective, and dispatch-authorized GPS state.
+ * Safe to invoke inside React state initializers or render paths without broadcasting snapshots.
+ */
+export function inspectLiveGpsAuthorization(): LiveGpsAuthorizationInspection {
+  const rawRes = readRawPersistedPrefsStrict()
+  const dest = resolveStrictApiDestination()
+  const resetIncomplete = isResetIncompleteFlagSet()
+  const revocationFloorActive = isInMemoryRevocationFloorActive()
+  if (rawRes.status === 'error') {
+    return {
+      rawStatus: 'error',
+      rawPrefs: null,
+      rawConsent: 'denied',
+      rawOrigin: undefined,
+      rawRev: 0,
+      rawGrantId: undefined,
+      effectiveConsent: 'denied',
+      destOk: dest.ok,
+      destOrigin: dest.ok ? dest.origin : null,
+      resetIncomplete,
+      revocationFloorActive,
+      dispatchAuthorized: false,
+    }
+  }
+  if (rawRes.status === 'missing') {
+    const effectiveConsent: UserPrefs['gpsConsent'] = revocationFloorActive ? 'denied' : 'pending'
+    return {
+      rawStatus: 'missing',
+      rawPrefs: null,
+      rawConsent: 'pending',
+      rawOrigin: undefined,
+      rawRev: 0,
+      rawGrantId: undefined,
+      effectiveConsent,
+      destOk: dest.ok,
+      destOrigin: dest.ok ? dest.origin : null,
+      resetIncomplete,
+      revocationFloorActive,
+      dispatchAuthorized: false,
+    }
+  }
+  const rawPrefs = rawRes.prefs
+  const effectivePrefs = enforceEffectiveConsentOrigin(rawPrefs)
+  const dispatchAuthorized =
+    dest.ok &&
+    !revocationFloorActive &&
+    isGpsGrantAuthorizedForOrigin(rawPrefs, dest.origin)
+  return {
+    rawStatus: 'ok',
+    rawPrefs,
+    rawConsent: rawPrefs.gpsConsent,
+    rawOrigin: rawPrefs.gpsConsentOrigin,
+    rawRev: rawPrefs.gpsConsentRev ?? 0,
+    rawGrantId: rawPrefs.gpsConsentGrantId,
+    effectiveConsent: effectivePrefs.gpsConsent,
+    destOk: dest.ok,
+    destOrigin: dest.ok ? dest.origin : null,
+    resetIncomplete,
+    revocationFloorActive,
+    dispatchAuthorized,
+  }
+}
+
+/**
+ * Pure side-effect-free check verifying whether a GPS-derived token/dispatch is authorized
+ * for the exact (origin, consentRev, grantId) tuple against live persisted storage.
+ */
+export function isGpsDispatchAuthorizedPure(
+  startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
+  expectedOrigin?: string,
+  expectedConsentRev?: number,
+  expectedGrantId?: string,
+): boolean {
+  const info = inspectLiveGpsAuthorization()
+  if (info.rawStatus !== 'ok' || !info.dispatchAuthorized || !info.destOk || !info.destOrigin) {
+    return false
+  }
+  if (!startedWithStoredKey && !activePersistedKeyKnown && !safeHasStoredPrefsKey()) {
+    return false
+  }
+  if (expectedOrigin !== undefined && info.destOrigin !== expectedOrigin) {
+    return false
+  }
+  if (expectedConsentRev !== undefined && info.rawRev !== expectedConsentRev) {
+    return false
+  }
+  if (expectedGrantId !== undefined && info.rawGrantId !== expectedGrantId) {
+    return false
+  }
+  return true
+}
+
+/**
+ * Validate explicit user re-consent callbacks (LocationConsentModal / WelcomeOnboardingModal)
+ * against the unchanged raw persisted snapshot, destination origin, and incomplete-reset flag,
+ * allowing upgrading users with unbound legacy grants or post-incomplete-reset users to
+ * explicitly establish a fresh origin-bound + grantId-bound authorization.
+ */
+export function reconcileLiveConsentForReconsent(
+  snapshot: ReconsentSnapshot,
+): ConsentReconciliationStatus {
+  const info = inspectLiveGpsAuthorization()
+  if (info.rawStatus === 'error' || !info.destOk || !info.destOrigin) {
+    return 'storage_error'
+  }
+  if (info.destOrigin !== snapshot.destOrigin) {
+    bumpConsentGeneration()
+    return 'stale'
+  }
+  if (info.rawStatus !== snapshot.rawStatus) {
+    if (snapshot.rawStatus === 'ok' && info.rawStatus === 'missing') {
+      activePersistedKeyKnown = false
+      triggerAppResetSync()
+    } else {
+      bumpConsentGeneration()
+    }
+    return 'stale'
+  }
+  if (
+    info.resetIncomplete !== snapshot.resetIncomplete ||
+    info.rawConsent !== snapshot.rawConsent ||
+    info.rawRev !== snapshot.rawRev ||
+    info.rawOrigin !== snapshot.rawOrigin ||
+    info.rawGrantId !== snapshot.rawGrantId
+  ) {
+    bumpConsentGeneration()
+    if (info.rawPrefs) {
+      broadcastSnapshot({
+        prefs: enforceEffectiveConsentOrigin(info.rawPrefs),
+        resetGeneration: getResetGeneration(),
+        consentGeneration: getConsentGeneration(),
+        hasPersistedKey: true,
+      })
+    }
+    return 'stale'
+  }
+  return 'authorized'
 }
 
 function load(): UserPrefs {
@@ -601,6 +805,7 @@ export function reconcileLiveConsentStatus(
   startedWithStoredKey: boolean,
   expectedOrigin?: string,
   expectedConsentRev?: number,
+  expectedGrantId?: string,
 ): ConsentReconciliationStatus {
   const res = readPersistedPrefsStrict()
   if (res.status === 'error') {
@@ -626,7 +831,10 @@ export function reconcileLiveConsentStatus(
       triggerAppResetSync()
       return 'stale'
     }
-    if (expectedConsentRev !== undefined && expectedConsentRev !== 0) {
+    if (
+      (expectedConsentRev !== undefined && expectedConsentRev !== 0) ||
+      expectedGrantId !== undefined
+    ) {
       bumpConsentGeneration()
       return 'stale'
     }
@@ -652,20 +860,29 @@ export function reconcileLiveConsentStatus(
     livePrefs.gpsConsent === 'granted' &&
     !isGpsGrantAuthorizedForOrigin(livePrefs, currentDestOrigin)
   ) {
-    // Persisted GPS authorization is unbound (legacy) or belongs to a different API origin;
-    // fail closed and require explicit user consent for the current destination.
+    // Persisted GPS authorization is unbound (legacy), missing grant ID, or belongs to a
+    // different API origin; fail closed and require explicit user consent for the current destination.
     bumpConsentGeneration()
     broadcastSnapshot({
-      prefs: { ...livePrefs, gpsConsent: 'denied', gpsConsentOrigin: undefined },
+      prefs: {
+        ...livePrefs,
+        gpsConsent: 'denied',
+        gpsConsentOrigin: undefined,
+        gpsConsentGrantId: undefined,
+      },
       resetGeneration: getResetGeneration(),
       consentGeneration: getConsentGeneration(),
       hasPersistedKey: true,
     })
     return 'stale'
   }
-  if (expectedConsentRev !== undefined && liveRev !== expectedConsentRev) {
-    // A persisted consent revision change occurred (e.g. queued deny -> regrant in another tab
-    // before StorageEvent delivery): invalidate the pre-transition callback/token synchronously.
+  if (
+    (expectedConsentRev !== undefined && liveRev !== expectedConsentRev) ||
+    (expectedGrantId !== undefined && livePrefs.gpsConsentGrantId !== expectedGrantId)
+  ) {
+    // A persisted consent revision or grant ID change occurred (e.g. queued deny -> regrant
+    // or factory reset + same-origin regrant in another tab before StorageEvent delivery):
+    // invalidate the pre-transition callback/token synchronously.
     bumpConsentGeneration()
     broadcastSnapshot({
       prefs: enforceEffectiveConsentOrigin(livePrefs),
@@ -697,6 +914,7 @@ export function reconcileLiveConsentForGeolocation(
   startedWithStoredKey: boolean,
   expectedOrigin?: string,
   expectedConsentRev?: number,
+  expectedGrantId?: string,
 ): boolean {
   return (
     reconcileLiveConsentStatus(
@@ -704,6 +922,7 @@ export function reconcileLiveConsentForGeolocation(
       startedWithStoredKey,
       expectedOrigin,
       expectedConsentRev,
+      expectedGrantId,
     ) === 'authorized'
   )
 }
@@ -716,12 +935,14 @@ export function authorizeGpsDispatch(
   startedWithStoredKey: boolean = hasActivePersistedPrefsKey(),
   expectedOrigin?: string,
   expectedConsentRev?: number,
+  expectedGrantId?: string,
 ): boolean {
   return reconcileLiveConsentForGeolocation(
     'granted',
     startedWithStoredKey,
     expectedOrigin,
     expectedConsentRev,
+    expectedGrantId,
   )
 }
 
@@ -775,7 +996,7 @@ function ensureGlobalPrefsSubscriptions(): void {
   })
 
   unsubGlobalStorage = subscribeStorageChange((e) => {
-    if (e.key === SETTINGS_KEY) {
+    if (e.key === SETTINGS_KEY || e.key === RESET_INCOMPLETE_KEY) {
       const strictLive = readPersistedPrefsStrict()
       if (strictLive.status !== 'ok') return
       const effective = enforceEffectiveConsentOrigin(strictLive.prefs)
@@ -786,7 +1007,8 @@ function ensureGlobalPrefsSubscriptions(): void {
       if (
         prevSnap &&
         (effective.gpsConsent !== prevSnap.gpsConsent ||
-          effective.gpsConsentOrigin !== prevSnap.gpsConsentOrigin)
+          effective.gpsConsentOrigin !== prevSnap.gpsConsentOrigin ||
+          effective.gpsConsentGrantId !== prevSnap.gpsConsentGrantId)
       ) {
         bumpConsentGeneration()
         broadcastSnapshot({
@@ -827,8 +1049,8 @@ function ensureGlobalPrefsSubscriptions(): void {
         prevSnapSameReset !== null ? (prevSnapSameReset.gpsConsentRev ?? 0) : null
       const loadedRev = loaded.gpsConsentRev ?? 0
 
-      // Detect both persisted revision increments AND queued StorageEvent transitions
-      // (e.g. rapid denied -> granted before the first event runs) so stale GPS tokens
+      // Detect persisted revision increments, grant ID rotations (including clean reset +
+      // same-origin regrant), AND queued StorageEvent transitions so stale GPS tokens
       // are always invalidated while unrelated preference edits never abort geolocation.
       const consentChanged =
         (prevConsent !== null && loaded.gpsConsent !== prevConsent) ||
@@ -836,8 +1058,8 @@ function ensureGlobalPrefsSubscriptions(): void {
         (prevConsent !== null && eventNewConsent !== null && eventNewConsent !== prevConsent) ||
         (eventOldConsent !== null && eventNewConsent !== null && eventOldConsent !== eventNewConsent) ||
         (prevSnapSameReset !== null &&
-          loaded.gpsConsent === 'granted' &&
-          prevSnapSameReset.gpsConsentOrigin !== loaded.gpsConsentOrigin)
+          (prevSnapSameReset.gpsConsentOrigin !== loaded.gpsConsentOrigin ||
+            prevSnapSameReset.gpsConsentGrantId !== loaded.gpsConsentGrantId))
 
       if (consentChanged) {
         bumpConsentGeneration()
@@ -948,11 +1170,47 @@ export function useUserPrefs() {
 
       // Reconcile against the latest persisted storage before applying our patch so
       // an unnotified remote revocation or factory reset in another tab is NEVER undone.
+      // For explicit user re-consent (`guard.isReconsent`), inspect raw persisted storage so
+      // upgrading users with unbound legacy grants or post-incomplete-reset remnants match
+      // their captured pre-prompt snapshot and can establish a fresh bound grant.
+      const rawReconsentRead = guard?.isReconsent ? readRawPersistedPrefsStrict() : null
       const { base, remoteReset, remoteConsentChanged, hasPersistedKey, readError } =
-        readLatestStorageForReconcile(
-          prefsRef.current,
-          hadStoredKeyRef.current || activePersistedKeyKnown,
-        )
+        rawReconsentRead !== null
+          ? rawReconsentRead.status === 'error'
+            ? {
+                base: prefsRef.current,
+                remoteReset: false,
+                remoteConsentChanged: false,
+                hasPersistedKey: hadStoredKeyRef.current || activePersistedKeyKnown,
+                readError: true,
+              }
+            : rawReconsentRead.status === 'missing'
+              ? hadStoredKeyRef.current || activePersistedKeyKnown
+                ? {
+                    base: createDefaultPrefs(),
+                    remoteReset: true,
+                    remoteConsentChanged: prefsRef.current.gpsConsent !== 'pending',
+                    hasPersistedKey: false,
+                    readError: false,
+                  }
+                : {
+                    base: prefsRef.current,
+                    remoteReset: false,
+                    remoteConsentChanged: false,
+                    hasPersistedKey: false,
+                    readError: false,
+                  }
+              : {
+                  base: rawReconsentRead.prefs,
+                  remoteReset: false,
+                  remoteConsentChanged: false,
+                  hasPersistedKey: true,
+                  readError: false,
+                }
+          : readLatestStorageForReconcile(
+              prefsRef.current,
+              hadStoredKeyRef.current || activePersistedKeyKnown,
+            )
       if (readError) {
         // Never perform a stale read-modify-write when persisted preferences cannot be read
         // reliably; only explicit denial may still enforce the in-memory revocation floor.
@@ -961,7 +1219,12 @@ export function useUserPrefs() {
           bumpConsentGeneration()
           inMemoryRevocationFloorErasedGen = getConfirmedPrefsErasedGeneration()
           const deniedSnap: PrefsSnapshot = {
-            prefs: { ...prefsRef.current, gpsConsent: 'denied', gpsConsentOrigin: undefined },
+            prefs: {
+              ...prefsRef.current,
+              gpsConsent: 'denied',
+              gpsConsentOrigin: undefined,
+              gpsConsentGrantId: undefined,
+            },
             resetGeneration: getResetGeneration(),
             consentGeneration: getConsentGeneration(),
             hasPersistedKey: hadStoredKeyRef.current,
@@ -990,12 +1253,21 @@ export function useUserPrefs() {
       const persistedRevMismatched =
         guard?.expectedConsentRev !== undefined &&
         baseRev !== guard.expectedConsentRev
+      const persistedGrantIdMismatched =
+        guard?.expectedGrantId !== undefined &&
+        base.gpsConsentGrantId !== guard.expectedGrantId
 
-      if (remoteConsentChanged || persistedConsentMismatched || persistedRevMismatched) {
+      if (
+        remoteConsentChanged ||
+        persistedConsentMismatched ||
+        persistedRevMismatched ||
+        persistedGrantIdMismatched
+      ) {
         bumpConsentGeneration()
         if (
           persistedConsentMismatched ||
           persistedRevMismatched ||
+          persistedGrantIdMismatched ||
           (guard?.expectedConsentGen !== undefined &&
             getConsentGeneration() !== guard.expectedConsentGen)
         ) {
@@ -1024,18 +1296,24 @@ export function useUserPrefs() {
         if (!dest.ok || (guard?.expectedOrigin !== undefined && dest.origin !== guard.expectedOrigin)) {
           return false
         }
-        const originChanged = base.gpsConsentOrigin !== dest.origin
-        consentTransitioned = consentTransitioned || originChanged
+        consentTransitioned = true
         next = {
           ...next,
           gpsConsentOrigin: dest.origin,
-          gpsConsentRev: consentTransitioned ? nextRev : base.gpsConsentRev,
+          gpsConsentGrantId: generateGpsConsentGrantId(),
+          gpsConsentRev: nextRev,
         }
-      } else if (next.gpsConsent !== 'granted' && (consentTransitioned || base.gpsConsentOrigin !== undefined)) {
+      } else if (
+        next.gpsConsent !== 'granted' &&
+        (consentTransitioned ||
+          base.gpsConsentOrigin !== undefined ||
+          base.gpsConsentGrantId !== undefined)
+      ) {
         consentTransitioned = true
         next = {
           ...next,
           gpsConsentOrigin: undefined,
+          gpsConsentGrantId: undefined,
           gpsConsentRev: nextRev,
         }
       }
@@ -1044,6 +1322,14 @@ export function useUserPrefs() {
       if (!persisted.ok && isExplicitConsent && next.gpsConsent === 'granted') {
         // Never advertise an unpersisted GPS grant in memory (prevents stale grant / retry loops).
         return false
+      }
+
+      if (persisted.ok && isExplicitConsent && next.gpsConsent === 'granted') {
+        // Explicit fresh user consent clears an incomplete-reset marker ONLY if removal succeeds;
+        // if storage blocks clearing the marker, fail closed and keep effective denial enforced.
+        if (isResetIncompleteFlagSet() && !setResetIncompleteFlag(false)) {
+          return false
+        }
       }
 
       if (consentTransitioned) {
@@ -1316,6 +1602,8 @@ export function useUserPrefs() {
       } catch { /* ignore */ }
     }
 
+    const { gpsConsentGrantId: _omittedGrantId, ...exportablePrefs } = prefs
+    void _omittedGrantId
     const backup: BackupDataV2 = {
       _schemaVersion: 2,
       _app: 'iett-pwa',
@@ -1324,7 +1612,7 @@ export function useUserPrefs() {
         appVersion,
         backendVersion: backendVersion ?? null,
       },
-      preferences: { ...prefs, exportedAt: new Date().toISOString() },
+      preferences: { ...exportablePrefs, exportedAt: new Date().toISOString() },
       searchHistory: recents,
       favorites,
       announcements: {
@@ -1509,13 +1797,11 @@ export function useUserPrefs() {
           // Phase 4: commit in-memory state & side effects ONLY after all storage writes succeeded
           hadStoredKeyRef.current = true
           activePersistedKeyKnown = true
-          if (coerced.gpsConsent !== 'denied') {
-            inMemoryRevocationFloorErasedGen = null
-          }
           if (
             coerced.gpsConsent !== mergeBasePrefs.gpsConsent ||
             coerced.gpsConsentRev !== mergeBasePrefs.gpsConsentRev ||
-            coerced.gpsConsentOrigin !== mergeBasePrefs.gpsConsentOrigin
+            coerced.gpsConsentOrigin !== mergeBasePrefs.gpsConsentOrigin ||
+            coerced.gpsConsentGrantId !== mergeBasePrefs.gpsConsentGrantId
           ) {
             bumpConsentGeneration()
           }
@@ -1614,13 +1900,11 @@ export function useUserPrefs() {
 
           hadStoredKeyRef.current = true
           activePersistedKeyKnown = true
-          if (coerced.gpsConsent !== 'denied') {
-            inMemoryRevocationFloorErasedGen = null
-          }
           if (
             coerced.gpsConsent !== mergeBasePrefs.gpsConsent ||
             coerced.gpsConsentRev !== mergeBasePrefs.gpsConsentRev ||
-            coerced.gpsConsentOrigin !== mergeBasePrefs.gpsConsentOrigin
+            coerced.gpsConsentOrigin !== mergeBasePrefs.gpsConsentOrigin ||
+            coerced.gpsConsentGrantId !== mergeBasePrefs.gpsConsentGrantId
           ) {
             bumpConsentGeneration()
           }

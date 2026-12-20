@@ -144,7 +144,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
         JSON.stringify({
           onboardingCompleted: true,
           gpsConsent: 'granted',
-          gpsConsentOrigin: window.location.origin,
+          gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
           gpsConsentRev: 1,
           mockLocation: [mockLat, mockLon],
         }),
@@ -199,23 +199,33 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
         )
       })
 
-      // Immediately attempt Search Area (if visible) AND again after 450ms (past Leaflet 250ms transition)
-      const trySearchArea = () => {
-        const btn = screen.queryByRole('button', {
-          name: /Bu Bölgedeki Durakları Ara|Search Stops Here/i,
-        })
-        if (btn && !btn.hasAttribute('disabled')) {
-          fireEvent.click(btn)
-        }
+      // Immediately verify Search Area is either unavailable/recreating or only dispatches the safe mock center
+      const searchBtnSelector = /Bu Bölgedeki Durakları Ara|Search Stops Here/i
+      const immediateBtn = screen.queryByRole('button', { name: searchBtnSelector })
+      if (immediateBtn && !immediateBtn.hasAttribute('disabled')) {
+        fireEvent.click(immediateBtn)
       }
-      trySearchArea()
-      await new Promise((r) => setTimeout(r, 450))
-      trySearchArea()
-      await new Promise((r) => setTimeout(r, 50))
 
-      // Neither immediate nor post-animation searches may EVER dispatch the revoked GPS center
+      // Wait for recreated safe MapContainer to mount at zoom 15 (mock center) and positively exercise Search Area
+      const settledBtn = await waitFor(
+        () => {
+          const btn = screen.getByRole('button', { name: searchBtnSelector })
+          expect(btn).not.toBeDisabled()
+          return btn
+        },
+        { timeout: 2500 },
+      )
+      await new Promise((r) => setTimeout(r, 200))
+      dispatchedCoords.length = 0
+      fireEvent.click(settledBtn)
+
+      await waitFor(() => {
+        expect(dispatchedCoords.length).toBeGreaterThan(0)
+      })
+      // Positively assert the dispatched coordinates belong to the safe mock center, NEVER the revoked GPS center
       for (const [lat, lon] of dispatchedCoords) {
         expect(Math.hypot(lat - gpsLat, lon - gpsLon)).toBeGreaterThan(0.01)
+        expect(Math.hypot(lat - mockLat, lon - mockLon)).toBeLessThan(0.005)
       }
     } finally {
       Object.defineProperty(L.Browser, 'any3d', { configurable: true, value: origAny3d })
@@ -231,7 +241,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
     const currentGrantA = coercePrefs({
       onboardingCompleted: true,
       gpsConsent: 'granted',
-      gpsConsentOrigin: 'https://api-a.example',
+      gpsConsentOrigin: 'https://api-a.example', gpsConsentGrantId: 'test-grant-1',
       gpsConsentRev: 2,
       homeCompactMode: false,
     })
@@ -301,7 +311,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
     const currentGrantB = coercePrefs({
       onboardingCompleted: true,
       gpsConsent: 'granted',
-      gpsConsentOrigin: 'https://api-b.example',
+      gpsConsentOrigin: 'https://api-b.example', gpsConsentGrantId: 'test-grant-1',
       gpsConsentRev: 4,
     })
     const res5 = validateV2BackupPayload(
@@ -346,7 +356,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
         JSON.stringify({
           onboardingCompleted: true,
           gpsConsent: 'granted',
-          gpsConsentOrigin: 'https://custom.example',
+          gpsConsentOrigin: 'https://custom.example', gpsConsentGrantId: 'test-grant-1',
           gpsConsentRev: 1,
         }),
       )
@@ -418,7 +428,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
       JSON.stringify({
         onboardingCompleted: true,
         gpsConsent: 'granted',
-        gpsConsentOrigin: 'https://api-a.example',
+        gpsConsentOrigin: 'https://api-a.example', gpsConsentGrantId: 'test-grant-1',
         gpsConsentRev: 1,
       }),
     )
@@ -479,7 +489,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
       JSON.stringify({
         onboardingCompleted: true,
         gpsConsent: 'granted',
-        gpsConsentOrigin: 'https://api-a.example',
+        gpsConsentOrigin: 'https://api-a.example', gpsConsentGrantId: 'test-grant-1',
         gpsConsentRev: 2,
       }),
     )
@@ -502,6 +512,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
     const oldToken = registerEphemeralMapCoords(41.0666, 29.0666, 'gps', {
       origin: 'https://api-a.example',
       consentRev: 2,
+      grantId: 'test-grant-1',
       resetGen: getResetGeneration(),
       consentGen: getConsentGeneration(),
     })
@@ -517,7 +528,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
       JSON.stringify({
         onboardingCompleted: true,
         gpsConsent: 'granted',
-        gpsConsentOrigin: 'https://api-a.example',
+        gpsConsentOrigin: 'https://api-a.example', gpsConsentGrantId: 'test-grant-1',
         gpsConsentRev: 4,
       }),
     )
@@ -540,13 +551,14 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
       JSON.stringify({
         onboardingCompleted: true,
         gpsConsent: 'granted',
-        gpsConsentOrigin: 'https://api-b.example',
+        gpsConsentOrigin: 'https://api-b.example', gpsConsentGrantId: 'test-grant-1',
         gpsConsentRev: 5,
       }),
     )
     const staleOriginAToken = registerEphemeralMapCoords(41.0777, 29.0777, 'gps', {
       origin: 'https://api-a.example',
       consentRev: 2,
+      grantId: 'test-grant-1',
       resetGen: getResetGeneration(),
       consentGen: getConsentGeneration(),
     })
@@ -652,7 +664,7 @@ describe('v0.5.1 Round 13 Hardening Regressions', () => {
       JSON.stringify({
         onboardingCompleted: true,
         gpsConsent: 'granted',
-        gpsConsentOrigin: 'https://build-default.example',
+        gpsConsentOrigin: 'https://build-default.example', gpsConsentGrantId: 'test-grant-1',
         gpsConsentRev: 1,
       }),
     )

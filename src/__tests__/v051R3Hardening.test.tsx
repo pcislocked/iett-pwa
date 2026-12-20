@@ -179,7 +179,7 @@ describe('v0.5.1 Astra Round 3 Hardening', () => {
       'iett-prefs',
       JSON.stringify({
         onboardingCompleted: true,
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
         nearbyRadius: 1100,
         nearbyMax: 16,
       }),

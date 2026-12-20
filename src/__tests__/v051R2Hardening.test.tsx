@@ -210,7 +210,7 @@ describe('v0.5.1 R2 Hardening Regression Suite', () => {
       'iett-prefs',
       JSON.stringify({
         pinnedStops: [{ dcode: '218872', nick: 'Home', order: 0 }],
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
         onboardingCompleted: true,
       }),
     )
@@ -352,7 +352,7 @@ describe('v0.5.1 R2 Hardening Regression Suite', () => {
   it('revoked_consent_rejects_late_geolocation_success', () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, onboardingCompleted: true, mockLocation: [41.05, 29.05] }),
+      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1', onboardingCompleted: true, mockLocation: [41.05, 29.05] }),
     )
 
     let deliveredSuccess: ((pos: GeolocationPosition) => void) | null = null

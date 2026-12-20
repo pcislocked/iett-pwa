@@ -12,6 +12,8 @@ import {
   type Settings,
 } from '@/utils/settings'
 import type { FavStop, UserPrefs } from '@/hooks/useUserPrefs'
+import { hasFailedPrefsResetRevocationFloor } from '@/utils/appResetBus'
+import { isResetIncompleteFlagSet } from '@/utils/startupFootprint'
 
 export interface PartialBackupAnnouncements {
   dismissedIds?: number[]
@@ -53,6 +55,7 @@ const KNOWN_PREF_KEYS = new Set<string>([
   'gpsConsent',
   'gpsConsentOrigin',
   'gpsConsentRev',
+  'gpsConsentGrantId',
   'timestampMode',
   'timebarFormat',
   'showTimebar',
@@ -314,6 +317,9 @@ function validateAndMergePrefsFields(
   if (rawPrefs.gpsConsentOrigin !== undefined && typeof rawPrefs.gpsConsentOrigin !== 'string') {
     return { ok: false }
   }
+  if (rawPrefs.gpsConsentGrantId !== undefined && typeof rawPrefs.gpsConsentGrantId !== 'string') {
+    return { ok: false }
+  }
   if (
     rawPrefs.gpsConsentRev !== undefined &&
     (typeof rawPrefs.gpsConsentRev !== 'number' ||
@@ -327,9 +333,9 @@ function validateAndMergePrefsFields(
   // never wipe omitted fields like pinnedStops or reverse explicit gpsConsent denial.
   const mergedRaw: Record<string, unknown> = { ...currentPrefs }
   for (const k of knownPresentKeys) {
-    if (k === 'gpsConsentOrigin' || k === 'gpsConsentRev') {
-      // Never accept untrusted authorization origin or revision counters from backup files;
-      // local origin binding and monotonic revision counters are derived authoritatively on commit.
+    if (k === 'gpsConsentOrigin' || k === 'gpsConsentRev' || k === 'gpsConsentGrantId') {
+      // Never accept untrusted authorization origin, grant IDs, or revision counters from backup files;
+      // local origin binding, grant IDs, and monotonic revision counters are derived authoritatively on commit.
       continue
     }
     if (k === 'favStops' && normalizedFavStops !== undefined) {
@@ -467,18 +473,26 @@ function mergePartialFavoritesCategories(
 
 /**
  * Shared GPS consent finalization policy enforced identically across V1 and V2 backups:
- * - Imports NEVER create, elevate (pending/denied -> granted), or rebind a GPS grant.
- * - An existing local grant is preserved ONLY when it is explicitly bound to a strictly
- *   resolved destination origin that matches the post-import destination AND the backup
- *   did not explicitly revoke it.
- * - Unbound grants, cross-origin grants, or imports with unreadable/invalid settings
- *   downgrade safely to `'denied'` with an incremented persisted `gpsConsentRev`.
+ * - Imports NEVER create, elevate (pending/denied -> granted), reactivate an effectively
+ *   revoked grant, restore an old grant ID, or rebind a GPS grant.
+ * - An existing local grant is preserved ONLY when:
+ *   1. Strict pre-import authorization succeeds (current settings resolve strictly, no
+ *      incomplete-reset / failed-reset floor is active, and `currentPrefs` carries a valid
+ *      origin-bound grant with a non-empty `gpsConsentGrantId` matching pre-import origin),
+ *   2. The post-import destination resolves strictly to the EXACT same origin, AND
+ *   3. The backup did not explicitly revoke consent.
+ * - Otherwise consent downgrades safely to `'denied'` (clearing origin & grant ID) with an
+ *   incremented persisted `gpsConsentRev`.
  */
 function finalizeBackupConsentPolicy(
   coerced: UserPrefs,
   currentPrefs: UserPrefs,
   nextSettings: Settings | null,
 ): UserPrefs {
+  const preImportDest = resolveStrictApiDestination()
+  const revocationFloorActive =
+    isResetIncompleteFlagSet() || hasFailedPrefsResetRevocationFloor()
+
   let finalDestOrigin: string | null = null
   if (nextSettings !== null) {
     const rawBuildBase = import.meta.env.VITE_API_BASE_URL
@@ -490,23 +504,28 @@ function finalizeBackupConsentPolicy(
     if (!invalidBuildDefault) {
       finalDestOrigin = resolveEffectiveApiOrigin(nextSettings.apiBase)
     }
-  } else {
-    const strictDest = resolveStrictApiDestination()
-    if (strictDest.ok) {
-      finalDestOrigin = strictDest.origin
-    }
+  } else if (preImportDest.ok) {
+    finalDestOrigin = preImportDest.origin
   }
 
-  const existingGrantAuthorized =
-    finalDestOrigin !== null &&
+  const preImportGrantEffective =
+    !revocationFloorActive &&
+    preImportDest.ok &&
     currentPrefs.gpsConsent === 'granted' &&
     typeof currentPrefs.gpsConsentOrigin === 'string' &&
     currentPrefs.gpsConsentOrigin.trim() !== '' &&
+    typeof currentPrefs.gpsConsentGrantId === 'string' &&
+    currentPrefs.gpsConsentGrantId.trim() !== '' &&
+    currentPrefs.gpsConsentOrigin === preImportDest.origin
+
+  const existingGrantAuthorized =
+    preImportGrantEffective &&
+    finalDestOrigin !== null &&
     currentPrefs.gpsConsentOrigin === finalDestOrigin
 
   let finalGpsConsent: UserPrefs['gpsConsent']
   if (coerced.gpsConsent === 'granted') {
-    // Only preserve an already-authorized local grant for the exact same strictly resolved origin.
+    // Only preserve an already-effective local grant for the exact same strictly resolved origin.
     finalGpsConsent = existingGrantAuthorized ? 'granted' : 'denied'
   } else {
     finalGpsConsent =
@@ -515,18 +534,26 @@ function finalizeBackupConsentPolicy(
         : coerced.gpsConsent
   }
 
-  const finalOrigin = finalGpsConsent === 'granted' && finalDestOrigin ? finalDestOrigin : undefined
+  const finalOrigin =
+    finalGpsConsent === 'granted' && finalDestOrigin ? finalDestOrigin : undefined
+  const finalGrantId =
+    finalGpsConsent === 'granted' && existingGrantAuthorized
+      ? currentPrefs.gpsConsentGrantId
+      : undefined
   const baseConsentRev =
     typeof currentPrefs.gpsConsentRev === 'number' && Number.isFinite(currentPrefs.gpsConsentRev)
       ? Math.floor(currentPrefs.gpsConsentRev)
       : 0
   const consentTransitioned =
-    finalGpsConsent !== currentPrefs.gpsConsent || finalOrigin !== currentPrefs.gpsConsentOrigin
+    finalGpsConsent !== currentPrefs.gpsConsent ||
+    finalOrigin !== currentPrefs.gpsConsentOrigin ||
+    finalGrantId !== currentPrefs.gpsConsentGrantId
 
   return {
     ...coerced,
     gpsConsent: finalGpsConsent,
     gpsConsentOrigin: finalOrigin,
+    gpsConsentGrantId: finalGrantId,
     gpsConsentRev: consentTransitioned ? baseConsentRev + 1 : baseConsentRev,
   }
 }

@@ -1,5 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { resetPreBootstrapFootprint } from '@/utils/startupFootprint'
+import {
+  ONBOARDING_PENDING_KEY,
+  RESET_INCOMPLETE_KEY,
+  resetPreBootstrapFootprint,
+} from '@/utils/startupFootprint'
 
 export const APP_RESET_EVENT = 'iett:app-reset'
 export const APP_RESET_CHANNEL = 'iett-pwa-reset'
@@ -12,6 +16,7 @@ const APP_LOCAL_STORAGE_KEYS = new Set<string>([
   'iett-pwa-theme',
   'iett-pwa-lang',
   'iett-onboarding-pending',
+  'iett-reset-incomplete',
   'iett-install-dismissed',
   'iett_dismissed_pwa_announcements',
   'iett_seen_single_pwa_announcements',
@@ -320,15 +325,23 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
       keysToVerify.add(key)
     }
 
-    // Persist the onboarding-pending marker BEFORE clearing preferences so if ANY
-    // legacy-footprint key (e.g. iett_favorites, iett_recent, map-satellite) survives
-    // a partial reset, subsequent mounts and full reloads suppress legacy GPS auto-grant.
-    let markerPersisted = false
+    // Persist BOTH onboarding-pending AND incomplete-reset markers BEFORE clearing preferences:
+    // - `iett-onboarding-pending` suppresses legacy footprint detection when non-pref keys survive.
+    // - `iett-reset-incomplete` enforces fail-closed GPS denial across full document reloads even
+    //   when `iett-prefs` itself survived removal with a valid origin-bound grant or pending state.
+    let onboardingMarkerPersisted = false
+    let incompleteMarkerPersisted = false
     try {
-      ls.setItem('iett-onboarding-pending', '1')
-      markerPersisted = ls.getItem('iett-onboarding-pending') === '1'
+      ls.setItem(ONBOARDING_PENDING_KEY, '1')
+      onboardingMarkerPersisted = ls.getItem(ONBOARDING_PENDING_KEY) === '1'
     } catch {
-      markerPersisted = false
+      onboardingMarkerPersisted = false
+    }
+    try {
+      ls.setItem(RESET_INCOMPLETE_KEY, '1')
+      incompleteMarkerPersisted = ls.getItem(RESET_INCOMPLETE_KEY) === '1'
+    } catch {
+      incompleteMarkerPersisted = false
     }
 
     // Remove and verify `iett-prefs` FIRST before touching `iett_settings`.
@@ -347,7 +360,13 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     }
 
     for (const key of keysToVerify) {
-      if (key === 'iett-prefs' || key === 'iett-onboarding-pending') continue
+      if (
+        key === 'iett-prefs' ||
+        key === ONBOARDING_PENDING_KEY ||
+        key === RESET_INCOMPLETE_KEY
+      ) {
+        continue
+      }
       if (prefsRemovalBlocked && key === 'iett_settings') continue
       try {
         ls.removeItem(key)
@@ -356,7 +375,7 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
       }
     }
     for (const key of keysToVerify) {
-      if (key === 'iett-onboarding-pending') continue
+      if (key === ONBOARDING_PENDING_KEY || key === RESET_INCOMPLETE_KEY) continue
       try {
         if (ls.getItem(key) !== null) {
           failedKeys.add(key)
@@ -368,23 +387,34 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
 
     localIncomplete = failedKeys.size > 0
     if (!localIncomplete) {
-      // Every other localStorage key is confirmed erased; safe to remove the reset marker now.
-      try {
-        ls.removeItem('iett-onboarding-pending')
-        if (ls.getItem('iett-onboarding-pending') !== null) {
-          failedKeys.add('iett-onboarding-pending')
+      // Every other localStorage key is confirmed erased; safe to remove both reset markers now.
+      for (const markerKey of [RESET_INCOMPLETE_KEY, ONBOARDING_PENDING_KEY]) {
+        try {
+          ls.removeItem(markerKey)
+          if (ls.getItem(markerKey) !== null) {
+            failedKeys.add(markerKey)
+            localIncomplete = true
+          }
+        } catch {
+          failedKeys.add(markerKey)
           localIncomplete = true
         }
-      } catch {
-        failedKeys.add('iett-onboarding-pending')
-        localIncomplete = true
       }
-    } else if (!markerPersisted) {
-      // Retry persisting the incomplete-reset guard now that iett-prefs space may have been freed.
-      try {
-        ls.setItem('iett-onboarding-pending', '1')
-      } catch {
-        // Handled via resetIncomplete in-memory floor below
+    } else {
+      // Retry persisting both incomplete-reset markers now that other keys may have freed quota.
+      if (!onboardingMarkerPersisted) {
+        try {
+          ls.setItem(ONBOARDING_PENDING_KEY, '1')
+        } catch {
+          // Handled via resetIncomplete in-memory floor below
+        }
+      }
+      if (!incompleteMarkerPersisted) {
+        try {
+          ls.setItem(RESET_INCOMPLETE_KEY, '1')
+        } catch {
+          // Handled via resetIncomplete in-memory floor below
+        }
       }
     }
   } else {

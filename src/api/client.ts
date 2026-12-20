@@ -41,7 +41,16 @@ function createDispatchGuardError(message = 'Dispatch cancelled by guard'): Erro
   return guardErr
 }
 
-function isAbortError(error: unknown): boolean {
+export function isDispatchGuardError(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === 'object' &&
+      (error as { dispatchGuardRejected?: boolean }).dispatchGuardRejected === true,
+  )
+}
+
+export function isAbortError(error: unknown): boolean {
+  if (isDispatchGuardError(error)) return false
   return (
     (error instanceof DOMException && error.name === 'AbortError') ||
     (error instanceof Error && error.name === 'AbortError')
@@ -49,7 +58,7 @@ function isAbortError(error: unknown): boolean {
 }
 
 function isNetworkError(error: unknown): boolean {
-  if (isAbortError(error)) return false
+  if (isDispatchGuardError(error) || isAbortError(error)) return false
   if (error instanceof TypeError) return true
   if (error instanceof DOMException && error.name === 'TimeoutError') return true
   if (error instanceof Error && error.name === 'TimeoutError') return true

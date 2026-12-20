@@ -116,7 +116,7 @@ describe('v0.5.1 Astra Round 4 Hardening', () => {
       'iett-prefs',
       JSON.stringify({
         onboardingCompleted: true,
-        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+        gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
         nearbyRadius: 1100,
         nearbyMax: 16,
       }),
@@ -214,7 +214,7 @@ describe('v0.5.1 Astra Round 4 Hardening', () => {
   it('unrelated_storage_edit_does_not_deadlock_pending_geolocation', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, homeCompactMode: false }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1', homeCompactMode: false }),
     )
 
     let geoSuccess: ((pos: GeolocationPosition) => void) | null = null
@@ -233,7 +233,7 @@ describe('v0.5.1 Astra Round 4 Hardening', () => {
     // Unrelated cross-tab preference toggle (homeCompactMode: true) while GPS is pending
     const updatedPrefs = JSON.stringify({
       onboardingCompleted: true,
-      gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
+      gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1',
       homeCompactMode: true,
     })
     await act(async () => {
@@ -426,7 +426,7 @@ describe('v0.5.1 Astra Round 4 Hardening', () => {
     // 2. MapPage refreshes nearby stops when GPS relocates from A to B
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     const geoCallbacks: Array<(pos: GeolocationPosition) => void> = []
     Object.defineProperty(navigator, 'geolocation', {

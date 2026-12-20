@@ -175,6 +175,7 @@ export default function WelcomeOnboardingModal({
     const reqId = ++gpsReqIdRef.current
     setIsLocating(true)
     geoHandleRef.current = startGuardedGeolocation({
+      mode: 'reconsent',
       isStillValid: () => isMountedRef.current && gpsReqIdRef.current === reqId,
       onRejected: () => {
         if (!isMountedRef.current || gpsReqIdRef.current !== reqId) return

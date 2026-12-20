@@ -450,6 +450,7 @@
     "amenityUnknown": "Unknown",
     "doorCodeMissing": "Door code not found.",
     "invalidApiEndpoint": "Invalid or unreadable server configuration. Check Settings.",
+    "dispatchGuardFailed": "Server configuration could not be verified right now. Please try again.",
     "endpointChanged": "Server address changed. Please try again.",
     "sessionExpired": "Session expired. Restarting captcha flow.",
     "enterCaptcha": "Please enter the captcha answer.",

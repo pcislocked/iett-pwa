@@ -45,15 +45,15 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
       aria-modal="true"
       aria-label={title}
       data-dpad-escape-trap="true"
-      className="absolute bottom-24 left-4 right-4 z-[1100] focus:outline-none"
+      className="absolute bottom-20 sm:bottom-24 left-3 right-3 sm:left-4 sm:right-4 z-[1100] focus:outline-none max-h-[calc(100%-6.5rem)] flex flex-col"
     >
-      <div className="bg-surface-card border border-surface-border rounded-2xl shadow-2xl overflow-hidden max-h-[380px] flex flex-col">
+      <div className="bg-surface-card border border-surface-border rounded-2xl shadow-2xl overflow-hidden max-h-[min(380px,calc(100vh-8rem))] flex flex-col min-h-0">
         
         {/* Header with Title, Close, and Filter Pills (Variation 2) */}
-        <div className="p-3.5 border-b border-surface-border bg-surface/80">
+        <div className="p-3.5 border-b border-surface-border bg-surface/80 shrink-0">
           <div className="flex items-center justify-between mb-2.5">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-brand-400">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-brand-700 dark:text-brand-400">
                 {t('map.vehicles', 'Araçlar & Duraklar')}
               </p>
               <h3 className="text-xs font-extrabold text-text-primary truncate">
@@ -73,6 +73,8 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
           {/* Filter Pills */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
+              type="button"
+              aria-pressed={filter === 'all'}
               onClick={() => setFilter('all')}
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
                 filter === 'all'
@@ -85,6 +87,8 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
 
             {stops.length > 0 && (
               <button
+                type="button"
+                aria-pressed={filter === 'stops'}
                 onClick={() => setFilter('stops')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
                   filter === 'stops'
@@ -99,6 +103,8 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
 
             {buses.length > 0 && (
               <button
+                type="button"
+                aria-pressed={filter === 'buses'}
                 onClick={() => setFilter('buses')}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 ${
                   filter === 'buses'
@@ -114,7 +120,7 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
         </div>
 
         {/* Filtered Scrollable List */}
-        <div className="overflow-y-auto overscroll-contain p-2 flex flex-col gap-1.5 text-xs max-h-[280px]">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 flex flex-col gap-1.5 text-xs">
           {/* Stops Section */}
           {showStops &&
             stops.map((s) => (
@@ -140,7 +146,7 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
                     </div>
                   </div>
                 </div>
-                <span className="text-xs text-brand-400 font-semibold shrink-0 ml-2">
+                <span className="text-xs text-brand-700 dark:text-brand-400 font-semibold shrink-0 ml-2">
                   {t('common.select', 'Seç')} &rarr;
                 </span>
               </button>
@@ -180,7 +186,7 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
                     </div>
                   </div>
                 </div>
-                <span className="text-xs text-brand-400 font-semibold shrink-0 ml-2">
+                <span className="text-xs text-brand-700 dark:text-brand-400 font-semibold shrink-0 ml-2">
                   {t('common.select', 'Seç')} &rarr;
                 </span>
               </button>

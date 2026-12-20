@@ -48,7 +48,7 @@ describe('useLocationManager Hook', () => {
   it('updates location with coordinates when geolocation succeeds', () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
+      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' })
     )
 
     const getCurrentPositionMock = vi.fn((success) => {
@@ -80,7 +80,7 @@ describe('useLocationManager Hook', () => {
   it('falls back to mock location after 12-second watchdog timeout', () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
+      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' })
     )
 
     // Unresolved geolocation request
@@ -111,7 +111,7 @@ describe('useLocationManager Hook', () => {
   it('falls back to mock location when geolocation errors', () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
+      JSON.stringify({ gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' })
     )
 
     const getCurrentPositionMock = vi.fn((_success, error) => {

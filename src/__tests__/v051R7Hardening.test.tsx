@@ -132,7 +132,7 @@ describe('v0.5.1 Round 7 Astra Hardening Fixes', () => {
   it('cached_gps_refresh_rejects_unnotified_denial', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     const nearbyCalls: Array<[number, number]> = []
     vi.spyOn(api.stops, 'nearby').mockImplementation(async (lat, lon) => {
@@ -367,7 +367,7 @@ describe('v0.5.1 Round 7 Astra Hardening Fixes', () => {
   it('cancelled_gps_callback_cannot_erase_replacement_fix', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
 
     const callbacks: Array<{
@@ -467,7 +467,7 @@ describe('v0.5.1 Round 7 Astra Hardening Fixes', () => {
   it('failed_settings_save_and_failed_nuke_expose_recoverable_errors', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, gpsConsentGrantId: 'test-grant-1' }),
     )
     localStorage.setItem(
       'iett_recent',

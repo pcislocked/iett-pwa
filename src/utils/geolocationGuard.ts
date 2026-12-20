@@ -1,14 +1,25 @@
 import { getConsentGeneration, getResetGeneration } from '@/utils/appResetBus'
 import {
   hasActivePersistedPrefsKey,
-  readPersistedPrefsStrict,
+  inspectLiveGpsAuthorization,
   reconcileLiveConsentForGeolocation,
+  reconcileLiveConsentForReconsent,
   type ConsentMutationGuard,
+  type ReconsentSnapshot,
   type UserPrefs,
 } from '@/hooks/useUserPrefs'
-import { resolveStrictApiDestination } from '@/utils/settings'
+
+export type GeolocationGuardMode = 'dispatch' | 'reconsent'
 
 export interface GuardedGeolocationOptions {
+  /**
+   * - `'dispatch'` (default): ordinary GPS acquisition requiring an active, strictly
+   *   authorized origin-bound + grantId-bound grant.
+   * - `'reconsent'`: explicit user permission prompt (LocationConsentModal / Onboarding)
+   *   validating unchanged raw persisted snapshot + destination so upgrading users with
+   *   legacy unbound grants or post-incomplete-reset remnants can establish fresh consent.
+   */
+  mode?: GeolocationGuardMode
   onSuccess: (pos: GeolocationPosition, guard: ConsentMutationGuard) => void
   onError: (err: GeolocationPositionError | null, guard: ConsentMutationGuard) => void
   onRejected?: () => void
@@ -23,6 +34,7 @@ export interface GuardedGeolocationHandle {
   startPersistedConsent: UserPrefs['gpsConsent']
   startOrigin: string | null
   startConsentRev: number
+  startGrantId: string | undefined
 }
 
 const DEFAULT_POSITION_OPTIONS: PositionOptions = {
@@ -33,38 +45,43 @@ const DEFAULT_POSITION_OPTIONS: PositionOptions = {
 
 /**
  * Starts a one-shot geolocation request bound to the current app reset & consent
- * generations, effective API origin, AND live persisted GPS consent. Late success/error
- * callbacks are silently dropped (and subscribers reconciled) if cancelled, unmounted,
- * dismissed, or if another tab revoked consent, changed endpoint, or reset storage
- * before delivering its StorageEvent.
+ * generations, effective API origin, persisted revision, AND persisted unique grant ID.
+ * Late success/error callbacks are dropped if cancelled, unmounted, dismissed, or if
+ * another tab revoked consent, changed endpoint, or reset + regranted storage before
+ * delivering its StorageEvent.
  */
 export function startGuardedGeolocation(
   options: GuardedGeolocationOptions,
 ): GuardedGeolocationHandle {
+  const mode: GeolocationGuardMode = options.mode ?? 'dispatch'
   const resetGen = getResetGeneration()
   const consentGen = getConsentGeneration()
-  const startRead = readPersistedPrefsStrict()
-  const startDest = resolveStrictApiDestination()
+  const startInfo = inspectLiveGpsAuthorization()
   const startPersistedConsent: UserPrefs['gpsConsent'] =
-    startRead.status === 'ok'
-      ? startRead.prefs.gpsConsent
-      : startRead.status === 'missing'
-        ? 'pending'
-        : 'denied'
-  const startOrigin = startDest.ok ? startDest.origin : null
-  const startConsentRev =
-    startRead.status === 'ok' ? (startRead.prefs.gpsConsentRev ?? 0) : 0
-  const startHadPersistedKey = hasActivePersistedPrefsKey()
+    mode === 'reconsent' ? startInfo.rawConsent : startInfo.effectiveConsent
+  const startOrigin = startInfo.destOrigin
+  const startConsentRev = startInfo.rawRev
+  const startGrantId = startInfo.rawGrantId
+  const startHadPersistedKey =
+    startInfo.rawStatus === 'ok' || hasActivePersistedPrefsKey()
   const guard: ConsentMutationGuard = {
     expectedResetGen: resetGen,
     expectedConsentGen: consentGen,
     expectedPersistedConsent: startPersistedConsent,
     expectedConsentRev: startConsentRev,
     ...(startOrigin !== null ? { expectedOrigin: startOrigin } : {}),
+    ...(startGrantId !== undefined ? { expectedGrantId: startGrantId } : {}),
+    ...(mode === 'reconsent' ? { isReconsent: true } : {}),
   }
   let cancelled = false
 
-  if (startRead.status === 'error' || !startDest.ok) {
+  const startBlocked =
+    startInfo.rawStatus === 'error' ||
+    !startInfo.destOk ||
+    !startInfo.destOrigin ||
+    (mode === 'dispatch' && !startInfo.dispatchAuthorized)
+
+  if (startBlocked) {
     queueMicrotask(() => {
       if (!cancelled) {
         options.onRejected?.()
@@ -79,8 +96,22 @@ export function startGuardedGeolocation(
       startPersistedConsent,
       startOrigin,
       startConsentRev,
+      startGrantId,
     }
   }
+
+  const reconsentSnapshot: ReconsentSnapshot | null =
+    mode === 'reconsent' && startInfo.destOrigin !== null && startInfo.rawStatus !== 'error'
+      ? {
+          rawStatus: startInfo.rawStatus,
+          rawConsent: startInfo.rawConsent,
+          rawOrigin: startInfo.rawOrigin,
+          rawRev: startInfo.rawRev,
+          rawGrantId: startInfo.rawGrantId,
+          resetIncomplete: startInfo.resetIncomplete,
+          destOrigin: startInfo.destOrigin,
+        }
+      : null
 
   const isValid = (): boolean => {
     if (
@@ -90,12 +121,22 @@ export function startGuardedGeolocation(
     ) {
       return false
     }
-    if (
+    if (mode === 'reconsent') {
+      if (
+        !reconsentSnapshot ||
+        reconcileLiveConsentForReconsent(reconsentSnapshot) !== 'authorized'
+      ) {
+        return false
+      }
+    } else if (
+      !startOrigin ||
+      !startGrantId ||
       !reconcileLiveConsentForGeolocation(
-        startPersistedConsent,
+        'granted',
         startHadPersistedKey,
-        startDest.origin,
+        startOrigin,
         startConsentRev,
+        startGrantId,
       )
     ) {
       return false
@@ -124,6 +165,7 @@ export function startGuardedGeolocation(
       startPersistedConsent,
       startOrigin,
       startConsentRev,
+      startGrantId,
     }
   }
 
@@ -156,5 +198,6 @@ export function startGuardedGeolocation(
     startPersistedConsent,
     startOrigin,
     startConsentRev,
+    startGrantId,
   }
 }

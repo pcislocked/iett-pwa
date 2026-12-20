@@ -10,7 +10,7 @@ import {
 } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
-import { api, type NearbyStop as ApiNearbyStop } from '@/api/client'
+import { api, isDispatchGuardError, type NearbyStop as ApiNearbyStop } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
@@ -293,6 +293,7 @@ interface NearbyOverride {
   source: 'gps' | 'manual' | 'url'
   origin?: string
   consentRev?: number
+  grantId?: string
 }
 
 interface NearbyRouterState {
@@ -307,6 +308,7 @@ interface LocationPickerDraft {
   consentGen: number
   origin?: string
   consentRev?: number
+  grantId?: string
 }
 
 // ─── Main page ─────────────────────────────────────────────────────────────────
@@ -319,6 +321,7 @@ export default function NearbyPage() {
     isGpsLocation,
     locationOrigin,
     locationConsentRev,
+    locationGrantId,
     locationResetGen,
     locationConsentGen,
     loading: gpsLoading,
@@ -332,9 +335,9 @@ export default function NearbyPage() {
     const liveResetGen = getResetGeneration()
     const liveConsentGen = getConsentGeneration()
 
-    // Resolve ephemeral opaque token passed from MapPage "Show as list".
-    // Coordinates live only in JS heap memory and are invalidated by factory reset,
-    // full document reload, and any GPS consent revision/origin change.
+    // Pure side-effect-free resolution of ephemeral opaque token passed from MapPage "Show as list".
+    // Coordinates live only in JS heap memory and are invalidated by factory reset, full reload,
+    // origin switch, consent revision bump, or unique grant ID rotation.
     const stateToken = (routerLocation.state as NearbyRouterState | null)?.mapAreaToken
     const stateCoords = readEphemeralMapCoords(stateToken)
     if (stateCoords) {
@@ -346,6 +349,7 @@ export default function NearbyPage() {
         source: stateCoords.source,
         origin: stateCoords.origin,
         consentRev: stateCoords.consentRev,
+        grantId: stateCoords.grantId,
       }
     }
 
@@ -364,8 +368,8 @@ export default function NearbyPage() {
   })
   const [locationPickerDraft, setLocationPickerDraft] = useState<LocationPickerDraft | null>(null)
   // Bind temporary overrides synchronously to resetGeneration AND (for GPS-derived overrides)
-  // to consentGeneration + persisted consentRev + original authorized origin so reset,
-  // revocation, origin switch, or queued deny->regrant invalidates them immediately.
+  // to consentGeneration + persisted consentRev + unique grantId + original authorized origin
+  // so reset, revocation, origin switch, or reset + regrant invalidates them immediately.
   const activeOverride =
     overrideLocation &&
     overrideLocation.resetGen === resetGeneration &&
@@ -375,7 +379,9 @@ export default function NearbyPage() {
         overrideLocation.origin !== undefined &&
         overrideLocation.origin === prefs.gpsConsentOrigin &&
         overrideLocation.consentRev !== undefined &&
-        overrideLocation.consentRev === (prefs.gpsConsentRev ?? 0)))
+        overrideLocation.consentRev === (prefs.gpsConsentRev ?? 0) &&
+        overrideLocation.grantId !== undefined &&
+        overrideLocation.grantId === prefs.gpsConsentGrantId))
       ? overrideLocation
       : null
   const activePickerDraft =
@@ -385,7 +391,8 @@ export default function NearbyPage() {
     (locationPickerDraft.source !== 'gps' ||
       (prefs.gpsConsent === 'granted' &&
         locationPickerDraft.origin === prefs.gpsConsentOrigin &&
-        locationPickerDraft.consentRev === (prefs.gpsConsentRev ?? 0)))
+        locationPickerDraft.consentRev === (prefs.gpsConsentRev ?? 0) &&
+        locationPickerDraft.grantId === prefs.gpsConsentGrantId))
       ? locationPickerDraft
       : null
   const effectiveLat = activeOverride ? activeOverride.lat : location ? location[0] : null
@@ -496,67 +503,119 @@ export default function NearbyPage() {
       isGpsDerived = false,
       gpsOrigin?: string,
       gpsConsentRev?: number,
+      gpsGrantId?: string,
     ) => {
       setPhase('loading')
       setSelectedCode(null)
       const startedWithStoredKey = hasActivePersistedPrefsKey()
+      const startResetGen = getResetGeneration()
+      const startConsentGen = getConsentGeneration()
       const expectedOrigin = isGpsDerived ? gpsOrigin : undefined
       const expectedRev = isGpsDerived ? gpsConsentRev : undefined
-      const beforeDispatch = isGpsDerived
-        ? (targetOrigin: string) =>
-            Boolean(expectedOrigin) &&
-            expectedRev !== undefined &&
-            authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin, expectedRev)
-        : undefined
+      const expectedGrantId = isGpsDerived ? gpsGrantId : undefined
+
+      const isStillAuthorizedForGps = (targetOrigin?: string): boolean => {
+        if (!isGpsDerived) return true
+        if (
+          !expectedOrigin ||
+          expectedRev === undefined ||
+          !expectedGrantId ||
+          getResetGeneration() !== startResetGen ||
+          getConsentGeneration() !== startConsentGen
+        ) {
+          return false
+        }
+        if (targetOrigin && targetOrigin !== expectedOrigin) {
+          return false
+        }
+        return authorizeGpsDispatch(
+          startedWithStoredKey,
+          expectedOrigin,
+          expectedRev,
+          expectedGrantId,
+        )
+      }
+
+      const gpsRequestOpts = isGpsDerived
+        ? {
+            expectedOrigin,
+            skipOriginFallback: true,
+            beforeDispatch: (targetOrigin: string) => isStillAuthorizedForGps(targetOrigin),
+          }
+        : {}
+
       try {
         const nearby = await api.stops.nearby(lat, lon, prefs.nearbyMax, prefs.nearbyRadius, {
           signal,
-          ...(beforeDispatch ? { beforeDispatch } : {}),
+          ...gpsRequestOpts,
         })
-      if (signal?.aborted) return
-      const base: NearbyStop[] = [...nearby]
-        .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
-        .map((s) => ({ ...s, routes: [] }))
-      setAllStops(base)
-      setSelectedCode(base[0]?.stop_code ?? null)
-      setPhase('done')
-      // Silently enrich route pills in the background in chunks of 5 to prevent unbounded concurrency
-      const enriched: PromiseSettledResult<string[]>[] = []
-      for (let i = 0; i < nearby.length; i += 5) {
         if (signal?.aborted) return
-        const chunk = nearby.slice(i, i + 5)
-        const results = await Promise.allSettled(
-          chunk.map((s) => api.stops.routes(s.stop_code, { signal }))
-        )
-        if (signal?.aborted) return
-        enriched.push(...results)
-      }
-      if (signal?.aborted) return
-      // Build stop_code → routes map (enriched is indexed by original nearby order)
-      const routeMap = new Map(
-        nearby.map((s, i) => [
-          s.stop_code,
-          enriched[i]?.status === 'fulfilled' ? (enriched[i] as PromiseFulfilledResult<string[]>).value : [],
-        ]),
-      )
-      setAllStops(
-        [...nearby]
+        // Reauthorize AFTER async boundary BEFORE publishing GPS-derived stops or starting
+        // route enrichment so revocation/origin-change never publishes stale stops or discloses
+        // location-derived stop IDs to another endpoint.
+        if (isGpsDerived && !isStillAuthorizedForGps()) {
+          setAllStops([])
+          setSelectedCode(null)
+          return
+        }
+        const base: NearbyStop[] = [...nearby]
           .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
-          .map((s) => ({
-            ...s,
-            routes: routeMap.get(s.stop_code) ?? [],
-          })),
-      )
-    } catch (err) {
-      if (signal?.aborted) return
-      const isGuardRejected = Boolean(
-        err && typeof err === 'object' && (err as { dispatchGuardRejected?: boolean }).dispatchGuardRejected,
-      )
-      if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
-      setPhase('error')
-      setErrorMsg(t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' }))
-    }
-  }, [prefs.nearbyMax, prefs.nearbyRadius, t])
+          .map((s) => ({ ...s, routes: [] }))
+        setAllStops(base)
+        setSelectedCode(base[0]?.stop_code ?? null)
+        setPhase('done')
+        // Silently enrich route pills in chunks of 5, reauthorizing before each batch and
+        // binding every GPS-derived enrichment request strictly to the original destination.
+        const enriched: PromiseSettledResult<string[]>[] = []
+        for (let i = 0; i < nearby.length; i += 5) {
+          if (signal?.aborted) return
+          if (isGpsDerived && !isStillAuthorizedForGps()) return
+          const chunk = nearby.slice(i, i + 5)
+          const results = await Promise.allSettled(
+            chunk.map((s) =>
+              api.stops.routes(s.stop_code, {
+                signal,
+                ...gpsRequestOpts,
+              }),
+            ),
+          )
+          if (signal?.aborted) return
+          if (isGpsDerived && !isStillAuthorizedForGps()) return
+          enriched.push(...results)
+        }
+        if (signal?.aborted) return
+        if (isGpsDerived && !isStillAuthorizedForGps()) return
+        // Build stop_code → routes map (enriched is indexed by original nearby order)
+        const routeMap = new Map(
+          nearby.map((s, i) => [
+            s.stop_code,
+            enriched[i]?.status === 'fulfilled'
+              ? (enriched[i] as PromiseFulfilledResult<string[]>).value
+              : [],
+          ]),
+        )
+        setAllStops(
+          [...nearby]
+            .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
+            .map((s) => ({
+              ...s,
+              routes: routeMap.get(s.stop_code) ?? [],
+            })),
+        )
+      } catch (err) {
+        if (signal?.aborted) return
+        const isGuardRejected = isDispatchGuardError(err)
+        if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
+        setPhase('error')
+        setErrorMsg(
+          t('nearby.stopsFailed', {
+            defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.',
+          }),
+        )
+      }
+    },
+    [prefs.nearbyMax, prefs.nearbyRadius, t],
+  )
 
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
@@ -599,8 +658,14 @@ export default function NearbyPage() {
       : isGpsLocation
         ? (locationConsentRev ?? undefined)
         : undefined
+  const effectiveGpsGrantId =
+    activeOverride?.source === 'gps'
+      ? activeOverride.grantId
+      : isGpsLocation
+        ? (locationGrantId ?? undefined)
+        : undefined
 
-  // Clear GPS-derived overrides and close stale picker drafts whenever consent, rev, origin, reset, or source changes.
+  // Clear GPS-derived overrides and close stale picker drafts whenever consent, rev, grantId, origin, reset, or source changes.
   useEffect(() => {
     if (
       overrideLocation &&
@@ -608,7 +673,8 @@ export default function NearbyPage() {
       (prefs.gpsConsent !== 'granted' ||
         overrideLocation.consentGen !== consentGeneration ||
         overrideLocation.origin !== prefs.gpsConsentOrigin ||
-        overrideLocation.consentRev !== (prefs.gpsConsentRev ?? 0))
+        overrideLocation.consentRev !== (prefs.gpsConsentRev ?? 0) ||
+        overrideLocation.grantId !== prefs.gpsConsentGrantId)
     ) {
       nearbyAbortRef.current?.abort()
       setOverrideLocation(null)
@@ -620,7 +686,8 @@ export default function NearbyPage() {
         locationPickerDraft.source !== (isUsingGpsDerivedCoords ? 'gps' : 'manual') ||
         (locationPickerDraft.source === 'gps' &&
           (locationPickerDraft.origin !== prefs.gpsConsentOrigin ||
-            locationPickerDraft.consentRev !== (prefs.gpsConsentRev ?? 0))))
+            locationPickerDraft.consentRev !== (prefs.gpsConsentRev ?? 0) ||
+            locationPickerDraft.grantId !== prefs.gpsConsentGrantId)))
     ) {
       setLocationPickerDraft(null)
     }
@@ -628,6 +695,7 @@ export default function NearbyPage() {
     prefs.gpsConsent,
     prefs.gpsConsentOrigin,
     prefs.gpsConsentRev,
+    prefs.gpsConsentGrantId,
     resetGeneration,
     consentGeneration,
     overrideLocation,
@@ -645,7 +713,7 @@ export default function NearbyPage() {
       return
     }
     if (isUsingGpsDerivedCoords) {
-      if (!effectiveGpsOrigin || effectiveGpsConsentRev === undefined) {
+      if (!effectiveGpsOrigin || effectiveGpsConsentRev === undefined || !effectiveGpsGrantId) {
         nearbyAbortRef.current?.abort()
         return
       }
@@ -654,6 +722,7 @@ export default function NearbyPage() {
         hasActivePersistedPrefsKey(),
         effectiveGpsOrigin,
         effectiveGpsConsentRev,
+        effectiveGpsGrantId,
       )
       if (authStatus !== 'authorized') {
         nearbyAbortRef.current?.abort()
@@ -676,6 +745,7 @@ export default function NearbyPage() {
       isUsingGpsDerivedCoords,
       effectiveGpsOrigin,
       effectiveGpsConsentRev,
+      effectiveGpsGrantId,
     )
     return () => {
       controller.abort()
@@ -686,6 +756,7 @@ export default function NearbyPage() {
     isUsingGpsDerivedCoords,
     effectiveGpsOrigin,
     effectiveGpsConsentRev,
+    effectiveGpsGrantId,
     fetchNearby,
     t,
   ])
@@ -693,7 +764,7 @@ export default function NearbyPage() {
   const refetchWithCurrentLocation = useCallback(async () => {
     if (effectiveLat != null && effectiveLon != null) {
       if (isUsingGpsDerivedCoords) {
-        if (!effectiveGpsOrigin || effectiveGpsConsentRev === undefined) {
+        if (!effectiveGpsOrigin || effectiveGpsConsentRev === undefined || !effectiveGpsGrantId) {
           nearbyAbortRef.current?.abort()
           setOverrideLocation((prev) => (prev?.source === 'gps' ? null : prev))
           return
@@ -703,6 +774,7 @@ export default function NearbyPage() {
           hasActivePersistedPrefsKey(),
           effectiveGpsOrigin,
           effectiveGpsConsentRev,
+          effectiveGpsGrantId,
         )
         if (authStatus !== 'authorized') {
           nearbyAbortRef.current?.abort()
@@ -727,6 +799,7 @@ export default function NearbyPage() {
         isUsingGpsDerivedCoords,
         effectiveGpsOrigin,
         effectiveGpsConsentRev,
+        effectiveGpsGrantId,
       )
       return
     }
@@ -737,6 +810,7 @@ export default function NearbyPage() {
     isUsingGpsDerivedCoords,
     effectiveGpsOrigin,
     effectiveGpsConsentRev,
+    effectiveGpsGrantId,
     fetchNearby,
     requestLocation,
     t,
@@ -788,6 +862,7 @@ export default function NearbyPage() {
                 consentGen: isUsingGpsDerivedCoords ? locationConsentGen : consentGeneration,
                 origin: isUsingGpsDerivedCoords ? effectiveGpsOrigin : undefined,
                 consentRev: isUsingGpsDerivedCoords ? effectiveGpsConsentRev : undefined,
+                grantId: isUsingGpsDerivedCoords ? effectiveGpsGrantId : undefined,
               })
             }}
             title={t('nearby.pickFromMap', 'Haritadan Seç')}
@@ -841,7 +916,11 @@ export default function NearbyPage() {
                 source: isManualPick ? 'manual' : 'gps',
                 ...(isManualPick
                   ? {}
-                  : { origin: activePickerDraft.origin, consentRev: activePickerDraft.consentRev }),
+                  : {
+                      origin: activePickerDraft.origin,
+                      consentRev: activePickerDraft.consentRev,
+                      grantId: activePickerDraft.grantId,
+                    }),
               })
             }
             onClose={() => setLocationPickerDraft(null)}
@@ -1026,7 +1105,11 @@ export default function NearbyPage() {
                 source: isManualPick ? 'manual' : 'gps',
                 ...(isManualPick
                   ? {}
-                  : { origin: activePickerDraft.origin, consentRev: activePickerDraft.consentRev }),
+                  : {
+                      origin: activePickerDraft.origin,
+                      consentRev: activePickerDraft.consentRev,
+                      grantId: activePickerDraft.grantId,
+                    }),
               })
             }
             onClose={() => setLocationPickerDraft(null)}
