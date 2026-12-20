@@ -1670,15 +1670,18 @@ export default function StopPage() {
               <div
                 role="alert"
                 data-testid="stop-announcements-error"
-                className="w-full card flex items-center justify-between gap-2 text-sm text-amber-400/90 font-medium border-amber-900/40 bg-amber-950/10"
+                className="w-full card flex items-center justify-between gap-2 text-sm text-amber-800 dark:text-amber-400/90 font-medium border-amber-500/40 dark:border-amber-900/40 bg-amber-500/10 dark:bg-amber-950/10"
               >
-                <span>⚠️ {t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
+                <span className="flex items-center gap-1.5">
+                  <span aria-hidden="true">⚠️</span>
+                  <span>{t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
+                </span>
                 {!isKiosk && (
                   <button
                     type="button"
                     onClick={() => void refetchAnnouncements()}
                     disabled={isAnnsFetching}
-                    className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 disabled:opacity-50 transition-colors"
+                    className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg border border-amber-600/40 dark:border-amber-500/40 bg-amber-500/20 hover:bg-amber-500/30 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 text-amber-900 dark:text-amber-200 disabled:opacity-50 transition-colors"
                   >
                     {t('common.retry', { defaultValue: 'Tekrar Dene' })}
                   </button>

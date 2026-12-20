@@ -833,7 +833,7 @@ export default function SettingsPage() {
         </p>
         <p className="text-xs text-text-muted leading-relaxed">
           {t('settings.resetHiddenAnnouncementsDesc', {
-            defaultValue: 'Kapatılan uygulama duyurularını ve sürüm güncelleme bildirimini yeniden görünür yapar.',
+            defaultValue: 'Kapatılan uygulama duyurularını yeniden görünür yapar.',
           })}
         </p>
         <button

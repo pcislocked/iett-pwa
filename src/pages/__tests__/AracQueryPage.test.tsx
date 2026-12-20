@@ -112,7 +112,22 @@ describe('AracQueryPage Component', () => {
       expect(screen.getByText('M-9998')).toBeInTheDocument()
     })
     expect(screen.getByText('ARAC')).toBeInTheDocument()
+    expect(screen.getByText('ARAC')).toHaveAttribute('title', 'arac.iett.gov.tr canlı araç listesi')
     expect(screen.getByText('Kayıtlı')).toBeInTheDocument()
+    expect(screen.getByText('Kayıtlı')).toHaveAttribute('title', 'Sunucu yerel kayıt önbelleği')
     expect(screen.queryByText('Uzak')).not.toBeInTheDocument()
+  })
+
+  it('defaults remote suggestions without source field to ARAC badge (BUG-6)', async () => {
+    vi.spyOn(useFleetModule, 'useFleet').mockReturnValue(mockUseFleetReturn([]))
+    vi.mocked(api.arac.suggest).mockResolvedValue([
+      { doorNumber: 'K-1001', plate: '34 HO 1001' },
+    ])
+
+    renderPage()
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'K-1001' } })
+
+    expect(await screen.findByText('K-1001')).toBeInTheDocument()
+    expect(screen.getByText('ARAC')).toBeInTheDocument()
   })
 })

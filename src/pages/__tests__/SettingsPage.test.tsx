@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from '@/pages/SettingsPage'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
-import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
+import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
 
 describe('SettingsPage', () => {
   beforeEach(() => {
@@ -29,6 +29,7 @@ describe('SettingsPage', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
     localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify([1, 2]))
     localStorage.setItem(SEEN_SINGLE_STORAGE_KEY, JSON.stringify([3]))
+    localStorage.setItem(PREVIOUS_VERSION_KEY, '0.5.0')
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0')
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })

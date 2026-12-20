@@ -88,10 +88,12 @@ function waitForWorkerActivated(worker: ServiceWorker, timeoutMs: number): Promi
 async function refreshServiceWorkers(options?: {
   activateWaiting?: boolean
   waitForActivation?: boolean
+  timeoutMs?: number
 }): Promise<boolean> {
   if (!('serviceWorker' in navigator)) return false
   const activateWaiting = options?.activateWaiting === true
   const waitForActivation = options?.waitForActivation === true
+  const timeoutMs = options?.timeoutMs ?? SW_ACTIVATE_TIMEOUT_MS
   let activatedAny = false
   try {
     const registrations = await navigator.serviceWorker.getRegistrations()
@@ -111,7 +113,7 @@ async function refreshServiceWorkers(options?: {
         }
 
         if (waitForActivation) {
-          const activated = await waitForWorkerActivated(pendingWorker, SW_ACTIVATE_TIMEOUT_MS)
+          const activated = await waitForWorkerActivated(pendingWorker, timeoutMs)
           if (activated) activatedAny = true
         }
       }),
@@ -134,7 +136,11 @@ async function unregisterAllServiceWorkers(): Promise<void> {
   }
 }
 
-async function forceReloadForNewVersion(nextVersion: string): Promise<void> {
+export async function forceReloadForNewVersion(
+  nextVersion: string,
+  controllerBeforeCheck?: ServiceWorker | null,
+  options?: { swActivateTimeoutMs?: number; navigate?: (url: string) => void },
+): Promise<void> {
   const now = Date.now()
   try {
     const lastVersion = localStorage.getItem(VERSION_RELOAD_FLAG_KEY)
@@ -157,16 +163,30 @@ async function forceReloadForNewVersion(nextVersion: string): Promise<void> {
     }
   }
 
+  const initialController =
+    controllerBeforeCheck !== undefined
+      ? controllerBeforeCheck
+      : 'serviceWorker' in navigator
+        ? navigator.serviceWorker.controller
+        : null
+
   const activated = await refreshServiceWorkers({
     activateWaiting: true,
     waitForActivation: true,
+    timeoutMs: options?.swActivateTimeoutMs,
   })
-  // If a controlling SW did not transition to the newly deployed worker in time,
-  // Workbox's NavigationRoute would otherwise serve the stale precached index.html
-  // even across a cache-busted reload. Clear precache and unregister as a last resort.
+  // If a controlling SW already transitioned to a new worker (e.g. skipWaiting +
+  // clientsClaim ran during the pre-check update), preserve it and its precache.
+  // Only unregister & wipe precache when the exact pre-check controller is still
+  // stuck in place and would otherwise serve the stale index.html across reload.
+  const currentController =
+    'serviceWorker' in navigator ? navigator.serviceWorker.controller : null
+  const controllerChanged =
+    currentController !== null && currentController !== initialController
   const hasStaleController =
-    'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller)
-  if (!activated && hasStaleController) {
+    currentController !== null && currentController === initialController
+
+  if (!activated && !controllerChanged && hasStaleController) {
     await unregisterAllServiceWorkers()
     await clearOriginCaches({ includePrecache: true })
   } else {
@@ -176,7 +196,8 @@ async function forceReloadForNewVersion(nextVersion: string): Promise<void> {
   const nextUrl = new URL(window.location.href)
   nextUrl.searchParams.set('v', nextVersion)
   nextUrl.searchParams.set('reload', String(now))
-  window.location.replace(nextUrl.toString())
+  const navigate = options?.navigate ?? ((url: string) => window.location.replace(url))
+  navigate(nextUrl.toString())
 }
 
 let activeUpdateCleanup: (() => void) | null = null
@@ -202,6 +223,8 @@ export function setupAppUpdateChecks(): () => void {
     if (Date.now() < nextAllowedCheckAt) return
     checking = true
     try {
+      const controllerBeforeCheck =
+        'serviceWorker' in navigator ? navigator.serviceWorker.controller : null
       // Force a SW update check first, then compare deployed manifest version.
       await refreshServiceWorkers()
       const deployedVersion = await fetchDeployedVersion()
@@ -218,7 +241,7 @@ export function setupAppUpdateChecks(): () => void {
       consecutiveFailures = 0
       nextAllowedCheckAt = 0
       if (deployedVersion === currentVersion) return
-      await forceReloadForNewVersion(deployedVersion)
+      await forceReloadForNewVersion(deployedVersion, controllerBeforeCheck)
     } finally {
       checking = false
     }

@@ -87,8 +87,8 @@ describe('StopPage Announcements', () => {
 
     renderPage()
 
-    // Wait for the accordion button to appear (2 announcements)
-    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i })
+    // Wait for the accordion button to appear (2 announcements; allow extra budget on cold first mount)
+    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i }, { timeout: 3000 })
     expect(btn).toBeInTheDocument()
 
     // Expand accordion
@@ -393,5 +393,41 @@ describe('StopPage Announcements', () => {
       expect(api.stops.announcements).toHaveBeenCalledTimes(2)
     })
     expect(await screen.findByText(/Aktif duyuru yok/i)).toBeInTheDocument()
+  })
+
+  it('still shows stop-announcements error banner and Retry button when global notices exist (BUG-5)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [],
+      headers: new Headers(),
+    })
+    vi.mocked(api.notices.global).mockResolvedValue([
+      {
+        notice_noticeid: 'g-1',
+        notice_imageid: null,
+        notice_title: 'Sistem Duyurusu',
+        notice_body: 'Genel bilgilendirme',
+        notice_starttime: Date.parse('2026-12-20T08:00:00Z'),
+        notice_endtime: Date.parse('2026-12-21T08:00:00Z'),
+        page_name: 'home',
+        page_pageid: '1',
+      },
+    ])
+    vi.mocked(api.stops.announcements).mockRejectedValueOnce(new Error('502 Bad Gateway'))
+
+    try {
+      renderPage('1234')
+
+      expect(await screen.findByTestId('stop-announcements-error')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Tekrar Dene/i })).toBeInTheDocument()
+      expect(screen.getByText(/Duyurular.*\(1\)/)).toBeInTheDocument()
+    } finally {
+      vi.mocked(api.notices.global).mockResolvedValue([])
+    }
   })
 })

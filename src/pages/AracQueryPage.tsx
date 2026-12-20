@@ -127,6 +127,7 @@ export default function AracQueryPage() {
             <div className="flex flex-col gap-2">
               {suggestions.map((s, idx) => (
                 <button
+                  type="button"
                   key={`${s.kapino}-${idx}`}
                   onClick={() => navigate(`/arac/bus/${encodeURIComponent(s.kapino)}`)}
                   className="flex items-center justify-between p-4 bg-surface-card border border-surface-border rounded-xl active:bg-surface-muted transition-colors text-left"
@@ -156,7 +157,7 @@ export default function AracQueryPage() {
                     ) : (
                       <span
                         title={t('arac.sourceAracTooltip', { defaultValue: 'arac.iett.gov.tr canlı araç listesi' })}
-                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-400 font-bold uppercase tracking-wider"
+                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider"
                       >
                         {t('arac.sourceArac', { defaultValue: 'ARAC' })}
                       </span>
