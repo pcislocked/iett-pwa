@@ -8,7 +8,7 @@ export interface RecentSearch {
   direction?: string | null
 }
 
-function isValidRecent(item: unknown): item is RecentSearch {
+export function isValidRecent(item: unknown): item is RecentSearch {
   if (!item || typeof item !== 'object') return false
   const rec = item as Record<string, unknown>
   return (

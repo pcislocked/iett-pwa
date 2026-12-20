@@ -119,15 +119,16 @@ export default function MetrobusPage() {
     retry: false,
   })
 
-  const shouldUseFallbackAlerts = tab === 'alerts' && !!summaryError
-  const { data: fallbackAnnouncements, isLoading: fallbackAlertsLoading } = useQuery<Announcement[]>({
-    queryKey: ['metrobus-announcements', '34AS'],
-    queryFn: ({ signal }) => api.routes.announcements('34AS', { signal }),
+  const shouldUseFallbackAlerts = tab === 'alerts' && (!!summaryError || !!summaryData?.announcements_degraded)
+  const { data: fallbackAnnouncements, isLoading: fallbackAlertsLoading, isError: fallbackError } = useQuery<Announcement[]>({
+    queryKey: ['metrobus-announcements', ALL_LINE_CODES],
+    queryFn: ({ signal }) => api.routes.batchAnnouncements([...ALL_LINE_CODES], { signal }),
     enabled: shouldUseFallbackAlerts,
     staleTime: 300_000,
+    retry: false,
   })
 
-  const announcements = summaryData?.announcements ?? fallbackAnnouncements ?? []
+  const announcements = (shouldUseFallbackAlerts ? fallbackAnnouncements : summaryData?.announcements) ?? []
 
   const handleToggleLine = (code: string) => {
     triggerHaptic('selection', prefs.hapticFeedback)
@@ -529,7 +530,7 @@ export default function MetrobusPage() {
                 </div>
               )}
 
-              {summaryError && (
+              {(summaryError || !!summaryData?.failed_lines?.length) && (
                 <div className="card flex items-center justify-between gap-3">
                   <span className="text-sm text-text-secondary">
                     {t('common.error', { defaultValue: 'Hata' })}
@@ -686,7 +687,10 @@ export default function MetrobusPage() {
               {(summaryLoading || fallbackAlertsLoading) && announcements.length === 0 && (
                 <p className="text-text-secondary text-sm">{t('common.loading')}</p>
               )}
-              {!summaryLoading && !fallbackAlertsLoading && announcements.length === 0 && (
+              {shouldUseFallbackAlerts && fallbackError && (
+                <p role="alert" className="text-sm text-text-secondary">{t('stops.announcementsFailed')}</p>
+              )}
+              {!summaryLoading && !fallbackAlertsLoading && !(shouldUseFallbackAlerts && fallbackError) && announcements.length === 0 && (
                 <div className="flex flex-col items-center py-16 text-text-muted">
                   <svg className="w-10 h-10 mb-2 opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M14.857 17.082a23.848 23.848 0 005.454-1.31A8.967 8.967 0 0118 9.75v-.7V9A6 6 0 006 9v.75a8.967 8.967 0 01-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 01-5.714 0m5.714 0a3 3 0 11-5.714 0" />

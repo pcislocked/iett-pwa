@@ -7,6 +7,7 @@ import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAn
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import type { Favorite } from '@/hooks/useFavorites'
 import { validateBackupPayload } from '@/utils/backupValidation'
+import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -280,8 +281,17 @@ export function useUserPrefs() {
         } catch { /* storage format mismatch */ }
       }
     }
+    const onBackfill = () => {
+      const next = load()
+      prefsRef.current = next
+      setPrefs(next)
+    }
     window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
+    window.addEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      window.removeEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    }
   }, [])
 
   const patch = useCallback((fn: (p: UserPrefs) => UserPrefs) => {
@@ -579,7 +589,8 @@ export function useUserPrefs() {
       // Detect Schema v2
       if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
         const v2 = parsed as unknown as BackupDataV2
-        const coerced = coercePrefs(v2.preferences)
+        // Partial v2 exports (e.g. UI only) must preserve omitted preferences.
+        const coerced = coercePrefs({ ...prefsRef.current, ...v2.preferences })
         patch(() => coerced)
 
         // Restore Search History
@@ -629,7 +640,7 @@ export function useUserPrefs() {
           try {
             localStorage.setItem('iett_favorites', JSON.stringify(validFavorites))
           } catch { /* storage blocked */ }
-        } else if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
+        } else if (v2.preferences.favStops?.length || v2.preferences.favRoutes?.length) {
           const converted: Favorite[] = [
             ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
             ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),

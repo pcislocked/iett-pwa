@@ -78,7 +78,8 @@ export function useHomeBundle({
 
   return {
     bundle: unsupported ? null : (query.data ?? null),
-    bundleActive: active && !query.isError,
+    // Transient failures and rate limits must not start a second request per row.
+    bundleActive: active,
     bundleLoading: active && query.isLoading,
     bundleError: query.error,
     unsupported,

@@ -1016,10 +1016,10 @@ export default function StopPage() {
 
   // Backfill placeholder "Durak #<dcode>" names in localStorage once canonical stop detail arrives
   useEffect(() => {
-    if (dcode && stopDetail?.name) {
+    if (!isKiosk && dcode && stopDetail?.name) {
       backfillStopNameInStorage(dcode, stopDetail.name)
     }
-  }, [dcode, stopDetail?.name])
+  }, [dcode, stopDetail?.name, isKiosk])
 
   const metrobusStop = isMetrobusStop(dcode)
   const metrobusStation = useMemo(() => findMetrobusStationByStopCode(dcode), [dcode])
@@ -1201,6 +1201,7 @@ export default function StopPage() {
     return m
   }, [arrivals])
 
+  if (isNotFound && isKiosk) return <p role="alert">{t('stops.notFound')}</p>
   if (isNotFound) {
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">

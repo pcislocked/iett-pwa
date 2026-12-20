@@ -190,13 +190,7 @@ export function AnimatedMain() {
       {layers.map(({ loc, isExit }) => (
         <div
           key={loc.key}
-          ref={
-            isExit
-              ? (el) => {
-                  if (el) (el as HTMLElement & { inert: boolean }).inert = true
-                }
-              : undefined
-          }
+          ref={(el) => { if (el) el.inert = isExit }}
           data-dpad-exiting={isExit ? 'true' : undefined}
           data-transition-mode={!isExit ? navMode : undefined}
           aria-hidden={isExit ? 'true' : undefined}
@@ -224,7 +218,7 @@ function AppShell() {
   useViewportLock()
   useDpadNavigation({
     onBack:
-      location.pathname !== '/'
+      window.self === window.top && location.pathname !== '/'
         ? () => {
             const idx = (window.history.state as { idx?: number } | null)?.idx
             if (typeof idx === 'number' && idx > 0) {
@@ -266,6 +260,9 @@ function AppShell() {
       }
     }
   }, [embedConfig.lang, i18n])
+  // An embedded document keeps its original framing policy across SPA navigation.
+  if (window.self !== window.top && !embedConfig.isEmbedPath) return null
+
   const isInstalledIOS =
     isIOSDevice() &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||

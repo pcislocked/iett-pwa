@@ -17,7 +17,7 @@ export type Favorite = FavoriteStop | FavoriteRoute
 
 const KEY = 'iett_favorites'
 
-function isValidFavorite(item: unknown): item is Favorite {
+export function isValidFavorite(item: unknown): item is Favorite {
   if (!item || typeof item !== 'object') return false
   const rec = item as Record<string, unknown>
   if (rec.kind === 'stop') {

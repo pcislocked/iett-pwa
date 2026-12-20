@@ -140,6 +140,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: ['**/runtime-config.js'],
         cleanupOutdatedCaches: true,
+        // Embed documents require their own framing headers from the server.
+        navigateFallbackDenylist: [/^\/embed\//],
         runtimeCaching: [
           {
             urlPattern: ({ url }) => url.pathname.endsWith('/runtime-config.js'),

@@ -4,6 +4,10 @@
  * writing anything to localStorage.
  */
 
+import { isValidFavorite } from '@/hooks/useFavorites'
+import { isValidRecent } from '@/hooks/useRecentSearches'
+import { sanitizeApiBase } from '@/utils/settings'
+
 const VALID_THEMES = new Set(['dark', 'amoled', 'light'])
 const VALID_LANGS = new Set(['tr', 'en', 'ku'])
 const VALID_GPS_CONSENT = new Set(['pending', 'granted', 'denied'])
@@ -41,12 +45,12 @@ function isFiniteCoordPair(v: unknown): boolean {
   )
 }
 
-function validatePreferencesObject(prefs: Record<string, unknown>): string | null {
+function validatePreferencesObject(prefs: Record<string, unknown>, legacy = false): string | null {
   if ('pinnedStops' in prefs) {
     if (!Array.isArray(prefs.pinnedStops)) return 'pinnedStops geçerli bir liste değil.'
     if (prefs.pinnedStops.length > MAX_PINNED) return 'pinnedStops sınırı aşıldı.'
     for (const s of prefs.pinnedStops) {
-      if (!isPlainObject(s) || typeof s.dcode !== 'string' || typeof s.nick !== 'string') {
+      if (!isPlainObject(s) || typeof s.dcode !== 'string' || !s.dcode || typeof s.nick !== 'string') {
         return 'pinnedStops içinde bozuk kayıt bulundu.'
       }
     }
@@ -55,11 +59,18 @@ function validatePreferencesObject(prefs: Record<string, unknown>): string | nul
   if ('favStops' in prefs) {
     if (!Array.isArray(prefs.favStops)) return 'favStops geçerli bir liste değil.'
     if (prefs.favStops.length > MAX_FAVORITES) return 'favStops sınırı aşıldı.'
+    if (!prefs.favStops.every(s => legacy && typeof s === 'string' && s.length > 0 ||
+      isPlainObject(s) && typeof s.dcode === 'string' && s.dcode && typeof s.name === 'string')) {
+      return 'favStops içinde bozuk kayıt bulundu.'
+    }
   }
 
   if ('favRoutes' in prefs) {
     if (!Array.isArray(prefs.favRoutes)) return 'favRoutes geçerli bir liste değil.'
     if (prefs.favRoutes.length > MAX_FAVORITES) return 'favRoutes sınırı aşıldı.'
+    if (!prefs.favRoutes.every(r => typeof r === 'string' && r.length > 0)) {
+      return 'favRoutes içinde bozuk kayıt bulundu.'
+    }
   }
 
   if ('nearbyRadius' in prefs) {
@@ -115,13 +126,13 @@ export function validateBackupPayload(parsed: unknown): BackupValidationResult {
     if (prefErr) return { valid: false, error: prefErr }
 
     if ('searchHistory' in parsed && parsed.searchHistory !== undefined) {
-      if (!Array.isArray(parsed.searchHistory) || parsed.searchHistory.length > MAX_RECENTS) {
+      if (!Array.isArray(parsed.searchHistory) || parsed.searchHistory.length > MAX_RECENTS || !parsed.searchHistory.every(isValidRecent)) {
         return { valid: false, error: 'searchHistory geçersiz veya limit üstünde.' }
       }
     }
 
     if ('favorites' in parsed && parsed.favorites !== undefined) {
-      if (!Array.isArray(parsed.favorites) || parsed.favorites.length > MAX_FAVORITES) {
+      if (!Array.isArray(parsed.favorites) || parsed.favorites.length > MAX_FAVORITES || !parsed.favorites.every(isValidFavorite)) {
         return { valid: false, error: 'favorites geçersiz veya limit üstünde.' }
       }
     }
@@ -141,10 +152,9 @@ export function validateBackupPayload(parsed: unknown): BackupValidationResult {
       if (
         'apiBase' in parsed.settings &&
         parsed.settings.apiBase !== '' &&
-        typeof parsed.settings.apiBase === 'string' &&
-        !/^https?:\/\//i.test(parsed.settings.apiBase.trim())
+        (typeof parsed.settings.apiBase !== 'string' || !sanitizeApiBase(parsed.settings.apiBase))
       ) {
-        return { valid: false, error: 'settings.apiBase yalnızca http(s) URL olabilir.' }
+        return { valid: false, error: 'settings.apiBase geçersiz.' }
       }
     }
 
@@ -153,7 +163,7 @@ export function validateBackupPayload(parsed: unknown): BackupValidationResult {
 
   // Legacy Schema v1
   if ('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed) {
-    const prefErr = validatePreferencesObject(parsed)
+    const prefErr = validatePreferencesObject(parsed, true)
     if (prefErr) return { valid: false, error: prefErr }
     return { valid: true, schemaVersion: 1 }
   }

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { selectLanguage } from '@/i18n'
 import AppLogo from '@/components/AppLogo'
 import { useTheme, type Theme } from '@/hooks/useTheme'
 import { triggerHaptic } from '@/utils/haptics'
@@ -73,8 +74,7 @@ export default function WelcomeOnboardingModal({
                   type="button"
                   onClick={() => {
                     triggerHaptic('selection', hapticFeedback)
-                    void i18n.changeLanguage(l.value)
-                    document.documentElement.lang = l.value
+                    selectLanguage(l.value)
                   }}
                   className={`py-2 px-2 text-xs font-semibold border transition-colors ${
                     active

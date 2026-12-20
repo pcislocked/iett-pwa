@@ -8,6 +8,7 @@ import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import WelcomeOnboardingModal, { type OnboardingLocationChoice } from '@/components/WelcomeOnboardingModal'
 import { useTranslation } from 'react-i18next'
+import { selectLanguage } from '@/i18n'
 import { useTheme, type Theme } from '@/hooks/useTheme'
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
@@ -595,8 +596,7 @@ export default function SettingsPage() {
                 data-testid={`lang-option-${opt.code}`}
                 onClick={() => {
                   triggerHaptic('selection', prefs.hapticFeedback)
-                  void i18n.changeLanguage(opt.code)
-                  document.documentElement.lang = opt.code
+                  selectLanguage(opt.code)
                 }}
                 className={`w-full flex items-center justify-between px-4 py-3.5 text-left transition-colors ${
                   active ? 'bg-[var(--wp-accent)]/12' : 'hover:bg-surface-muted/50'

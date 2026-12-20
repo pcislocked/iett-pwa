@@ -439,6 +439,7 @@ export default function RoutePage() {
   if (!hatKodu) return null
 
   const isNotFound = (!metaLoading && metadata && metadata.length === 0) || ((metaError as unknown as { status?: number })?.status === 404)
+  if (isNotFound && isKiosk) return <p role="alert">{t('routes.notFound')}</p>
   if (isNotFound) {
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
@@ -495,7 +496,7 @@ export default function RoutePage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-1">
+          {!isKiosk && <div className="flex items-center gap-1">
             <button
               onClick={() => setInfoModalOpen(true)}
               className="p-1.5 rounded-xl transition-colors text-text-muted hover:text-text-secondary"
@@ -520,11 +521,11 @@ export default function RoutePage() {
                       d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12z" />
               </svg>
             </button>
-          </div>
+          </div>}
         </div>
 
         {/* Special-page banner link (never replaces standard RoutePage) */}
-        {(isMetrobus || isUk) && (
+        {!isKiosk && (isMetrobus || isUk) && (
           <div className="border-t border-surface-border/70 bg-surface-muted/40">
             <div className="max-w-2xl mx-auto px-4 py-2 flex items-center justify-between gap-2 text-xs">
               <Link
@@ -628,9 +629,9 @@ export default function RoutePage() {
                 
                 {/* Route shape / bounds effect would go here */}
 
-                <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
+                {!isKiosk && <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
                   <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
-                </div>
+                </div>}
                 {/* BUG-23: navigate to stop on click instead of showing popup */}
                 {stopsForMap.map((s) => (
                   <CircleMarker
@@ -638,7 +639,7 @@ export default function RoutePage() {
                     center={[s.latitude, s.longitude]}
                     radius={5}
                     pathOptions={{ color: '#94a3b8', fillColor: '#94a3b8', fillOpacity: 1, weight: 2 }}
-                    eventHandlers={{ click: () => { navigate(`/stops/${s.stop_code}`) } }}
+                    eventHandlers={{ click: () => { navigate(`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`) } }}
                   />
                 ))}
                 {buses
@@ -704,7 +705,7 @@ export default function RoutePage() {
             {stopsForDir.map((s) => (
               <Link
                 key={`${s.direction}-${s.stop_code}`}
-                to={`/stops/${s.stop_code}`}
+                to={`${isKiosk ? '/embed' : ''}/stops/${s.stop_code}`}
                 className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
               >
                 <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">

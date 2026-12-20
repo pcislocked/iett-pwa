@@ -587,6 +587,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
       expect(enterEl.getAttribute('data-transition-mode')).toBe('fade')
       expect(enterEl.className).toContain('anim-fade-in')
       expect(container.querySelector('[data-dpad-exiting="true"]')).toBeTruthy()
+      // Reusing the still-mounted exit layer on a rapid Back must restore input.
+      act(() => { navFn(-1) })
+      expect(container.querySelector<HTMLElement>('[data-transition-mode]')?.inert).toBe(false)
+      act(() => { navFn('/search') })
       act(() => { vi.advanceTimersByTime(300) })
 
       // /search -> /stops/220601 (forward fade)

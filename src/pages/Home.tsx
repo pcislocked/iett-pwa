@@ -260,6 +260,7 @@ export default function Home() {
     bundle,
     bundleActive,
     bundleLoading,
+    bundleError,
     refetch: refetchBundle,
   } = useHomeBundle({
     stopCodes: bundleStopCodes,
@@ -268,7 +269,7 @@ export default function Home() {
     enabled: !isKiosk,
   })
 
-  const { data: legacyGlobalNotices } = useGlobalNotices()
+  const { data: legacyGlobalNotices } = useGlobalNotices(!bundleActive)
   const { data: legacyOfficialAnnouncements } = useQuery<OfficialAnnouncementsResponse>({
     queryKey: ['announcements', 'official', 0],
     queryFn: ({ signal }) => (api.notices?.official ? api.notices.official(0, { signal }) : Promise.resolve({ page: 0, total_items: 0, items: [] })),
@@ -336,6 +337,8 @@ export default function Home() {
   }, [bundleNearby, legacyNearbyStops])
 
   const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
+  const nearbyError = bundleActive ? (bundleError && !bundle ? t('common.error') : null) : apiError
+  const shouldUseBundle = (entry: unknown) => bundleActive && (!bundle || !!bundleError || !!entry)
   const compactRows = prefs.homeCompactRows
 
   return (
@@ -511,7 +514,7 @@ export default function Home() {
           <div>
             {pinnedStops.map((p: PinnedStop) => {
               const entry = bundle?.stops?.[p.dcode]
-              const useBundled = bundleActive && (bundleLoading || !!entry)
+              const useBundled = shouldUseBundle(entry)
               return (
                 <PinnedStopRow
                   key={p.dcode}
@@ -559,9 +562,9 @@ export default function Home() {
           <LoadingDots text={t('common.locating', { defaultValue: 'Konum alınıyor' })} />
         ) : nearbyLoading ? (
           <LoadingDots text={t('common.loadingStops', { defaultValue: 'Duraklar yükleniyor' })} />
-        ) : apiError ? (
+        ) : nearbyError ? (
           <div className="mx-4 py-5 flex flex-col items-center gap-2" style={{ border: '1px solid #222', borderRadius: '12px' }}>
-            <span className="text-sm text-red-400">{apiError}</span>
+            <span className="text-sm text-red-400">{nearbyError}</span>
             <button
               onClick={() => (bundleActive ? void refetchBundle() : fetchNearby())}
               className="px-4 py-1.5 bg-surface-muted hover:bg-slate-700 text-text-primary rounded-lg text-xs font-semibold transition-colors"
@@ -572,7 +575,7 @@ export default function Home() {
         ) : nearbyStops.length > 0 ? (
           nearbyStops.map((s) => {
             const entry = bundle?.stops?.[s.stop_code]
-            const useBundled = bundleActive && (bundleLoading || !!entry)
+            const useBundled = shouldUseBundle(entry)
             return (
               <PinnedStopRow
                 key={s.stop_code}
@@ -611,7 +614,7 @@ export default function Home() {
             {favorites.slice(0, 25).map((f) => {
               if (f.kind === 'stop') {
                 const entry = bundle?.stops?.[f.dcode]
-                const useBundled = bundleActive && (bundleLoading || !!entry)
+                const useBundled = shouldUseBundle(entry)
                 return (
                   <PinnedStopRow
                     key={`fav-stop-${f.dcode}`}
@@ -627,7 +630,7 @@ export default function Home() {
                 )
               }
               const routeEntry = f.hat_kodu ? bundle?.routes?.[f.hat_kodu.toUpperCase()] : undefined
-              const useBundledRoute = bundleActive && (bundleLoading || !!routeEntry)
+              const useBundledRoute = shouldUseBundle(routeEntry)
               return (
                 <RouteTickerRow
                   key={`fav-route-${f.hat_kodu}`}
@@ -635,7 +638,7 @@ export default function Home() {
                   name={f.name}
                   icon="🚌"
                   skipAutoFetch={useBundledRoute}
-                  preloaded={routeEntry ?? null}
+                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
                 />
               )
             })}
@@ -660,7 +663,7 @@ export default function Home() {
             {recents.slice(0, 5).map((r) => {
               if (r.kind === 'stop') {
                 const entry = bundle?.stops?.[r.code]
-                const useBundled = bundleActive && (bundleLoading || !!entry)
+                const useBundled = shouldUseBundle(entry)
                 return (
                   <PinnedStopRow
                     key={`${r.kind}-${r.code}`}
@@ -676,7 +679,7 @@ export default function Home() {
                 )
               }
               const routeEntry = r.code ? bundle?.routes?.[r.code.toUpperCase()] : undefined
-              const useBundledRoute = bundleActive && (bundleLoading || !!routeEntry)
+              const useBundledRoute = shouldUseBundle(routeEntry)
               return (
                 <RouteTickerRow
                   key={`${r.kind}-${r.code}`}
@@ -684,7 +687,7 @@ export default function Home() {
                   name={r.name}
                   icon="🚌"
                   skipAutoFetch={useBundledRoute}
-                  preloaded={routeEntry ?? null}
+                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
                 />
               )
             })}

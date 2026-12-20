@@ -90,6 +90,7 @@ describe('validateBackupPayload & performFactoryReset', () => {
       _schemaVersion: 2,
       _app: 'iett-pwa',
       preferences: { pinnedStops: [{ dcode: '401031', nick: 'Kadıköy' }], nearbyRadius: 1000 },
+      settings: { apiBase: '/proxy' },
       ui: { theme: 'amoled', language: 'tr' },
     }).valid).toBe(true)
   })

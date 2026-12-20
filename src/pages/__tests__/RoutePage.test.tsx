@@ -39,6 +39,22 @@ vi.mock('react-leaflet', () => ({
 }))
 
 describe('RoutePage', () => {
+  it('keeps the embedded UK route separate from the main app and its favorite actions', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/embed/routes/UK']}>
+          <Routes>
+            <Route path="/embed/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Tarife')).toBeInTheDocument()
+    expect(document.querySelector('a[href="/uzuncayir"]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '' })).toBeNull()
+  })
+
   it('renders correctly', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(

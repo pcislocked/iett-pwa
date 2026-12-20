@@ -8,6 +8,7 @@ import {
   type UkTripKind,
 } from '@/utils/ukRouteRules'
 import { groupDepartureFrequencies } from '@/utils/scheduleFrequency'
+import { useSharedRouteTickerNowMs } from '@/hooks/useSharedRouteTickerClock'
 import FrequencyScheduleView, { type FrequencyTimeTag } from '@/components/FrequencyScheduleView'
 
 const DAY_TYPES = [
@@ -16,8 +17,7 @@ const DAY_TYPES = [
   { key: 'P', label: 'Pazar' },
 ] as const
 
-function getDefaultDayType(): 'H' | 'C' | 'P' {
-  const day = new Date().getDay()
+function getDayType(day: number): 'H' | 'C' | 'P' {
   if (day === 0) return 'P'
   if (day === 6) return 'C'
   return 'H'
@@ -39,7 +39,11 @@ export default function UkTimetableView({
   onRetry,
 }: UkTimetableViewProps) {
   const { t } = useTranslation()
-  const [dayType, setDayType] = useState<'H' | 'C' | 'P'>(getDefaultDayType)
+  const istanbul = new Date(useSharedRouteTickerNowMs() + 3 * 3_600_000)
+  const today = getDayType(istanbul.getUTCDay())
+  const minuteOfDay = istanbul.getUTCHours() * 60 + istanbul.getUTCMinutes()
+  const [selectedDay, setDayType] = useState<'H' | 'C' | 'P' | null>(null)
+  const dayType = selectedDay ?? today
   const [viewMode, setViewMode] = useState<'frequency' | 'raw'>('frequency')
 
   const availableDays = useMemo(() => {
@@ -95,14 +99,13 @@ export default function UkTimetableView({
     [shortTripTagByTime],
   )
 
+  const nowMinutes = effectiveDayType === today ? minuteOfDay : null
   const frequencySummary = useMemo(() => {
-    const now = new Date()
-    const nowMinutes = now.getHours() * 60 + now.getMinutes()
     return groupDepartureFrequencies(
       classified.map((d) => d.departure_time),
       nowMinutes,
     )
-  }, [classified])
+  }, [classified, nowMinutes])
 
   const hourMap = useMemo(() => {
     const map = new Map<number, Array<{ m: number; kind: Exclude<UkTripKind, 'ghost'> }>>()

@@ -526,6 +526,8 @@ export interface MetrobusSummaryResponse {
   regimes: MetrobusRegimeItem[]
   lines: MetrobusLineSummary[]
   announcements: Announcement[]
+  announcements_degraded?: boolean
+  failed_lines?: string[]
 }
 
 export interface HomeBundleRequest {

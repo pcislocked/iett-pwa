@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, type GlobalNotice } from '@/api/client'
 
-export function useGlobalNotices() {
+export function useGlobalNotices(enabled = true) {
   return useQuery<GlobalNotice[]>({
+    enabled,
     queryKey: ['globalNotices'],
     queryFn: async ({ signal }) => {
       try {
