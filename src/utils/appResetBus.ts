@@ -1,4 +1,9 @@
-import { APP_RESET_CHANNEL, APP_RESET_EVENT } from '@/utils/nukeAppData'
+import {
+  APP_RESET_CHANNEL,
+  APP_RESET_EVENT,
+  clearAppOwnedSessionStorage,
+} from '@/utils/nukeAppData'
+import { resetPreBootstrapFootprint } from '@/utils/startupFootprint'
 
 type ResetListener = () => void
 type StorageListener = (e: StorageEvent) => void
@@ -14,6 +19,9 @@ let channel: BroadcastChannel | null = null
 function notifyReset(): void {
   resetGeneration += 1
   consentGeneration += 1
+  // Every receiving tab must clear its own tab-local app sessionStorage (e.g. arac-session-*)
+  clearAppOwnedSessionStorage()
+  resetPreBootstrapFootprint()
   for (const listener of Array.from(resetListeners)) {
     try {
       listener()

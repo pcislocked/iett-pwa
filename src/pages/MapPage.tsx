@@ -18,7 +18,7 @@ import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstant
 import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
 import { formatGpsTimestamp } from '@/utils/dateUtils'
-import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
@@ -90,7 +90,9 @@ function GpsMarker({ location }: { location: [number, number] | null }) {
   const map = useMap()
   const { t } = useTranslation()
   useEffect(() => {
-    if (location) map.flyTo(location, 15, { duration: 1.5 })
+    if (!location) return
+    const reduced = prefersReducedMotionFromBrowser()
+    map.flyTo(location, 15, { animate: !reduced, duration: reduced ? 0 : 1.5 })
   }, [location, map])
 
   if (!location) return null
@@ -204,7 +206,15 @@ export default function MapPage() {
 
   useEffect(() => {
     return subscribeAppReset(() => {
+      areaAbortRef.current?.abort()
+      gpsNearbyAbortRef.current?.abort()
       setShowLocationConsent(false)
+      setNearbyStops([])
+      setAreaStops([])
+      setLastSearchedCenter(null)
+      setSelectedStop(null)
+      setSelectedKapino(null)
+      setPickerEntities(null)
     })
   }, [])
 
@@ -528,40 +538,37 @@ export default function MapPage() {
     }
   }, [selectedKapino])
 
+  const locLat = location ? location[0] : null
+  const locLon = location ? location[1] : null
+
   const handleGpsClick = () => {
     if (prefs.gpsConsent === 'pending') {
       setShowLocationConsent(true)
       return
     }
     requestLocation?.()
-    if (location) {
-      gpsNearbyAbortRef.current?.abort()
-      const controller = new AbortController()
-      gpsNearbyAbortRef.current = controller
-      api.stops.nearby(location[0], location[1], 15, 500, { signal: controller.signal })
-        .then((stops) => {
-          if (!controller.signal.aborted) setNearbyStops(stops)
-        })
-        .catch(() => {})
-    }
   }
 
-  // Effect to handle GPS nearby fetch once location is acquired
+  // Drive nearby stop lookups strictly from the active coordinate pair,
+  // cancelling earlier requests and clearing stale stops on relocation or revocation.
   useEffect(() => {
-    if (!location) {
-      gpsNearbyAbortRef.current?.abort()
+    gpsNearbyAbortRef.current?.abort()
+    if (locLat == null || locLon == null) {
       setNearbyStops([])
       return
     }
-    if (nearbyStops.length > 0) return
+    setNearbyStops([])
     const controller = new AbortController()
-    api.stops.nearby(location[0], location[1], 15, 500, { signal: controller.signal })
+    gpsNearbyAbortRef.current = controller
+    api.stops.nearby(locLat, locLon, 15, 500, { signal: controller.signal })
       .then((stops) => {
         if (!controller.signal.aborted) setNearbyStops(stops)
       })
       .catch(() => {})
-    return () => controller.abort()
-  }, [location, nearbyStops.length])
+    return () => {
+      controller.abort()
+    }
+  }, [locLat, locLon])
 
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
 

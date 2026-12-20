@@ -1690,11 +1690,13 @@ export default function SettingsPage() {
                   ? t('settings.importErr', { defaultValue: '✗ Geçersiz dosya' })
                   : t('settings.importData', { defaultValue: 'Ayarları İçe Aktar' })}
             </button>
-            {importNotice && (
-              <p className={`text-xs px-2.5 py-1.5 rounded-lg leading-relaxed ${importStatus === 'err' ? 'bg-red-50 text-red-800 border border-red-300 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/40' : 'bg-brand-50 text-brand-800 border border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800/40'}`}>
-                {importNotice}
-              </p>
-            )}
+            <div role="status" aria-live="polite">
+              {importNotice && (
+                <p className={`text-xs px-2.5 py-1.5 rounded-lg leading-relaxed ${importStatus === 'err' ? 'bg-red-50 text-red-800 border border-red-300 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800/40' : 'bg-brand-50 text-brand-800 border border-brand-300 dark:bg-brand-950/40 dark:text-brand-300 dark:border-brand-800/40'}`}>
+                  {importNotice}
+                </p>
+              )}
+            </div>
             <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </section>
 

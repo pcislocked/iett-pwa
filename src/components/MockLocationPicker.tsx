@@ -235,7 +235,7 @@ export default function MockLocationPicker({
             type="button"
             data-testid="mock-picker-confirm-center"
             onClick={handleConfirmCenter}
-            className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold"
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 border border-emerald-600/40 text-emerald-900 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 dark:border-emerald-500/40 dark:text-emerald-300 text-[11px] font-semibold"
           >
             ✓ {t('map.dpadConfirmCenter')}
           </button>

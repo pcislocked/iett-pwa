@@ -23,6 +23,7 @@ import { StopTimebar } from '@/components/StopTimebar'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { formatPlate } from '@/utils/plateUtils'
+import { subscribeAppReset } from '@/utils/appResetBus'
 
 type ViewState =
   | 'booting'
@@ -150,14 +151,30 @@ export default function AracBusOverlayPage() {
 
   useEffect(() => {
     aliveRef.current = true
+    const unsubReset = subscribeAppReset(() => {
+      abortControllerRef.current?.abort()
+      abortControllerRef.current = null
+      if (kapino) clearAracSession(kapino)
+      setProfile(null)
+      setMissionsData(null)
+      setCaptchaId(null)
+      setCaptchaImage(null)
+      setManualAnswer('')
+      setLastFetchTime(null)
+      setServerTime(null)
+      setInlineWarning(null)
+      setFatalError(null)
+      setViewState('booting')
+    })
     return () => {
       aliveRef.current = false
+      unsubReset()
       abortControllerRef.current?.abort()
       // Reset flow-start guards on unmount so React StrictMode remounts restart cleanly.
       hasStartedFlowRef.current = false
       lastKapinoRef.current = undefined
     }
-  }, [])
+  }, [kapino])
 
   useEffect(() => {
     if (!lastFetchTime || viewState !== 'ready') {

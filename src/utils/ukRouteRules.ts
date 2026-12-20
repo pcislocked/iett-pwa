@@ -15,9 +15,12 @@ export const UK_TRIP_SHORT_LABELS: Record<UkTripKind, string> = {
 }
 
 export const UK_TRIP_BADGE_CLASSES: Record<UkTripKind, string> = {
-  full_ring: 'bg-brand-500/20 text-brand-300 border-brand-500/40',
-  uzuncayir_to_kadikoy: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-  kadikoy_to_uzuncayir: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  full_ring:
+    'bg-brand-500/15 text-brand-800 border-brand-600/35 dark:bg-brand-500/20 dark:text-brand-300 dark:border-brand-500/40',
+  uzuncayir_to_kadikoy:
+    'bg-amber-500/15 text-amber-900 border-amber-600/35 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40',
+  kadikoy_to_uzuncayir:
+    'bg-emerald-500/15 text-emerald-900 border-emerald-600/35 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40',
 }
 
 /**

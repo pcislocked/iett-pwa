@@ -487,7 +487,7 @@ function TimetableView({
       {hours.map((h) => (
         <div key={h} className="flex items-start gap-3">
           <div className="w-10 shrink-0 text-right">
-            <span className="text-sm font-mono font-bold text-brand-400">{String(h).padStart(2, '0')}</span>
+            <span className="text-sm font-mono font-bold text-brand-700 dark:text-brand-400">{String(h).padStart(2, '0')}</span>
           </div>
           <div className="flex-1 flex flex-wrap gap-1.5 pb-2 border-b border-surface-muted/50">
             {hourMap.get(h)!.map(({ m, fn, ukKind }, idx) => {
@@ -755,7 +755,12 @@ export default function RoutePage() {
 
   const headerActiveBusCount = isUk && ukTripFilter !== 'all' ? filteredBuses.length : (buses?.length ?? 0)
   const isLockedMapOnly = isKiosk && embedConfig.mapMode === 'only'
-  const plainAttribution = `${currentAttribution.replace(/<[^>]*>/g, '').trim()} · Leaflet`
+  const plainAttribution = `${currentAttribution
+    .replace(/<[^>]*>/g, '')
+    .replace(/&copy;/gi, '©')
+    .replace(/&middot;/gi, '·')
+    .replace(/&amp;/gi, '&')
+    .trim()} · Leaflet`
 
   const center: [number, number] = stopsForMap[0]
     ? [stopsForMap[0].latitude, stopsForMap[0].longitude]
@@ -915,7 +920,7 @@ export default function RoutePage() {
             )}
             <div
               data-testid="route-map-wrapper"
-              className={`relative rounded-2xl overflow-hidden border border-surface-muted ${isLockedMapOnly ? 'flex-1 min-h-[260px]' : ''}`}
+              className={`relative rounded-2xl overflow-hidden border border-surface-muted ${isLockedMapOnly ? 'flex-1 min-h-[120px]' : ''}`}
               style={isLockedMapOnly ? undefined : { height: 420 }}
             >
               <div

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import AppLogo from '@/components/AppLogo'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { subscribeAppReset } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 import { setOnboardingPendingFlag } from '@/utils/startupFootprint'
@@ -59,6 +60,7 @@ export default function WelcomeOnboardingModal({
   onDismiss,
 }: WelcomeOnboardingModalProps) {
   const { t, i18n } = useTranslation()
+  const { consentGeneration } = useUserPrefs()
   const [step, setStep] = useState<1 | 2>(1)
   const [isLocating, setIsLocating] = useState(false)
   const [gpsError, setGpsError] = useState<GpsErrorKind>(null)
@@ -88,6 +90,15 @@ export default function WelcomeOnboardingModal({
       setOnboardingPendingFlag(true)
     }
   }, [onDismiss])
+
+  // Recover busy state cleanly if consent generation changes in another tab while locating
+  const prevConsentGenRef = useRef(consentGeneration)
+  useEffect(() => {
+    if (prevConsentGenRef.current !== consentGeneration) {
+      prevConsentGenRef.current = consentGeneration
+      cancelPendingGeolocation()
+    }
+  }, [consentGeneration, cancelPendingGeolocation])
 
   // Restart pending first-run onboarding and invalidate any in-flight permission request on app reset
   useEffect(() => {

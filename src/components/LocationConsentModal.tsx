@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { subscribeAppReset } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 
@@ -12,6 +13,7 @@ interface Props {
 
 export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const { t } = useTranslation()
+  const { consentGeneration } = useUserPrefs()
   const confirmRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const isMountedRef = useRef(true)
@@ -36,6 +38,14 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
       geoHandleRef.current = null
     }
   }, [])
+
+  const prevConsentGenRef = useRef(consentGeneration)
+  useEffect(() => {
+    if (prevConsentGenRef.current !== consentGeneration) {
+      prevConsentGenRef.current = consentGeneration
+      cancelPendingGeolocation()
+    }
+  }, [consentGeneration, cancelPendingGeolocation])
 
   useEffect(() => {
     return subscribeAppReset(() => {

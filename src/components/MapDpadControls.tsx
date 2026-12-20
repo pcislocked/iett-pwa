@@ -325,6 +325,11 @@ export default function MapDpadControls({
       className={`flex flex-wrap items-center gap-1.5 ${className}`}
       data-testid="map-dpad-controls"
       data-dpad-escape-trap={active ? 'true' : undefined}
+      onBlur={(e) => {
+        if (active && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
+          exitMode(false)
+        }
+      }}
       onKeyDown={(e) => {
         if (active && BACK_KEYS.has(e.key)) {
           e.preventDefault()

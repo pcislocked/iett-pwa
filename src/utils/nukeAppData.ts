@@ -218,6 +218,21 @@ function broadcastAppReset(): void {
   }
 }
 
+export function clearAppOwnedSessionStorage(): void {
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const ownedSessionKeys = collectStorageKeys(window.sessionStorage).filter(
+        isAppOwnedSessionStorageKey,
+      )
+      for (const key of ownedSessionKeys) {
+        window.sessionStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
 /**
  * Wipe ONLY iett-pwa-owned local state (localStorage keys, sessionStorage keys,
  * React Query cache, named runtime Cache Storage entries, and app-owned Workbox
@@ -238,18 +253,7 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
     // Ignore storage access errors in restricted contexts
   }
 
-  try {
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      const ownedSessionKeys = collectStorageKeys(window.sessionStorage).filter(
-        isAppOwnedSessionStorageKey,
-      )
-      for (const key of ownedSessionKeys) {
-        window.sessionStorage.removeItem(key)
-      }
-    }
-  } catch {
-    // Ignore storage access errors in restricted contexts
-  }
+  clearAppOwnedSessionStorage()
 
   // Notify in-memory hooks in this tab and other tabs immediately after storage wipe
   broadcastAppReset()

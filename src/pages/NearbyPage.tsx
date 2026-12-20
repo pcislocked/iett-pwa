@@ -18,6 +18,7 @@ import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPr
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -267,23 +268,31 @@ function NearbyLocationModal({
 // ─── Main page ─────────────────────────────────────────────────────────────────
 export default function NearbyPage() {
   const { t } = useTranslation()
-  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const { prefs, resetGeneration, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
   const isKiosk = useKioskMode()
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
 
   const [searchParams] = useSearchParams()
 
-  const [overrideLocation, setOverrideLocation] = useState<{ lat: number; lon: number } | null>(() => {
+  const [overrideLocation, setOverrideLocation] = useState<{
+    lat: number
+    lon: number
+    resetGen: number
+  } | null>(() => {
     const latParam = Number(searchParams.get('lat'))
     const lonParam = Number(searchParams.get('lon'))
     if (Number.isFinite(latParam) && Number.isFinite(lonParam) && latParam !== 0 && lonParam !== 0) {
-      return { lat: latParam, lon: lonParam }
+      return { lat: latParam, lon: lonParam, resetGen: getResetGeneration() }
     }
     return null
   })
   const [showLocationModal, setShowLocationModal] = useState(false)
-  const effectiveLat = overrideLocation ? overrideLocation.lat : location ? location[0] : null
-  const effectiveLon = overrideLocation ? overrideLocation.lon : location ? location[1] : null
+  // Bind temporary location overrides synchronously to resetGeneration so a reset render
+  // immediately invalidates any confirmed GPS override before downstream effects run.
+  const activeOverride =
+    overrideLocation && overrideLocation.resetGen === resetGeneration ? overrideLocation : null
+  const effectiveLat = activeOverride ? activeOverride.lat : location ? location[0] : null
+  const effectiveLon = activeOverride ? activeOverride.lon : location ? location[1] : null
   const effectiveLocation = useMemo<[number, number] | null>(
     () => (effectiveLat != null && effectiveLon != null ? [effectiveLat, effectiveLon] : null),
     [effectiveLat, effectiveLon],
@@ -419,6 +428,17 @@ export default function NearbyPage() {
     }
   }, [])
 
+  useEffect(() => {
+    return subscribeAppReset(() => {
+      nearbyAbortRef.current?.abort()
+      setOverrideLocation(null)
+      setShowLocationModal(false)
+      setAllStops([])
+      setSelectedCode(null)
+      setPhase('idle')
+    })
+  }, [])
+
   // ── React to LocationManager ─────────────────────────────────────────────
   useEffect(() => {
     if (effectiveLat == null || effectiveLon == null) {
@@ -460,8 +480,8 @@ export default function NearbyPage() {
             {effectiveLocation && (
               <p className="text-[11px] text-text-muted flex items-center gap-1.5 mt-0.5">
                 <span>{effectiveLocation[0].toFixed(4)}, {effectiveLocation[1].toFixed(4)}</span>
-                {overrideLocation && (
-                  <span className="text-[9px] bg-brand-500/20 text-brand-300 font-bold px-1.5 py-0.5 rounded">
+                {activeOverride && (
+                  <span className="text-[9px] bg-brand-500/20 text-brand-700 dark:text-brand-300 font-bold px-1.5 py-0.5 rounded">
                     {t('nearby.temporaryLocation', 'Tek Seferlik')}
                   </span>
                 )}
@@ -471,7 +491,7 @@ export default function NearbyPage() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {overrideLocation && (
+          {activeOverride && (
             <button
               onClick={() => setOverrideLocation(null)}
               title={t('nearby.resetToGps', 'GPS Konumuna Dön')}
@@ -498,9 +518,9 @@ export default function NearbyPage() {
 
   // ── Loading phase ────────────────────────────────────────────────────────
   const showOnboardingForPending =
-    !isKiosk && !overrideLocation && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending'
+    !isKiosk && !activeOverride && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending'
 
-  if ((gpsLoading && !overrideLocation) || phase === 'loading' || !effectiveLocation) {
+  if ((gpsLoading && !activeOverride) || phase === 'loading' || !effectiveLocation) {
     return (
       <div className="flex flex-col flex-1 min-h-0">
         {headerBar}
@@ -509,7 +529,7 @@ export default function NearbyPage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
           </svg>
           <p className="text-text-secondary text-sm font-medium">
-            {gpsLoading && !overrideLocation ? t('common.locating', { defaultValue: 'Konum alınıyor...' }) : t('common.loading', { defaultValue: 'Yükleniyor...' })}
+            {gpsLoading && !activeOverride ? t('common.locating', { defaultValue: 'Konum alınıyor...' }) : t('common.loading', { defaultValue: 'Yükleniyor...' })}
           </p>
         </div>
         {showOnboardingForPending && (
@@ -528,7 +548,7 @@ export default function NearbyPage() {
           <NearbyLocationModal
             currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
             currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-            onSelect={(lat, lon) => setOverrideLocation({ lat, lon })}
+            onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
             onClose={() => setShowLocationModal(false)}
           />
         )}
@@ -682,7 +702,7 @@ export default function NearbyPage() {
           <NearbyLocationModal
             currentLat={effectiveLocation[0]}
             currentLon={effectiveLocation[1]}
-            onSelect={(lat, lon) => setOverrideLocation({ lat, lon })}
+            onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
             onClose={() => setShowLocationModal(false)}
           />
         )}
@@ -714,7 +734,7 @@ export default function NearbyPage() {
         <NearbyLocationModal
           currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}
           currentLon={effectiveLocation ? effectiveLocation[1] : 28.98}
-          onSelect={(lat, lon) => setOverrideLocation({ lat, lon })}
+          onSelect={(lat, lon) => setOverrideLocation({ lat, lon, resetGen: getResetGeneration() })}
           onClose={() => setShowLocationModal(false)}
         />
       )}

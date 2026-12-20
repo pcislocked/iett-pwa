@@ -1684,7 +1684,12 @@ export default function StopPage() {
                 data-testid="locked-map-attribution"
                 className="pointer-events-none select-none absolute bottom-1 right-1 z-[1000] px-1.5 py-0.5 rounded bg-surface-card/80 text-[10px] text-text-muted"
               >
-                {`${currentAttribution.replace(/<[^>]*>/g, '').trim()} · Leaflet`}
+                {`${currentAttribution
+                  .replace(/<[^>]*>/g, '')
+                  .replace(/&copy;/gi, '©')
+                  .replace(/&middot;/gi, '·')
+                  .replace(/&amp;/gi, '&')
+                  .trim()} · Leaflet`}
               </div>
             )}
             {isInteractive && (

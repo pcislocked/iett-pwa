@@ -2,12 +2,12 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { applyTheme, type Theme } from '@/hooks/useTheme'
 import i18n from '@/i18n'
 import {
+  SETTINGS_KEY,
   clampRefreshInterval,
   isValidApiBaseInput,
   isValidRefreshInterval,
   loadSettings,
   sanitizeApiBase,
-  saveSettings,
   type Settings,
 } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
@@ -310,12 +310,14 @@ interface PrefsSnapshot {
 const prefsListeners = new Set<(snap: PrefsSnapshot) => void>()
 let unsubGlobalReset: (() => void) | null = null
 let unsubGlobalStorage: (() => void) | null = null
+let lastKnownConsent: UserPrefs['gpsConsent'] | null = null
 
 export function getPrefsResetGeneration(): number {
   return getResetGeneration()
 }
 
 function broadcastSnapshot(snap: PrefsSnapshot) {
+  lastKnownConsent = snap.prefs.gpsConsent
   prefsListeners.forEach((listener) => {
     try {
       listener(snap)
@@ -330,6 +332,7 @@ function ensureGlobalPrefsSubscriptions(): void {
 
   unsubGlobalReset = subscribeAppReset(() => {
     const fresh = createDefaultPrefs()
+    lastKnownConsent = fresh.gpsConsent
     broadcastSnapshot({
       prefs: fresh,
       resetGeneration: getResetGeneration(),
@@ -341,7 +344,12 @@ function ensureGlobalPrefsSubscriptions(): void {
     if (e.key === KEY && e.newValue !== null) {
       try {
         const loaded = coercePrefs(JSON.parse(e.newValue))
-        bumpConsentGeneration()
+        // Only bump consent generation when gpsConsent actually changed so unrelated
+        // cross-tab preference edits (e.g. homeCompactMode) never abort pending geolocation.
+        if (lastKnownConsent !== null && loaded.gpsConsent !== lastKnownConsent) {
+          bumpConsentGeneration()
+        }
+        lastKnownConsent = loaded.gpsConsent
         broadcastSnapshot({
           prefs: loaded,
           resetGeneration: getResetGeneration(),
@@ -366,7 +374,51 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v)
 }
 
-function validateV2BackupPayload(parsed: Record<string, unknown>):
+const KNOWN_PREF_KEYS = new Set<string>([
+  'pinnedStops',
+  'favStops',
+  'favRoutes',
+  'nicknames',
+  'nearbyRadius',
+  'nearbyMax',
+  'mockLocation',
+  'gpsConsent',
+  'timestampMode',
+  'timebarFormat',
+  'showTimebar',
+  'showRouteRibbon',
+  'showCurrentTime',
+  'keepScreenAwake',
+  'showUpdateBanner',
+  'hapticFeedback',
+  'hideBottomBar',
+  'stopMapSplitMode',
+  'arrivalListDensity',
+  'homeCompactMode',
+  'onboardingCompleted',
+  'pageTransitions',
+  'mapColorFilter',
+  'exportedAt',
+])
+
+const BOOLEAN_PREF_KEYS = [
+  'showTimebar',
+  'showRouteRibbon',
+  'showCurrentTime',
+  'keepScreenAwake',
+  'showUpdateBanner',
+  'hapticFeedback',
+  'hideBottomBar',
+  'homeCompactMode',
+  'onboardingCompleted',
+  'pageTransitions',
+  'mapColorFilter',
+] as const
+
+function validateV2BackupPayload(
+  parsed: Record<string, unknown>,
+  currentPrefs: UserPrefs,
+):
   | {
       ok: true
       coerced: UserPrefs
@@ -383,18 +435,14 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
   const rawPrefs = parsed.preferences
   if (!isPlainObject(rawPrefs)) return { ok: false }
 
-  const hasAuxiliarySection =
-    parsed.searchHistory !== undefined ||
-    parsed.favorites !== undefined ||
-    parsed.announcements !== undefined ||
-    parsed.ui !== undefined ||
-    parsed.settings !== undefined
-
-  if (Object.keys(rawPrefs).length === 0 && !hasAuxiliarySection) {
+  const rawPrefKeys = Object.keys(rawPrefs)
+  const knownPresentKeys = rawPrefKeys.filter((k) => KNOWN_PREF_KEYS.has(k))
+  // Reject unknown-only preference payloads
+  if (rawPrefKeys.length > 0 && knownPresentKeys.length === 0) {
     return { ok: false }
   }
 
-  // Validate preferences children strictly before coercing
+  // Validate ALL recognized preference fields strictly before any mutation
   if (rawPrefs.pinnedStops !== undefined) {
     if (!Array.isArray(rawPrefs.pinnedStops)) return { ok: false }
     for (const s of rawPrefs.pinnedStops) {
@@ -443,6 +491,7 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
     if (
       typeof rawPrefs.nearbyRadius !== 'number' ||
       !Number.isFinite(rawPrefs.nearbyRadius) ||
+      !Number.isInteger(rawPrefs.nearbyRadius) ||
       rawPrefs.nearbyRadius < 100 ||
       rawPrefs.nearbyRadius > 3000
     ) {
@@ -454,6 +503,7 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
     if (
       typeof rawPrefs.nearbyMax !== 'number' ||
       !Number.isFinite(rawPrefs.nearbyMax) ||
+      !Number.isInteger(rawPrefs.nearbyMax) ||
       rawPrefs.nearbyMax < 5 ||
       rawPrefs.nearbyMax > 50
     ) {
@@ -468,7 +518,12 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
       typeof rawPrefs.mockLocation[0] !== 'number' ||
       !Number.isFinite(rawPrefs.mockLocation[0]) ||
       typeof rawPrefs.mockLocation[1] !== 'number' ||
-      !Number.isFinite(rawPrefs.mockLocation[1])
+      !Number.isFinite(rawPrefs.mockLocation[1]) ||
+      rawPrefs.mockLocation[0] < -90 ||
+      rawPrefs.mockLocation[0] > 90 ||
+      rawPrefs.mockLocation[1] < -180 ||
+      rawPrefs.mockLocation[1] > 180 ||
+      (rawPrefs.mockLocation[0] === 0 && rawPrefs.mockLocation[1] === 0)
     ) {
       return { ok: false }
     }
@@ -484,7 +539,77 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
     return { ok: false }
   }
 
-  const coerced: UserPrefs = { ...coercePrefs(rawPrefs), onboardingCompleted: true }
+  if (
+    rawPrefs.timestampMode !== undefined &&
+    rawPrefs.timestampMode !== 'relative' &&
+    rawPrefs.timestampMode !== 'absolute' &&
+    rawPrefs.timestampMode !== 'both'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.timebarFormat !== undefined &&
+    rawPrefs.timebarFormat !== 'standard' &&
+    rawPrefs.timebarFormat !== 'compact' &&
+    rawPrefs.timebarFormat !== 'emoji'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.stopMapSplitMode !== undefined &&
+    rawPrefs.stopMapSplitMode !== 'auto' &&
+    rawPrefs.stopMapSplitMode !== 'always-split' &&
+    rawPrefs.stopMapSplitMode !== 'list-first'
+  ) {
+    return { ok: false }
+  }
+
+  if (
+    rawPrefs.arrivalListDensity !== undefined &&
+    rawPrefs.arrivalListDensity !== 'comfortable' &&
+    rawPrefs.arrivalListDensity !== 'compact'
+  ) {
+    return { ok: false }
+  }
+
+  for (const boolKey of BOOLEAN_PREF_KEYS) {
+    if (rawPrefs[boolKey] !== undefined && typeof rawPrefs[boolKey] !== 'boolean') {
+      return { ok: false }
+    }
+  }
+
+  if (rawPrefs.exportedAt !== undefined && typeof rawPrefs.exportedAt !== 'string') {
+    return { ok: false }
+  }
+
+  // Merge ONLY explicitly supplied preference fields onto currentPrefs so partial backups
+  // never wipe omitted fields like pinnedStops or reverse explicit gpsConsent denial.
+  const mergedRaw: Record<string, unknown> = { ...currentPrefs }
+  for (const k of knownPresentKeys) {
+    if (k === 'gpsConsent' && rawPrefs.gpsConsent === null) {
+      // Legacy v2 exports wrote gpsConsent: null; preserve existing explicit consent if already set
+      mergedRaw.gpsConsent = currentPrefs.gpsConsent !== 'pending' ? currentPrefs.gpsConsent : 'pending'
+    } else {
+      mergedRaw[k] = rawPrefs[k]
+    }
+  }
+  const coercedFromMerged = coercePrefs(mergedRaw)
+  const hasFullProfileFields =
+    rawPrefs.pinnedStops !== undefined &&
+    rawPrefs.favStops !== undefined &&
+    rawPrefs.favRoutes !== undefined
+  const resolvedOnboardingCompleted =
+    typeof rawPrefs.onboardingCompleted === 'boolean'
+      ? rawPrefs.onboardingCompleted
+      : hasFullProfileFields
+        ? true
+        : currentPrefs.onboardingCompleted
+  const coerced: UserPrefs = {
+    ...coercedFromMerged,
+    onboardingCompleted: resolvedOnboardingCompleted,
+  }
 
   let validRecents: RecentSearch[] | null = null
   if (parsed.searchHistory !== undefined) {
@@ -552,7 +677,10 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
       }
     }
     nextFavorites = checkedFavs
-  } else if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
+  } else if (
+    (rawPrefs.favStops !== undefined || rawPrefs.favRoutes !== undefined) &&
+    (coerced.favStops.length > 0 || coerced.favRoutes.length > 0)
+  ) {
     nextFavorites = [
       ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
       ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
@@ -572,11 +700,14 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
     if (s.autoLocate !== undefined && typeof s.autoLocate !== 'boolean') {
       return { ok: false }
     }
+    const existingSettings = loadSettings()
     nextSettings = {
-      apiBase: typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : '',
+      apiBase: typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : existingSettings.apiBase,
       refreshInterval:
-        s.refreshInterval !== undefined ? clampRefreshInterval(s.refreshInterval) : 20,
-      autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : false,
+        s.refreshInterval !== undefined
+          ? clampRefreshInterval(s.refreshInterval)
+          : existingSettings.refreshInterval,
+      autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : existingSettings.autoLocate,
     }
   }
 
@@ -612,6 +743,19 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
     }
   }
 
+  const hasEffectiveAuxiliary =
+    validRecents !== null ||
+    nextTheme !== null ||
+    nextLang !== null ||
+    nextSatellite !== null ||
+    nextFavorites !== null ||
+    nextSettings !== null ||
+    announcements !== null
+
+  if (knownPresentKeys.length === 0 && !hasEffectiveAuxiliary) {
+    return { ok: false }
+  }
+
   const appVersion =
     isPlainObject(parsed.metadata) && typeof parsed.metadata.appVersion === 'string'
       ? parsed.metadata.appVersion
@@ -632,11 +776,15 @@ function validateV2BackupPayload(parsed: Record<string, unknown>):
 }
 
 export function useUserPrefs() {
-  const [snapshot, setSnapshot] = useState<PrefsSnapshot>(() => ({
-    prefs: load(),
-    resetGeneration: getResetGeneration(),
-    consentGeneration: getConsentGeneration(),
-  }))
+  const [snapshot, setSnapshot] = useState<PrefsSnapshot>(() => {
+    const initial = load()
+    lastKnownConsent = initial.gpsConsent
+    return {
+      prefs: initial,
+      resetGeneration: getResetGeneration(),
+      consentGeneration: getConsentGeneration(),
+    }
+  })
   const prefs = snapshot.prefs
   const prefsRef = useRef<UserPrefs>(prefs)
   const isMountedRef = useRef(true)
@@ -669,25 +817,44 @@ export function useUserPrefs() {
     }
   }, [])
 
-  const patch = useCallback((fn: (p: UserPrefs) => UserPrefs) => {
-    const prev = prefsRef.current
-    const next = fn(prev)
-    if (next.gpsConsent !== prev.gpsConsent) {
-      bumpConsentGeneration()
-    }
-    const nextSnap: PrefsSnapshot = {
-      prefs: next,
-      resetGeneration: getResetGeneration(),
-      consentGeneration: getConsentGeneration(),
-    }
-    prefsRef.current = next
-    setSnapshot(nextSnap)
-    persist(next)
-    if (next.onboardingCompleted) {
-      setOnboardingPendingFlag(false)
-    }
-    broadcastSnapshot(nextSnap)
-  }, [])
+  const patch = useCallback(
+    (
+      fn: (p: UserPrefs) => UserPrefs,
+      guard?: { expectedResetGen?: number; expectedConsentGen?: number },
+    ): boolean => {
+      if (
+        guard?.expectedResetGen !== undefined &&
+        getResetGeneration() !== guard.expectedResetGen
+      ) {
+        return false
+      }
+      if (
+        guard?.expectedConsentGen !== undefined &&
+        getConsentGeneration() !== guard.expectedConsentGen
+      ) {
+        return false
+      }
+      const prev = prefsRef.current
+      const next = fn(prev)
+      if (next.gpsConsent !== prev.gpsConsent) {
+        bumpConsentGeneration()
+      }
+      const nextSnap: PrefsSnapshot = {
+        prefs: next,
+        resetGeneration: getResetGeneration(),
+        consentGeneration: getConsentGeneration(),
+      }
+      prefsRef.current = next
+      setSnapshot(nextSnap)
+      persist(next)
+      if (next.onboardingCompleted) {
+        setOnboardingPendingFlag(false)
+      }
+      broadcastSnapshot(nextSnap)
+      return true
+    },
+    [],
+  )
 
   // ── Pinned stops ──────────────────────────────────────────────────────────
 
@@ -759,9 +926,15 @@ export function useUserPrefs() {
     patch((p) => ({ ...p, mockLocation: [lat, lng] }))
   }, [patch])
 
-  const setGpsConsent = useCallback((status: 'pending' | 'granted' | 'denied') => {
-    patch((p) => ({ ...p, gpsConsent: status }))
-  }, [patch])
+  const setGpsConsent = useCallback(
+    (
+      status: 'pending' | 'granted' | 'denied',
+      guard?: { expectedResetGen?: number; expectedConsentGen?: number },
+    ) => {
+      patch((p) => ({ ...p, gpsConsent: status }), guard)
+    },
+    [patch],
+  )
 
   const setTimestampMode = useCallback((mode: 'relative' | 'absolute' | 'both') => {
     patch((p) => ({ ...p, timestampMode: mode }))
@@ -998,7 +1171,7 @@ export function useUserPrefs() {
 
         // Detect Schema v2
         if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
-          const validated = validateV2BackupPayload(parsed)
+          const validated = validateV2BackupPayload(parsed, prefsRef.current)
           if (!validated.ok) {
             return {
               success: false,
@@ -1025,13 +1198,89 @@ export function useUserPrefs() {
             return { success: false, cancelled: true }
           }
 
-          patch(() => coerced)
-
+          // Phase 3: atomic storage writes with rollback on QuotaExceededError / storage failure
+          const writes: Array<[string, string]> = [[KEY, JSON.stringify(coerced)]]
           if (validRecents !== null) {
-            try {
-              localStorage.setItem('iett_recent', JSON.stringify(validRecents))
-            } catch { /* storage blocked */ }
+            writes.push(['iett_recent', JSON.stringify(validRecents)])
           }
+          if (nextTheme) {
+            writes.push(['iett-pwa-theme', nextTheme])
+          }
+          if (nextLang) {
+            writes.push(['iett-pwa-lang', nextLang])
+          }
+          if (nextSatellite !== null) {
+            writes.push(['map-satellite', nextSatellite ? '1' : '0'])
+            writes.push(['iett_satellite', String(nextSatellite)])
+          }
+          if (nextFavorites !== null) {
+            writes.push(['iett_favorites', JSON.stringify(nextFavorites)])
+          }
+          if (announcements) {
+            writes.push([DISMISSED_STORAGE_KEY, JSON.stringify(announcements.dismissedIds)])
+            writes.push([SEEN_SINGLE_STORAGE_KEY, JSON.stringify(announcements.seenSingleIds)])
+            if (announcements.lastSeenVersion !== null && announcements.lastSeenVersion !== undefined) {
+              writes.push([LAST_SEEN_VERSION_KEY, announcements.lastSeenVersion])
+            }
+          }
+          if (nextSettings) {
+            writes.push([SETTINGS_KEY, JSON.stringify(nextSettings)])
+          }
+
+          const previousValues = new Map<string, string | null>()
+          for (const [k] of writes) {
+            try {
+              previousValues.set(k, localStorage.getItem(k))
+            } catch {
+              previousValues.set(k, null)
+            }
+          }
+
+          const writtenKeys: string[] = []
+          try {
+            for (const [k, v] of writes) {
+              localStorage.setItem(k, v)
+              writtenKeys.push(k)
+            }
+          } catch {
+            // Roll back all partially written keys so storage stays consistent
+            for (let i = writtenKeys.length - 1; i >= 0; i -= 1) {
+              const k = writtenKeys[i]
+              const prevVal = previousValues.get(k)
+              try {
+                if (prevVal === null || prevVal === undefined) {
+                  localStorage.removeItem(k)
+                } else {
+                  localStorage.setItem(k, prevVal)
+                }
+              } catch {
+                // ignore rollback failure
+              }
+            }
+            return {
+              success: false,
+              error: i18n.t('settings.importFailed', {
+                defaultValue: 'Depolama hatası nedeniyle yedek geri yüklenemedi.',
+              }),
+            }
+          }
+
+          // Phase 4: commit in-memory state & side effects ONLY after all storage writes succeeded
+          const prevConsent = prefsRef.current.gpsConsent
+          if (coerced.gpsConsent !== prevConsent) {
+            bumpConsentGeneration()
+          }
+          const nextSnap: PrefsSnapshot = {
+            prefs: coerced,
+            resetGeneration: getResetGeneration(),
+            consentGeneration: getConsentGeneration(),
+          }
+          prefsRef.current = coerced
+          setSnapshot(nextSnap)
+          if (coerced.onboardingCompleted) {
+            setOnboardingPendingFlag(false)
+          }
+          broadcastSnapshot(nextSnap)
 
           if (nextTheme) {
             applyTheme(nextTheme)
@@ -1039,38 +1288,15 @@ export function useUserPrefs() {
 
           if (nextLang) {
             try {
-              localStorage.setItem('iett-pwa-lang', nextLang)
               void i18n.changeLanguage(nextLang)
-            } catch { /* storage blocked */ }
-          }
-
-          if (nextSatellite !== null) {
-            try {
-              localStorage.setItem('map-satellite', nextSatellite ? '1' : '0')
-              localStorage.setItem('iett_satellite', String(nextSatellite))
-            } catch { /* storage blocked */ }
-          }
-
-          if (nextFavorites !== null) {
-            try {
-              localStorage.setItem('iett_favorites', JSON.stringify(nextFavorites))
-            } catch { /* storage blocked */ }
+            } catch { /* ignore */ }
           }
 
           if (announcements) {
             try {
-              localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify(announcements.dismissedIds))
-              localStorage.setItem(SEEN_SINGLE_STORAGE_KEY, JSON.stringify(announcements.seenSingleIds))
-              if (announcements.lastSeenVersion !== null && announcements.lastSeenVersion !== undefined) {
-                localStorage.setItem(LAST_SEEN_VERSION_KEY, announcements.lastSeenVersion)
-              }
               window.dispatchEvent(new CustomEvent('iett:announcements-reset'))
               window.dispatchEvent(new CustomEvent('iett:version-banner-reset'))
-            } catch { /* storage blocked */ }
-          }
-
-          if (nextSettings) {
-            saveSettings(nextSettings)
+            } catch { /* ignore */ }
           }
 
           let versionNotice: string | undefined
@@ -1116,16 +1342,64 @@ export function useUserPrefs() {
           if (isCancelled()) {
             return { success: false, cancelled: true }
           }
-          patch(() => coerced)
+
+          const v1Writes: Array<[string, string]> = [[KEY, JSON.stringify(coerced)]]
           if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
             const converted: Favorite[] = [
               ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
               ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
             ]
-            try {
-              localStorage.setItem('iett_favorites', JSON.stringify(converted))
-            } catch { /* storage blocked */ }
+            v1Writes.push(['iett_favorites', JSON.stringify(converted)])
           }
+
+          const prevV1 = new Map<string, string | null>()
+          for (const [k] of v1Writes) {
+            try {
+              prevV1.set(k, localStorage.getItem(k))
+            } catch {
+              prevV1.set(k, null)
+            }
+          }
+          const writtenV1: string[] = []
+          try {
+            for (const [k, v] of v1Writes) {
+              localStorage.setItem(k, v)
+              writtenV1.push(k)
+            }
+          } catch {
+            for (let i = writtenV1.length - 1; i >= 0; i -= 1) {
+              const k = writtenV1[i]
+              const prevVal = prevV1.get(k)
+              try {
+                if (prevVal === null || prevVal === undefined) {
+                  localStorage.removeItem(k)
+                } else {
+                  localStorage.setItem(k, prevVal)
+                }
+              } catch { /* ignore */ }
+            }
+            return {
+              success: false,
+              error: i18n.t('settings.importFailed', {
+                defaultValue: 'Depolama hatası nedeniyle yedek geri yüklenemedi.',
+              }),
+            }
+          }
+
+          const prevConsent = prefsRef.current.gpsConsent
+          if (coerced.gpsConsent !== prevConsent) {
+            bumpConsentGeneration()
+          }
+          const nextSnap: PrefsSnapshot = {
+            prefs: coerced,
+            resetGeneration: getResetGeneration(),
+            consentGeneration: getConsentGeneration(),
+          }
+          prefsRef.current = coerced
+          setSnapshot(nextSnap)
+          setOnboardingPendingFlag(false)
+          broadcastSnapshot(nextSnap)
+
           return {
             success: true,
             versionNotice: i18n.t('settings.importV1Migrated', {
@@ -1159,7 +1433,7 @@ export function useUserPrefs() {
         }
       }
     },
-    [patch],
+    [],
   )
 
   // Backward-compatible wrappers for exportPrefs and importPrefs

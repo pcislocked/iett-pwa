@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react'
-import { subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
+import {
+  getResetGeneration,
+  subscribeAppReset,
+  subscribeStorageChange,
+} from '@/utils/appResetBus'
 
 const KEY = 'iett_recent'
 const MAX = 25
@@ -33,7 +37,19 @@ export function getRecent(): RecentSearch[] {
 }
 
 let pendingRecentTimer: ReturnType<typeof setTimeout> | null = null
+let pendingRecentUnsubReset: (() => void) | null = null
 const recentListeners = new Set<(items: RecentSearch[]) => void>()
+
+function cancelPendingRecentTimer(): void {
+  if (pendingRecentTimer !== null) {
+    clearTimeout(pendingRecentTimer)
+    pendingRecentTimer = null
+  }
+  if (pendingRecentUnsubReset !== null) {
+    pendingRecentUnsubReset()
+    pendingRecentUnsubReset = null
+  }
+}
 
 function broadcastRecents(items: RecentSearch[]): void {
   recentListeners.forEach((listener) => {
@@ -46,10 +62,7 @@ function broadcastRecents(items: RecentSearch[]): void {
 }
 
 export function addRecent(item: RecentSearch) {
-  if (pendingRecentTimer !== null) {
-    clearTimeout(pendingRecentTimer)
-    pendingRecentTimer = null
-  }
+  cancelPendingRecentTimer()
   try {
     const prev = getRecent().filter((r) => !(r.kind === item.kind && r.code === item.code))
     const next = [item, ...prev].slice(0, MAX)
@@ -60,27 +73,30 @@ export function addRecent(item: RecentSearch) {
   }
 }
 
-/** Defer recent-search persistence past exit animation so exiting view never jumps 1 frame; cancelled by clearRecent(). */
+/**
+ * Defer recent-search persistence past exit animation so exiting view never jumps 1 frame.
+ * Guarded by reset generation and independent reset subscription so a cross-tab reset
+ * cancels the deferred write even if the originating page/hook has already unmounted.
+ */
 export function scheduleAddRecent(item: RecentSearch, delayMs: number) {
-  if (pendingRecentTimer !== null) {
-    clearTimeout(pendingRecentTimer)
-    pendingRecentTimer = null
-  }
+  cancelPendingRecentTimer()
   if (delayMs <= 0) {
     addRecent(item)
     return
   }
+  const scheduledResetGen = getResetGeneration()
+  pendingRecentUnsubReset = subscribeAppReset(() => {
+    cancelPendingRecentTimer()
+  })
   pendingRecentTimer = setTimeout(() => {
-    pendingRecentTimer = null
+    cancelPendingRecentTimer()
+    if (getResetGeneration() !== scheduledResetGen) return
     addRecent(item)
   }, delayMs)
 }
 
 export function clearRecent() {
-  if (pendingRecentTimer !== null) {
-    clearTimeout(pendingRecentTimer)
-    pendingRecentTimer = null
-  }
+  cancelPendingRecentTimer()
   try {
     localStorage.removeItem(KEY)
     broadcastRecents([])
@@ -101,16 +117,14 @@ export function useRecentSearches(): [RecentSearch[], React.Dispatch<React.SetSt
     recentListeners.add(sync)
 
     const unsubReset = subscribeAppReset(() => {
-      if (pendingRecentTimer !== null) {
-        clearTimeout(pendingRecentTimer)
-        pendingRecentTimer = null
-      }
+      cancelPendingRecentTimer()
       setRecents([])
     })
 
     const unsubStorage = subscribeStorageChange((e) => {
       if (e.key === null || e.key === KEY) {
         if (!e.newValue) {
+          cancelPendingRecentTimer()
           setRecents([])
         } else {
           try {
