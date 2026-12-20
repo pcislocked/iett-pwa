@@ -1,8 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useArrivals } from '@/hooks/useArrivals'
 import { etaTextClass } from '@/utils/etaColor'
 import type { NearbyStop } from '@/api/client'
+
+const STOP_CARD_BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back', 'Backspace'])
 
 export interface MapStopCardProps {
   stop: NearbyStop | {
@@ -15,18 +17,38 @@ export interface MapStopCardProps {
   }
   onClose: () => void
   onOpenStop: (stopCode: string) => void
+  closeButtonRef?: RefObject<HTMLButtonElement>
 }
 
-export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardProps) {
+export default function MapStopCard({
+  stop,
+  onClose,
+  onOpenStop,
+  closeButtonRef,
+}: MapStopCardProps) {
   const { t } = useTranslation()
   const { data: arrivals, loading } = useArrivals(stop.stop_code)
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
-        e.preventDefault()
-        onClose()
+      if (!STOP_CARD_BACK_KEYS.has(e.key) || e.defaultPrevented) return
+      const activeEl = document.activeElement
+      if (
+        e.key === 'Backspace' &&
+        activeEl instanceof HTMLElement &&
+        (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)
+      ) {
+        return
       }
+      if (
+        activeEl instanceof Element &&
+        activeEl.closest('[role="dialog"][aria-modal="true"]')
+      ) {
+        return
+      }
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
@@ -37,6 +59,7 @@ export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardPr
   return (
     <div
       role="region"
+      data-testid="map-stop-card"
       data-dpad-escape-trap="true"
       aria-label={t('map.stopPreview', 'Durak Önizleme')}
       className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2"
@@ -67,6 +90,9 @@ export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardPr
             </div>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
+            data-testid="map-stop-card-close"
             onClick={onClose}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center text-text-muted hover:text-text-primary p-2 -mr-2 transition-colors cursor-pointer"
             aria-label={t('common.close', 'Kapat')}

@@ -574,7 +574,51 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
     expect(document.activeElement?.tagName).toBe('A')
     expect(document.activeElement?.getAttribute('href')).toBe('/stops/1001')
 
-    // Programmatic scroll timer clears cleanly even when re-selecting the already-selected stop
+    // Programmatic scroll timer clears cleanly even when re-selecting the already-selected stop,
+    // allowing manual scrolling to sync selection again once the 400ms settle window expires.
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled()
+    await new Promise((r) => setTimeout(r, 450))
+    const stop1Link = document.querySelector('a[href="/stops/1001"]:not(.popup-link-btn)') as HTMLElement
+    const stop2Link = document.querySelector('a[href="/stops/1002"]:not(.popup-link-btn)') as HTMLElement
+    const stop1Wrapper = stop1Link.parentElement as HTMLElement
+    const stop2Wrapper = stop2Link.parentElement as HTMLElement
+    const scrollContainer = stop1Wrapper.parentElement!.parentElement as HTMLElement
+    vi.spyOn(scrollContainer, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 400,
+      left: 0,
+      right: 300,
+      width: 300,
+      height: 400,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    })
+    vi.spyOn(stop1Wrapper, 'getBoundingClientRect').mockReturnValue({
+      top: -120,
+      bottom: -20,
+      left: 0,
+      right: 300,
+      width: 300,
+      height: 100,
+      x: 0,
+      y: -120,
+      toJSON: () => {},
+    })
+    vi.spyOn(stop2Wrapper, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 100,
+      left: 0,
+      right: 300,
+      width: 300,
+      height: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    })
+    fireEvent.scroll(scrollContainer)
+    await waitFor(() => {
+      expect(stop2Link.className).toContain('bg-orange-950/30')
+    })
   })
 })

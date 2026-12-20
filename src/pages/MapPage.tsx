@@ -29,10 +29,16 @@ import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import LocationConsentModal from '@/components/LocationConsentModal'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
-import { subscribeAppReset } from '@/utils/appResetBus'
+import {
+  getConsentGeneration,
+  getResetGeneration,
+  subscribeAppReset,
+} from '@/utils/appResetBus'
 import { registerEphemeralMapCoords } from '@/utils/ephemeralMapCoords'
 
 const MAP_CARD_BACK_KEYS = new Set(['Escape', 'GoBack', 'BrowserBack', 'XF86Back', 'Backspace'])
+const DEFAULT_MAP_CENTER: [number, number] = [41.015, 28.98]
+const DEFAULT_MAP_ZOOM = 11
 
 function flyToMapPoint(map: L.Map | null, coords: [number, number], zoom = 15, duration = 0.5): void {
   if (!map) return
@@ -249,30 +255,81 @@ export default function MapPage() {
 
   const latestGpsLocationRef = useRef<[number, number] | null>(null)
   const latestGpsConsentRef = useRef(prefs.gpsConsent)
+  const viewportGpsOriginRef = useRef<{
+    lat: number
+    lon: number
+    resetGen: number
+    consentGen: number
+  } | null>(null)
+  const activeAreaSourceRef = useRef<'gps' | 'manual' | null>(null)
+
+  const resetViewportToSafeCenter = useCallback((coords: [number, number] = DEFAULT_MAP_CENTER, zoom: number = DEFAULT_MAP_ZOOM) => {
+    const map = mapRef.current
+    if (map) {
+      if (typeof map.setView === 'function') {
+        map.setView(coords, zoom, { animate: false })
+      } else if (typeof map.flyTo === 'function') {
+        map.flyTo(coords, zoom, { animate: false, duration: 0 })
+      }
+    }
+    setMapZoom(zoom)
+    setMapCenter(null)
+  }, [])
 
   const handleSearchAreaStops = useCallback(async () => {
     const map = mapRef.current
     if (!map || mapZoom < 14 || areaStopsLoading) return
+    const center = map.getCenter()
+    const gpsLoc = latestGpsLocationRef.current
+    const origin = viewportGpsOriginRef.current
+    const matchesGpsOrigin =
+      origin !== null &&
+      Math.abs(center.lat - origin.lat) < 0.002 &&
+      Math.abs(center.lng - origin.lon) < 0.002
+
+    if (origin !== null && !matchesGpsOrigin) {
+      // User deliberately panned away from the previous GPS-centered viewport.
+      viewportGpsOriginRef.current = null
+    }
+
+    const isGpsCentered =
+      matchesGpsOrigin ||
+      (latestGpsConsentRef.current === 'granted' &&
+        gpsLoc !== null &&
+        Math.abs(center.lat - gpsLoc[0]) < 0.002 &&
+        Math.abs(center.lng - gpsLoc[1]) < 0.002)
+
+    const startedWithStoredKey = hasActivePersistedPrefsKey()
+    if (isGpsCentered) {
+      const originStillAuthorized =
+        !matchesGpsOrigin ||
+        (origin.resetGen === getResetGeneration() &&
+          origin.consentGen === getConsentGeneration())
+      if (
+        latestGpsConsentRef.current !== 'granted' ||
+        !originStillAuthorized ||
+        !authorizeGpsDispatch(startedWithStoredKey)
+      ) {
+        areaAbortRef.current?.abort()
+        areaAbortRef.current = null
+        activeAreaSourceRef.current = null
+        setAreaStops([])
+        setLastSearchedCenter(null)
+        resetViewportToSafeCenter()
+        return
+      }
+    }
+
     areaAbortRef.current?.abort()
     const controller = new AbortController()
     areaAbortRef.current = controller
+    activeAreaSourceRef.current = isGpsCentered ? 'gps' : 'manual'
 
     setAreaStopsLoading(true)
     try {
-      const center = map.getCenter()
       const bounds = map.getBounds()
       const viewportRadius = Math.round(center.distanceTo(bounds.getNorthEast()))
       const radius = Math.min(2500, Math.max(400, viewportRadius))
-      const gpsLoc = latestGpsLocationRef.current
-      const isGpsCentered =
-        latestGpsConsentRef.current === 'granted' &&
-        gpsLoc !== null &&
-        Math.abs(center.lat - gpsLoc[0]) < 0.002 &&
-        Math.abs(center.lng - gpsLoc[1]) < 0.002
-      const startedWithStoredKey = hasActivePersistedPrefsKey()
-      if (isGpsCentered && !authorizeGpsDispatch(startedWithStoredKey)) {
-        return
-      }
       const stops = await api.stops.nearby(center.lat, center.lng, 1000, radius, {
         signal: controller.signal,
         ...(isGpsCentered
@@ -293,10 +350,11 @@ export default function MapPage() {
     } finally {
       if (areaAbortRef.current === controller) {
         areaAbortRef.current = null
+        activeAreaSourceRef.current = null
         setAreaStopsLoading(false)
       }
     }
-  }, [mapZoom, areaStopsLoading])
+  }, [mapZoom, areaStopsLoading, resetViewportToSafeCenter])
 
   const distanceFromLastSearchM = useMemo(() => {
     if (!lastSearchedCenter || !mapCenter) return Infinity
@@ -378,6 +436,7 @@ export default function MapPage() {
     return subscribeAppReset(() => {
       areaAbortRef.current?.abort()
       areaAbortRef.current = null
+      activeAreaSourceRef.current = null
       gpsNearbyAbortRef.current?.abort()
       gpsNearbyAbortRef.current = null
       setAreaStopsLoading(false)
@@ -388,8 +447,11 @@ export default function MapPage() {
       setSelectedStop(null)
       setSelectedKapino(null)
       setPickerEntities(null)
+      if (viewportGpsOriginRef.current !== null) {
+        resetViewportToSafeCenter(DEFAULT_MAP_CENTER, DEFAULT_MAP_ZOOM)
+      }
     })
-  }, [])
+  }, [resetViewportToSafeCenter])
 
   // Stop pin fetching
   useEffect(() => {
@@ -497,6 +559,13 @@ export default function MapPage() {
   }, [])
 
   const handleViewportUpdate = useCallback((zoom: number, center: L.LatLng) => {
+    const origin = viewportGpsOriginRef.current
+    if (
+      origin !== null &&
+      (Math.abs(center.lat - origin.lat) >= 0.002 || Math.abs(center.lng - origin.lon) >= 0.002)
+    ) {
+      viewportGpsOriginRef.current = null
+    }
     setMapZoom(zoom)
     setMapCenter(prev => (prev && prev.lat === center.lat && prev.lng === center.lng ? prev : center))
   }, [])
@@ -595,6 +664,45 @@ export default function MapPage() {
   const locLon = location ? location[1] : null
   const [mockNearbyRetrySeq, setMockNearbyRetrySeq] = useState(0)
 
+  // Track GPS viewport provenance when GpsMarker centers the map on real GPS, and
+  // invalidate GPS-derived area requests/results/viewport immediately on revocation.
+  useEffect(() => {
+    if (prefs.gpsConsent === 'granted' && locLat != null && locLon != null) {
+      viewportGpsOriginRef.current = {
+        lat: locLat,
+        lon: locLon,
+        resetGen: getResetGeneration(),
+        consentGen: getConsentGeneration(),
+      }
+      return
+    }
+    if (prefs.gpsConsent !== 'granted') {
+      if (activeAreaSourceRef.current === 'gps') {
+        areaAbortRef.current?.abort()
+        areaAbortRef.current = null
+        activeAreaSourceRef.current = null
+        setAreaStopsLoading(false)
+      }
+      setLastSearchedCenter((prev) => {
+        if (prev?.source === 'gps') {
+          setAreaStops([])
+          return null
+        }
+        return prev
+      })
+      if (viewportGpsOriginRef.current !== null) {
+        const safeCenter =
+          prefs.gpsConsent === 'denied' && prefs.mockLocation
+            ? prefs.mockLocation
+            : DEFAULT_MAP_CENTER
+        resetViewportToSafeCenter(
+          safeCenter,
+          prefs.gpsConsent === 'denied' ? 15 : DEFAULT_MAP_ZOOM,
+        )
+      }
+    }
+  }, [prefs.gpsConsent, prefs.mockLocation, locLat, locLon, resetViewportToSafeCenter])
+
   const handleGpsClick = () => {
     if (prefs.gpsConsent === 'pending') {
       setShowLocationConsent(true)
@@ -638,6 +746,7 @@ export default function MapPage() {
 
   const dpadTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
+  const selectedStopCloseRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusOpenerRef = useRef<HTMLElement | null>(null)
   const selectedStopOpenerRef = useRef<HTMLElement | null>(null)
 
@@ -685,6 +794,20 @@ export default function MapPage() {
     }
   }, [selectedKapino])
 
+  useEffect(() => {
+    if (selectedStop) {
+      if (
+        !selectedStopOpenerRef.current &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement !== document.body &&
+        !document.activeElement.closest('[data-testid="map-stop-card"]')
+      ) {
+        selectedStopOpenerRef.current = document.activeElement
+      }
+      selectedStopCloseRef.current?.focus()
+    }
+  }, [selectedStop])
+
   // Scoped Back-key listener (bubble phase) so active map D-pad surfaces or modals
   // receive Back/Escape first without prematurely dismissing underlying vehicle/stop cards.
   useEffect(() => {
@@ -702,7 +825,7 @@ export default function MapPage() {
       if (
         activeEl instanceof Element &&
         activeEl.closest('[data-dpad-escape-trap="true"], [role="dialog"][aria-modal="true"]') &&
-        !activeEl.closest('[data-testid="map-selected-bus-card"]')
+        !activeEl.closest('[data-testid="map-selected-bus-card"], [data-testid="map-stop-card"]')
       ) {
         return
       }
@@ -1015,6 +1138,7 @@ export default function MapPage() {
       {selectedStop && (
         <MapStopCard
           stop={selectedStop}
+          closeButtonRef={selectedStopCloseRef}
           onClose={dismissSelectedStopCard}
           onOpenStop={(code) => navigate(`/stops/${code}`)}
         />

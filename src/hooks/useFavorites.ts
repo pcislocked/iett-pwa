@@ -5,8 +5,8 @@ import {
   triggerAppResetSync,
 } from '@/utils/appResetBus'
 import {
-  hasPersistedPrefsKey,
-  reconcileRemoteResetIfNeeded,
+  getPersistedPrefsKeyState,
+  reconcileRemoteResetState,
 } from '@/hooks/useUserPrefs'
 
 export interface FavoriteStop {
@@ -129,7 +129,9 @@ export function useFavorites() {
         activeFavKeyKnown = true
       }
     }
-    hadPrefsKeyRef.current = hasPersistedPrefsKey()
+    if (getPersistedPrefsKeyState() === 'present') {
+      hadPrefsKeyRef.current = true
+    }
   }, [])
 
   useEffect(() => {
@@ -164,7 +166,10 @@ export function useFavorites() {
       const live = loadStrict()
       if (live.status === 'error') return
       const hasKey = live.status === 'ok'
-      hadPrefsKeyRef.current = hasPersistedPrefsKey()
+      const prefsKeyState = getPersistedPrefsKeyState()
+      if (prefsKeyState !== 'error') {
+        hadPrefsKeyRef.current = prefsKeyState === 'present'
+      }
       activeFavKeyKnown = hasKey
       sync({ favorites: live.favorites, hasPersistedKey: hasKey })
     }
@@ -182,21 +187,30 @@ export function useFavorites() {
   }, [])
 
   const toggle = useCallback((item: Favorite) => {
-    // Detect unnotified cross-tab factory reset before mutating favorites
-    if (reconcileRemoteResetIfNeeded()) {
+    // Detect confirmed cross-tab factory reset before mutating favorites;
+    // abort without triggering false reset if storage reads fail.
+    const remoteState = reconcileRemoteResetState()
+    if (remoteState === 'reset') {
       hadStoredFavKeyRef.current = false
       hadPrefsKeyRef.current = false
       activeFavKeyKnown = false
       return
     }
-    if (hadPrefsKeyRef.current && !hasPersistedPrefsKey()) {
+    if (remoteState === 'error') {
+      return
+    }
+    const prefsKeyState = getPersistedPrefsKeyState()
+    if (prefsKeyState === 'error') {
+      return
+    }
+    if (hadPrefsKeyRef.current && prefsKeyState === 'missing') {
       hadStoredFavKeyRef.current = false
       hadPrefsKeyRef.current = false
       activeFavKeyKnown = false
       triggerAppResetSync()
       return
     }
-    if (hasPersistedPrefsKey()) {
+    if (prefsKeyState === 'present') {
       hadPrefsKeyRef.current = true
     }
 
@@ -240,13 +254,21 @@ export function useFavorites() {
   )
 
   const reorder = useCallback((newFavorites: Favorite[]) => {
-    if (reconcileRemoteResetIfNeeded()) {
+    const remoteState = reconcileRemoteResetState()
+    if (remoteState === 'reset') {
       hadStoredFavKeyRef.current = false
       hadPrefsKeyRef.current = false
       activeFavKeyKnown = false
       return
     }
-    if (hadPrefsKeyRef.current && !hasPersistedPrefsKey()) {
+    if (remoteState === 'error') {
+      return
+    }
+    const prefsKeyState = getPersistedPrefsKeyState()
+    if (prefsKeyState === 'error') {
+      return
+    }
+    if (hadPrefsKeyRef.current && prefsKeyState === 'missing') {
       hadStoredFavKeyRef.current = false
       hadPrefsKeyRef.current = false
       activeFavKeyKnown = false

@@ -67,8 +67,9 @@ export function useLocationManager() {
 
   // Centrally resolve legacy returning users who completed onboarding (inferred from footprint)
   // with gpsConsent still 'pending'. Reads synchronous reset/consent generations from appResetBus
-  // (never passive refs), refuses to auto-grant when persisted prefs are unreadable/corrupt, and
-  // settles safely without retry loops if persisting the migrated grant fails (e.g. quota error).
+  // (never passive refs), refuses to auto-grant when persisted prefs are unreadable/corrupt or
+  // under an active in-memory revocation floor, releases cancelled StrictMode runs cleanly, and
+  // settles storage failures into a safe, non-loading fallback without retry loops.
   useEffect(() => {
     if (!prefs.onboardingCompleted || prefs.gpsConsent !== 'pending') return
     const attemptKey = `${resetGeneration}:${consentGeneration}`
@@ -90,14 +91,14 @@ export function useLocationManager() {
 
     legacyAttemptedKeyRef.current = attemptKey
     let cancelled = false
+    let migrationSettled = false
     const startHadPersistedKey = hasActivePersistedPrefsKey()
 
-    const isStillCurrent = () =>
+    const isLifecycleCurrent = () =>
       !cancelled &&
       isMountedRef.current &&
       getResetGeneration() === startResetGen &&
-      getConsentGeneration() === startConsentGen &&
-      reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)
+      getConsentGeneration() === startConsentGen
 
     const resolveLegacyConsent = async () => {
       try {
@@ -105,8 +106,19 @@ export function useLocationManager() {
           const status = await navigator.permissions.query({
             name: 'geolocation' as PermissionName,
           })
-          if (!isStillCurrent()) return
+          if (!isLifecycleCurrent()) return
+          const postRead = readPersistedPrefsStrict()
+          if (postRead.status === 'error') {
+            migrationSettled = true
+            setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+            return
+          }
+          if (!reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)) {
+            migrationSettled = true
+            return
+          }
           if (status.state === 'granted') {
+            migrationSettled = true
             const ok = setGpsConsent('granted', {
               expectedResetGen: startResetGen,
               expectedConsentGen: startConsentGen,
@@ -123,7 +135,18 @@ export function useLocationManager() {
       } catch {
         // Permissions API unsupported (e.g. Safari)
       }
-      if (isStillCurrent() && consentRef.current === 'pending') {
+      if (!isLifecycleCurrent()) return
+      const postRead = readPersistedPrefsStrict()
+      if (postRead.status === 'error') {
+        migrationSettled = true
+        setLegacyMigrationFailed({ resetGen: startResetGen, consentGen: startConsentGen })
+        return
+      }
+      if (
+        reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey) &&
+        consentRef.current === 'pending'
+      ) {
+        migrationSettled = true
         const ok = setGpsConsent('denied', {
           expectedResetGen: startResetGen,
           expectedConsentGen: startConsentGen,
@@ -137,6 +160,10 @@ export function useLocationManager() {
     void resolveLegacyConsent()
     return () => {
       cancelled = true
+      // Release cancelled (e.g. React StrictMode) attempt so the replacement mount can run.
+      if (!migrationSettled && legacyAttemptedKeyRef.current === attemptKey) {
+        legacyAttemptedKeyRef.current = null
+      }
     }
   }, [prefs.onboardingCompleted, prefs.gpsConsent, resetGeneration, consentGeneration, setGpsConsent])
 
@@ -154,11 +181,20 @@ export function useLocationManager() {
     }
 
     // Reconcile against live persisted storage BEFORE invoking native geolocation so an
-    // unnotified cross-tab revocation or factory reset stops acquisition immediately.
+    // unnotified cross-tab revocation, factory reset, or storage read failure stops acquisition immediately.
     if (!reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey())) {
       cancelActiveRequest()
       setGpsFix(null)
-      setGpsFallbackUsed(null)
+      if (
+        consentRef.current === 'granted' &&
+        getResetGeneration() === liveResetGen &&
+        getConsentGeneration() === liveConsentGen
+      ) {
+        // Storage read failure left consent='granted' unchanged; settle into safe mock fallback.
+        setGpsFallbackUsed({ resetGen: liveResetGen, consentGen: liveConsentGen })
+      } else {
+        setGpsFallbackUsed(null)
+      }
       return
     }
 
@@ -224,6 +260,15 @@ export function useLocationManager() {
         if (!isMountedRef.current || requestSeqRef.current !== seq) return
         releaseIfCurrent()
         setGpsFix(null)
+        // If rejected due to a storage read exception while still on the same granted
+        // generation, settle into safe mock fallback so loading never hangs indefinitely.
+        if (
+          consentRef.current === 'granted' &&
+          getResetGeneration() === startResetGen &&
+          getConsentGeneration() === startConsentGen
+        ) {
+          setGpsFallbackUsed({ resetGen: startResetGen, consentGen: startConsentGen })
+        }
       },
       onSuccess: (pos) => {
         releaseIfCurrent()

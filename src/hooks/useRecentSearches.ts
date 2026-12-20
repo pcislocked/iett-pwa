@@ -6,9 +6,9 @@ import {
   triggerAppResetSync,
 } from '@/utils/appResetBus'
 import {
+  getPersistedPrefsKeyState,
   hasActivePersistedPrefsKey,
-  hasPersistedPrefsKey,
-  reconcileRemoteResetIfNeeded,
+  reconcileRemoteResetState,
 } from '@/hooks/useUserPrefs'
 
 const KEY = 'iett_recent'
@@ -67,19 +67,44 @@ function broadcastRecents(items: RecentSearch[]): void {
   })
 }
 
-function safeHasRecentKey(): boolean {
+function readRecentStrict():
+  | { status: 'missing'; items: RecentSearch[] }
+  | { status: 'ok'; items: RecentSearch[] }
+  | { status: 'error' } {
+  let raw: string | null = null
   try {
-    return localStorage.getItem(KEY) !== null
+    raw = localStorage.getItem(KEY)
   } catch {
-    return false
+    return { status: 'error' }
+  }
+  if (raw === null) return { status: 'missing', items: [] }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || !parsed.every(isValidRecent)) {
+      return { status: 'error' }
+    }
+    return { status: 'ok', items: parsed }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+function getRecentKeyState(): 'present' | 'missing' | 'error' {
+  try {
+    return localStorage.getItem(KEY) !== null ? 'present' : 'missing'
+  } catch {
+    return 'error'
   }
 }
 
 export function addRecent(item: RecentSearch) {
   cancelPendingRecentTimer()
-  if (reconcileRemoteResetIfNeeded()) return
+  if (reconcileRemoteResetState() !== 'ok') return
+  const live = readRecentStrict()
+  // Never overwrite existing history when storage cannot be read or parsed reliably.
+  if (live.status === 'error') return
   try {
-    const prev = getRecent().filter((r) => !(r.kind === item.kind && r.code === item.code))
+    const prev = live.items.filter((r) => !(r.kind === item.kind && r.code === item.code))
     const next = [item, ...prev].slice(0, MAX)
     localStorage.setItem(KEY, JSON.stringify(next))
     broadcastRecents(next)
@@ -102,19 +127,23 @@ export function scheduleAddRecent(item: RecentSearch, delayMs: number) {
   }
   const scheduledResetGen = getResetGeneration()
   const hadPrefsAtSchedule = hasActivePersistedPrefsKey()
-  const hadRecentsAtSchedule = safeHasRecentKey()
+  const hadRecentsAtSchedule = getRecentKeyState() === 'present'
   pendingRecentUnsubReset = subscribeAppReset(() => {
     cancelPendingRecentTimer()
   })
   pendingRecentTimer = setTimeout(() => {
     cancelPendingRecentTimer()
     if (getResetGeneration() !== scheduledResetGen) return
-    if (reconcileRemoteResetIfNeeded()) return
-    if (hadPrefsAtSchedule && !hasPersistedPrefsKey()) {
+    if (reconcileRemoteResetState() !== 'ok') return
+    const prefsState = getPersistedPrefsKeyState()
+    if (prefsState === 'error') return
+    if (hadPrefsAtSchedule && prefsState === 'missing') {
       triggerAppResetSync()
       return
     }
-    if (hadRecentsAtSchedule && !safeHasRecentKey()) {
+    const recState = getRecentKeyState()
+    if (recState === 'error') return
+    if (hadRecentsAtSchedule && recState === 'missing') {
       broadcastRecents([])
       return
     }

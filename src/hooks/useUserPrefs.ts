@@ -283,21 +283,26 @@ export function coercePrefs(raw: unknown): UserPrefs {
 }
 
 // Module-level revocation floor: if persisting gpsConsent='denied' fails (e.g. quota exceeded),
-// keep effective denial enforced across ALL hook mounts within this reset generation so a newly
-// mounted location hook never silently reacquires real GPS from stale storage.
+// keep effective denial enforced across ALL hook mounts and ALL persisted consent states
+// ('granted', 'pending', or missing) within this reset generation until either an explicit
+// non-denied write succeeds or a confirmed factory reset occurs.
 let inMemoryRevocationFloorResetGen: number | null = null
 
-function applyInMemoryRevocationFloor(p: UserPrefs, storageHasGrant: boolean): UserPrefs {
-  if (
-    storageHasGrant &&
+function isInMemoryRevocationFloorActive(): boolean {
+  return (
     inMemoryRevocationFloorResetGen !== null &&
-    inMemoryRevocationFloorResetGen === getResetGeneration() &&
-    p.gpsConsent !== 'denied'
-  ) {
+    inMemoryRevocationFloorResetGen === getResetGeneration()
+  )
+}
+
+function applyInMemoryRevocationFloor(p: UserPrefs): UserPrefs {
+  if (isInMemoryRevocationFloorActive() && p.gpsConsent !== 'denied') {
     return { ...p, gpsConsent: 'denied' }
   }
   return p
 }
+
+export type PersistedKeyState = 'present' | 'missing' | 'error'
 
 export type PersistedPrefsReadResult =
   | { status: 'missing' }
@@ -306,7 +311,8 @@ export type PersistedPrefsReadResult =
 
 /**
  * Strictly distinguish missing, valid, and unreadable/corrupt persisted preferences.
- * Never coerces malformed JSON, arrays, primitives, or storage read exceptions into defaults.
+ * Validates present consent/onboarding fields before coercion so malformed enum values
+ * (e.g. gpsConsent: 'invalid') never enter legacy auto-grant migration.
  */
 export function readPersistedPrefsStrict(): PersistedPrefsReadResult {
   let raw: string | null = null
@@ -323,10 +329,24 @@ export function readPersistedPrefsStrict(): PersistedPrefsReadResult {
     if (!isPlainObject(parsed)) {
       return { status: 'error' }
     }
+    if (
+      parsed.gpsConsent !== undefined &&
+      parsed.gpsConsent !== 'pending' &&
+      parsed.gpsConsent !== 'granted' &&
+      parsed.gpsConsent !== 'denied'
+    ) {
+      return { status: 'error' }
+    }
+    if (
+      parsed.onboardingCompleted !== undefined &&
+      typeof parsed.onboardingCompleted !== 'boolean'
+    ) {
+      return { status: 'error' }
+    }
     const coerced = coercePrefs(parsed)
     return {
       status: 'ok',
-      prefs: applyInMemoryRevocationFloor(coerced, coerced.gpsConsent === 'granted'),
+      prefs: applyInMemoryRevocationFloor(coerced),
     }
   } catch {
     return { status: 'error' }
@@ -345,7 +365,10 @@ function load(): UserPrefs {
       ? { ...defaults, onboardingCompleted: true, gpsConsent: 'denied' }
       : { ...defaults, gpsConsent: 'denied' }
   }
-  return hasExistingUserFootprint() ? { ...defaults, onboardingCompleted: true } : defaults
+  const missingPrefs = hasExistingUserFootprint()
+    ? { ...defaults, onboardingCompleted: true }
+    : defaults
+  return applyInMemoryRevocationFloor(missingPrefs)
 }
 
 function persist(p: UserPrefs): { ok: boolean; serialized: string } {
@@ -358,12 +381,16 @@ function persist(p: UserPrefs): { ok: boolean; serialized: string } {
   }
 }
 
-function safeHasStoredPrefsKey(): boolean {
+export function getPersistedPrefsKeyState(): PersistedKeyState {
   try {
-    return localStorage.getItem(KEY) !== null
+    return localStorage.getItem(KEY) !== null ? 'present' : 'missing'
   } catch {
-    return false
+    return 'error'
   }
+}
+
+function safeHasStoredPrefsKey(): boolean {
+  return getPersistedPrefsKeyState() === 'present'
 }
 
 export function hasPersistedPrefsKey(): boolean {
@@ -378,7 +405,7 @@ export function readLivePersistedGpsConsent(): UserPrefs['gpsConsent'] {
   if (res.status === 'error') {
     return 'denied'
   }
-  return 'pending'
+  return isInMemoryRevocationFloorActive() ? 'denied' : 'pending'
 }
 
 function readLatestStorageForReconcile(
@@ -453,18 +480,23 @@ export function hasActivePersistedPrefsKey(): boolean {
   return activePersistedKeyKnown || safeHasStoredPrefsKey()
 }
 
-export function reconcileRemoteResetIfNeeded(): boolean {
-  if (!activePersistedKeyKnown) return false
-  try {
-    if (localStorage.getItem(KEY) === null) {
-      activePersistedKeyKnown = false
-      triggerAppResetSync()
-      return true
-    }
-  } catch {
-    // ignore storage read error
+export function reconcileRemoteResetState(): 'reset' | 'ok' | 'error' {
+  if (!activePersistedKeyKnown) return 'ok'
+  const keyState = getPersistedPrefsKeyState()
+  if (keyState === 'error') {
+    // Storage read failure is NOT a confirmed reset; never clear in-memory revocation floor.
+    return 'error'
   }
-  return false
+  if (keyState === 'missing') {
+    activePersistedKeyKnown = false
+    triggerAppResetSync()
+    return 'reset'
+  }
+  return 'ok'
+}
+
+export function reconcileRemoteResetIfNeeded(): boolean {
+  return reconcileRemoteResetState() === 'reset'
 }
 
 /**
@@ -488,10 +520,11 @@ export function reconcileLiveConsentForGeolocation(
       triggerAppResetSync()
       return false
     }
-    if (expectedConsent !== 'pending') {
+    const effectiveMissingConsent = isInMemoryRevocationFloorActive() ? 'denied' : 'pending'
+    if (expectedConsent !== effectiveMissingConsent) {
       bumpConsentGeneration()
       broadcastSnapshot({
-        prefs: createDefaultPrefs(),
+        prefs: applyInMemoryRevocationFloor(createDefaultPrefs()),
         resetGeneration: getResetGeneration(),
         consentGeneration: getConsentGeneration(),
         hasPersistedKey: false,

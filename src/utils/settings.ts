@@ -35,21 +35,50 @@ export function clampRefreshInterval(val: unknown): number {
   return Math.min(REFRESH_INTERVAL_MAX, Math.max(REFRESH_INTERVAL_MIN, Math.round(num)))
 }
 
-export function loadSettings(): Settings {
+export type SettingsReadResult =
+  | { status: 'missing'; settings: Settings }
+  | { status: 'ok'; settings: Settings }
+  | { status: 'error' }
+
+/**
+ * Strictly read persisted settings for read-modify-write paths (partial saves & partial imports).
+ * Distinguishes missing, valid, and unreadable/corrupt storage so transient read failures never
+ * overwrite existing apiBase or autoLocate values with defaults.
+ */
+export function loadSettingsStrict(): SettingsReadResult {
+  let raw: string | null = null
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Settings>
-      return {
-        ...DEFAULT_SETTINGS,
-        ...parsed,
-        apiBase: sanitizeApiBase(parsed.apiBase ?? ''),
-        refreshInterval: clampRefreshInterval(parsed.refreshInterval),
-        autoLocate: Boolean(parsed.autoLocate),
-      }
+    raw = localStorage.getItem(SETTINGS_KEY)
+  } catch {
+    return { status: 'error' }
+  }
+  if (raw === null) {
+    return { status: 'missing', settings: { ...DEFAULT_SETTINGS } }
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { status: 'error' }
     }
-  } catch { /* ignore */ }
-  return { ...DEFAULT_SETTINGS }
+    const rec = parsed as Partial<Settings>
+    return {
+      status: 'ok',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        ...rec,
+        apiBase: sanitizeApiBase(rec.apiBase ?? ''),
+        refreshInterval: clampRefreshInterval(rec.refreshInterval),
+        autoLocate: Boolean(rec.autoLocate),
+      },
+    }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
+export function loadSettings(): Settings {
+  const res = loadSettingsStrict()
+  return res.status === 'error' ? { ...DEFAULT_SETTINGS } : res.settings
 }
 
 export function sanitizeApiBase(url: string): string {

@@ -12,11 +12,12 @@ import {
   clampRefreshInterval,
   isValidApiBaseInput,
   loadSettings,
+  loadSettingsStrict,
   sanitizeApiBase,
   saveSettings,
 } from '@/utils/settings'
 import {
-  reconcileRemoteResetIfNeeded,
+  reconcileRemoteResetState,
   useUserPrefs,
   type ConsentMutationGuard,
   type StopMapSplitMode,
@@ -499,15 +500,37 @@ export default function SettingsPage() {
     }
   }, [])
 
-  // Merge single-field commits onto fresh loadSettings() so another tab's deleted
-  // API endpoint can never be resurrected by an unrelated edit in this tab.
+  // Merge single-field commits onto fresh strict settings so another tab's deleted
+  // API endpoint is never resurrected and transient read failures never overwrite settings.
   const commitSettingsPatch = useCallback(
     (partial: Partial<Settings>) => {
-      if (reconcileRemoteResetIfNeeded()) {
+      const remoteState = reconcileRemoteResetState()
+      if (remoteState === 'reset') {
         syncFromStorageWithoutPersist(true)
         return
       }
-      const base = loadSettings()
+      if (remoteState === 'error') {
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
+        return
+      }
+      const strictBase = loadSettingsStrict()
+      if (strictBase.status === 'error') {
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
+        return
+      }
+      const base = strictBase.settings
       const next: Settings = {
         ...base,
         ...partial,
@@ -551,13 +574,37 @@ export default function SettingsPage() {
   )
 
   const commitApiBaseDraft = useCallback(() => {
-    if (reconcileRemoteResetIfNeeded()) {
+    const remoteState = reconcileRemoteResetState()
+    if (remoteState === 'reset') {
       syncFromStorageWithoutPersist(true)
       return
     }
+    if (remoteState === 'error') {
+      setSaved(false)
+      setSettingsSaveError(
+        t('settings.saveFailed', {
+          defaultValue:
+            'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+        }),
+      )
+      return
+    }
+    const strictFresh = loadSettingsStrict()
+    if (strictFresh.status === 'error') {
+      if (apiBaseDirtyRef.current) {
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
+      }
+      return
+    }
+    const fresh = strictFresh.settings
     // Blurring an unedited field must NEVER resurrect a remotely deleted or updated endpoint.
     if (!apiBaseDirtyRef.current) {
-      const fresh = loadSettings()
       if (fresh.apiBase !== apiBaseDraft) {
         setApiBaseDraft(fresh.apiBase)
         setSettings(fresh)
@@ -574,27 +621,49 @@ export default function SettingsPage() {
     apiBaseDirtyRef.current = false
     setApiBaseError(false)
     setApiBaseDraft(sanitized)
-    const currentCommitted = loadSettings().apiBase
-    if (sanitized !== currentCommitted) {
+    if (sanitized !== fresh.apiBase) {
       commitSettingsPatch({ apiBase: sanitized })
     }
-  }, [apiBaseDraft, commitSettingsPatch, syncFromStorageWithoutPersist])
+  }, [apiBaseDraft, commitSettingsPatch, syncFromStorageWithoutPersist, t])
 
   const commitRefreshDraft = useCallback(() => {
-    if (reconcileRemoteResetIfNeeded()) {
+    const remoteState = reconcileRemoteResetState()
+    if (remoteState === 'reset') {
       syncFromStorageWithoutPersist(true)
       return
     }
-    if (!refreshDirtyRef.current) {
-      const fresh = loadSettings()
-      if (String(fresh.refreshInterval) !== refreshDraft) {
-        setRefreshDraft(String(fresh.refreshInterval))
-        setSettings(fresh)
-        lastSavedRef.current = JSON.stringify(fresh)
+    if (remoteState === 'error') {
+      setSaved(false)
+      setSettingsSaveError(
+        t('settings.saveFailed', {
+          defaultValue:
+            'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+        }),
+      )
+      return
+    }
+    const strictBase = loadSettingsStrict()
+    if (strictBase.status === 'error') {
+      if (refreshDirtyRef.current) {
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
       }
       return
     }
-    const base = loadSettings()
+    const base = strictBase.settings
+    if (!refreshDirtyRef.current) {
+      if (String(base.refreshInterval) !== refreshDraft) {
+        setRefreshDraft(String(base.refreshInterval))
+        setSettings(base)
+        lastSavedRef.current = JSON.stringify(base)
+      }
+      return
+    }
     const clamped = clampRefreshInterval(
       refreshDraft.trim() === '' ? base.refreshInterval : refreshDraft,
     )
@@ -603,7 +672,7 @@ export default function SettingsPage() {
     if (clamped !== base.refreshInterval) {
       commitSettingsPatch({ refreshInterval: clamped })
     }
-  }, [refreshDraft, commitSettingsPatch, syncFromStorageWithoutPersist])
+  }, [refreshDraft, commitSettingsPatch, syncFromStorageWithoutPersist, t])
 
   const selectLanguage = useCallback(
     (code: (typeof LANGUAGES)[number]['code']) => {
