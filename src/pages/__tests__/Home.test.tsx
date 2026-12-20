@@ -12,6 +12,7 @@ vi.mock('@/hooks/useUserPrefs', () => ({
     },
     setGpsConsent: vi.fn(),
   }),
+  isGpsGrantAuthorizedForOrigin: () => false,
   PINNED_STOPS_MAX: 5
 }))
 vi.mock('@/hooks/useFavorites', () => ({

@@ -7,7 +7,7 @@ import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
 import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/geolocationGuard'
 
 interface Props {
-  onConfirm: (guard?: ConsentMutationGuard) => void
+  onConfirm: (guard?: ConsentMutationGuard) => boolean | void
   onDismiss: (guard?: ConsentMutationGuard) => void
 }
 
@@ -21,6 +21,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const reqIdRef = useRef(0)
   const geoHandleRef = useRef<GuardedGeolocationHandle | null>(null)
   const [deniedState, setDeniedState] = useState(false)
+  const [authError, setAuthError] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
 
   const cancelPendingGeolocation = useCallback(() => {
@@ -67,6 +68,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   })
 
   const handleRequestGps = () => {
+    setAuthError(false)
     if (!navigator.geolocation) {
       setDeniedState(true)
       return
@@ -80,11 +82,15 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
         if (!isMountedRef.current || reqIdRef.current !== reqId) return
         geoHandleRef.current = null
         setIsLocating(false)
+        setAuthError(true)
       },
       onSuccess: (_pos, guard) => {
         geoHandleRef.current = null
         setIsLocating(false)
-        onConfirm(guard)
+        const confirmed = onConfirm(guard)
+        if (confirmed === false && isMountedRef.current) {
+          setAuthError(true)
+        }
       },
       onError: () => {
         geoHandleRef.current = null
@@ -121,6 +127,19 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
                 {t('nearby.locationPermissionDesc')}
               </p>
             </div>
+            {authError && (
+              <div
+                role="alert"
+                aria-live="assertive"
+                data-testid="consent-auth-error"
+                className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-800/60 dark:text-red-200 text-xs leading-relaxed text-left"
+              >
+                {t('nearby.locationAuthBlocked', {
+                  defaultValue:
+                    'Konum izni kaydedilemedi veya sunucu ayarı geçersiz. Depolama ve sunucu ayarlarını kontrol edip tekrar deneyin.',
+                })}
+              </div>
+            )}
             <div className="flex flex-col gap-2">
               <button
                 ref={confirmRef}

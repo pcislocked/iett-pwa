@@ -246,9 +246,18 @@ export default function SettingsPage() {
   const queryClient = useContext(QueryClientContext)
   const { theme } = useTheme()
 
-  const [settings, setSettings] = useState<Settings>(loadSettings)
-  const [apiBaseDraft, setApiBaseDraft] = useState<string>(() => settings.apiBase)
-  const [apiBaseError, setApiBaseError] = useState(false)
+  const [initialStrictSettings] = useState(() => loadSettingsStrict())
+  const [settings, setSettings] = useState<Settings>(() =>
+    initialStrictSettings.status === 'error' ? loadSettings() : initialStrictSettings.settings,
+  )
+  const [apiBaseDraft, setApiBaseDraft] = useState<string>(() =>
+    initialStrictSettings.status === 'invalid_api_base'
+      ? initialStrictSettings.rawApiBase
+      : settings.apiBase,
+  )
+  const [apiBaseError, setApiBaseError] = useState(
+    () => initialStrictSettings.status === 'invalid_api_base',
+  )
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
   const savedBadgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -439,13 +448,16 @@ export default function SettingsPage() {
   const refreshDirtyRef = useRef(false)
 
   const syncFromStorageWithoutPersist = useCallback((isFullReset: boolean) => {
-    const fresh = loadSettings()
+    const strictFresh = loadSettingsStrict()
+    const fresh = strictFresh.status === 'error' ? loadSettings() : strictFresh.settings
     lastSavedRef.current = JSON.stringify(fresh)
     apiBaseDirtyRef.current = false
     refreshDirtyRef.current = false
     setSettings(fresh)
-    setApiBaseDraft(fresh.apiBase)
-    setApiBaseError(false)
+    setApiBaseDraft(
+      strictFresh.status === 'invalid_api_base' ? strictFresh.rawApiBase : fresh.apiBase,
+    )
+    setApiBaseError(strictFresh.status === 'invalid_api_base')
     setRefreshDraft(String(fresh.refreshInterval))
     setSaved(false)
     setSettingsSaveError(null)
@@ -536,6 +548,23 @@ export default function SettingsPage() {
         )
         return
       }
+      const recoveringInvalidApiBase = strictBase.status === 'invalid_api_base'
+      if (
+        recoveringInvalidApiBase &&
+        (partial.apiBase === undefined || !isValidApiBaseInput(partial.apiBase))
+      ) {
+        // Never silently overwrite a malformed persisted apiBase while editing unrelated fields;
+        // require an explicit validated replacement in the Server Address field.
+        setApiBaseError(true)
+        setSaved(false)
+        setSettingsSaveError(
+          t('settings.saveFailed', {
+            defaultValue:
+              'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+          }),
+        )
+        return
+      }
       const base = strictBase.settings
       const next: Settings = {
         ...base,
@@ -547,11 +576,16 @@ export default function SettingsPage() {
         autoLocate: partial.autoLocate !== undefined ? Boolean(partial.autoLocate) : base.autoLocate,
       }
       const serialized = JSON.stringify(next)
-      if (serialized === lastSavedRef.current && serialized === JSON.stringify(base)) {
+      if (
+        !recoveringInvalidApiBase &&
+        serialized === lastSavedRef.current &&
+        serialized === JSON.stringify(base)
+      ) {
         setSettings(next)
         return
       }
       const originChanged =
+        recoveringInvalidApiBase ||
         resolveEffectiveApiOrigin(next.apiBase) !== resolveEffectiveApiOrigin(base.apiBase)
       if (originChanged) {
         // Check LIVE persisted preferences (not stale rendered state) BEFORE persisting the
@@ -657,13 +691,16 @@ export default function SettingsPage() {
       return
     }
     const fresh = strictFresh.settings
+    const hasInvalidPersistedEndpoint = strictFresh.status === 'invalid_api_base'
     // Blurring an unedited field must NEVER resurrect a remotely deleted or updated endpoint.
     if (!apiBaseDirtyRef.current) {
-      if (fresh.apiBase !== apiBaseDraft) {
-        setApiBaseDraft(fresh.apiBase)
+      const displayEndpoint = hasInvalidPersistedEndpoint ? strictFresh.rawApiBase : fresh.apiBase
+      if (displayEndpoint !== apiBaseDraft) {
+        setApiBaseDraft(displayEndpoint)
         setSettings(fresh)
         lastSavedRef.current = JSON.stringify(fresh)
       }
+      setApiBaseError(hasInvalidPersistedEndpoint)
       return
     }
     if (!isValidApiBaseInput(apiBaseDraft)) {
@@ -675,7 +712,7 @@ export default function SettingsPage() {
     apiBaseDirtyRef.current = false
     setApiBaseError(false)
     setApiBaseDraft(sanitized)
-    if (sanitized !== fresh.apiBase) {
+    if (hasInvalidPersistedEndpoint || sanitized !== fresh.apiBase) {
       commitSettingsPatch({ apiBase: sanitized })
     }
   }, [apiBaseDraft, commitSettingsPatch, syncFromStorageWithoutPersist, t])
@@ -1864,7 +1901,15 @@ export default function SettingsPage() {
                     commitApiBaseDraft()
                   }
                 }}
-                placeholder={t('settings.apiBasePlaceholder', { defaultValue: 'https://iett-middle.yourdomain.com (boş = aynı origin)' })}
+                placeholder={
+                  getBuildConfiguredApiBase()
+                    ? t('settings.apiBasePlaceholderBuildDefault', {
+                        defaultValue: 'https://iett-middle.yourdomain.com (boş = varsayılan sunucu)',
+                      })
+                    : t('settings.apiBasePlaceholder', {
+                        defaultValue: 'https://iett-middle.yourdomain.com (boş = aynı origin)',
+                      })
+                }
                 className="w-full bg-surface border border-surface-muted rounded-lg
                            px-3 py-2 text-sm text-text-primary placeholder-slate-500
                            focus:outline-none focus:ring-1 focus:ring-brand-500"
@@ -1884,7 +1929,13 @@ export default function SettingsPage() {
                   data-testid="settings-api-base-error"
                   className="text-xs text-red-700 dark:text-red-400 mt-1"
                 >
-                  {t('settings.apiBaseInvalid')}
+                  {getBuildConfiguredApiBase()
+                    ? t('settings.apiBaseInvalidBuildDefault', {
+                        defaultValue:
+                          'Geçerli bir http(s) adresi veya / ile başlayan göreli yol girin (boş = varsayılan sunucu: {{origin}}).',
+                        origin: resolveEffectiveApiOrigin(''),
+                      })
+                    : t('settings.apiBaseInvalid')}
                 </p>
               )}
             </div>
@@ -2024,12 +2075,14 @@ export default function SettingsPage() {
         <LocationConsentModal
           onConfirm={(guard) => {
             const ok = setGpsConsent('granted', guard)
-            setShowConsentModal(false)
-            if (ok) {
-              setGpsPersistWarning(null)
-              if (reloadTimer.current) clearTimeout(reloadTimer.current)
-              reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+            if (!ok) {
+              return false
             }
+            setShowConsentModal(false)
+            setGpsPersistWarning(null)
+            if (reloadTimer.current) clearTimeout(reloadTimer.current)
+            reloadTimer.current = setTimeout(() => window.location.reload(), 100)
+            return true
           }}
           onDismiss={(guard) => {
             revokeGpsConsent({ reloadOnSuccess: false, guard })
@@ -2042,10 +2095,13 @@ export default function SettingsPage() {
         <WelcomeOnboardingModal
           onDismiss={() => setShowWelcomeModal(false)}
           onGrantGps={(guard) => {
-            if (completeOnboardingWithConsent('granted', guard)) {
-              setGpsPersistWarning(null)
+            const ok = completeOnboardingWithConsent('granted', guard)
+            if (!ok) {
+              return false
             }
+            setGpsPersistWarning(null)
             setShowWelcomeModal(false)
+            return true
           }}
           onUseMockLocation={(guard) => {
             revokeGpsConsent({

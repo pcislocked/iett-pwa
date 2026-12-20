@@ -22,6 +22,7 @@ export interface GuardedGeolocationHandle {
   consentGen: number
   startPersistedConsent: UserPrefs['gpsConsent']
   startOrigin: string | null
+  startConsentRev: number
 }
 
 const DEFAULT_POSITION_OPTIONS: PositionOptions = {
@@ -51,11 +52,14 @@ export function startGuardedGeolocation(
         ? 'pending'
         : 'denied'
   const startOrigin = startDest.ok ? startDest.origin : null
+  const startConsentRev =
+    startRead.status === 'ok' ? (startRead.prefs.gpsConsentRev ?? 0) : 0
   const startHadPersistedKey = hasActivePersistedPrefsKey()
   const guard: ConsentMutationGuard = {
     expectedResetGen: resetGen,
     expectedConsentGen: consentGen,
     expectedPersistedConsent: startPersistedConsent,
+    expectedConsentRev: startConsentRev,
     ...(startOrigin !== null ? { expectedOrigin: startOrigin } : {}),
   }
   let cancelled = false
@@ -74,6 +78,7 @@ export function startGuardedGeolocation(
       consentGen,
       startPersistedConsent,
       startOrigin,
+      startConsentRev,
     }
   }
 
@@ -90,6 +95,7 @@ export function startGuardedGeolocation(
         startPersistedConsent,
         startHadPersistedKey,
         startDest.origin,
+        startConsentRev,
       )
     ) {
       return false
@@ -117,6 +123,7 @@ export function startGuardedGeolocation(
       consentGen,
       startPersistedConsent,
       startOrigin,
+      startConsentRev,
     }
   }
 
@@ -148,5 +155,6 @@ export function startGuardedGeolocation(
     consentGen,
     startPersistedConsent,
     startOrigin,
+    startConsentRev,
   }
 }

@@ -151,12 +151,15 @@ function handleWindowStorage(e: StorageEvent): void {
 }
 
 function handleWindowReset(e?: Event): void {
-  const detail = (e as CustomEvent<{ id?: string; prefsErased?: boolean }> | undefined)?.detail
+  const detail = (
+    e as CustomEvent<{ id?: string; prefsErased?: boolean; resetIncomplete?: boolean }> | undefined
+  )?.detail
   const detailId = detail?.id
   if (typeof detailId === 'string' && detailId) {
     markLocalResetBroadcastId(detailId)
   }
-  const explicitFailedPrefsReset = detail?.prefsErased === false
+  const explicitFailedPrefsReset =
+    detail?.prefsErased === false || detail?.resetIncomplete === true
   const confirmedPrefsErased = explicitFailedPrefsReset ? false : isPersistedPrefsConfirmedMissing()
   notifyReset(confirmedPrefsErased, explicitFailedPrefsReset)
 }
@@ -173,7 +176,8 @@ function ensureChannelAttached(): void {
           markLocalResetBroadcastId(resetId)
         }
         const prefsErasedFlag = ev.data?.prefsErased
-        if (prefsErasedFlag === false) {
+        const resetIncompleteFlag = ev.data?.resetIncomplete
+        if (prefsErasedFlag === false || resetIncompleteFlag === true) {
           notifyReset(false, true)
           return
         }

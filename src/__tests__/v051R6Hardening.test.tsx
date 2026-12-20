@@ -190,7 +190,7 @@ describe('v0.5.1 Round 6 Astra Hardening Fixes', () => {
     nearbyCalls.length = 0
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     let normalSuccess: ((pos: GeolocationPosition) => void) | null = null
     Object.defineProperty(navigator, 'geolocation', {
@@ -441,7 +441,7 @@ describe('v0.5.1 Round 6 Astra Hardening Fixes', () => {
     vi.spyOn(api.fleet, 'meta').mockResolvedValue({ bus_count: 7000, updated_at: null })
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
 
     render(

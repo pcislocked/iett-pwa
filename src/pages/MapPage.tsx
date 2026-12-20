@@ -298,9 +298,22 @@ export default function MapPage() {
   const [stopPins, setStopPins] = useState<Record<string, { lat: number; lon: number }>>({})
   const [mapZoom, setMapZoom] = useState(11)
   const [mapCenter, setMapCenter] = useState<L.LatLng | null>(null)
+  const [mapInstanceKey, setMapInstanceKey] = useState(0)
+  const [mapInitialView, setMapInitialView] = useState<{
+    center: [number, number]
+    zoom: number
+  }>({ center: DEFAULT_MAP_CENTER, zoom: DEFAULT_MAP_ZOOM })
   const [areaSearch, setAreaSearch] = useState<{
     stops: NearbyStop[]
-    center: { lat: number; lon: number; source: 'gps' | 'manual' } | null
+    center: {
+      lat: number
+      lon: number
+      source: 'gps' | 'manual'
+      origin?: string
+      consentRev?: number
+      resetGen?: number
+      consentGen?: number
+    } | null
   }>({ stops: [], center: null })
   const areaStops = areaSearch.stops
   const lastSearchedCenter = areaSearch.center
@@ -320,14 +333,17 @@ export default function MapPage() {
   const latestGpsConsentRef = useRef(prefs.gpsConsent)
   const latestIsGpsLocationRef = useRef(false)
   const latestLocationOriginRef = useRef<string | null>(null)
+  const latestLocationConsentRevRef = useRef<number | null>(null)
   const viewportGpsOriginRef = useRef<{
     lat: number
     lon: number
     resetGen: number
     consentGen: number
     origin?: string
+    consentRev?: number
   } | null>(null)
   const programmaticGpsFlightRef = useRef<{ lat: number; lon: number } | null>(null)
+  const viewportInvalidatingRef = useRef(false)
   const cancelViewportTimerRef = useRef<(() => void) | null>(null)
   const activeAreaSourceRef = useRef<'gps' | 'manual' | null>(null)
   const focusRestoreTimerRef = useRef<number | null>(null)
@@ -345,6 +361,9 @@ export default function MapPage() {
     cancelViewportTimerRef.current?.()
     viewportGpsOriginRef.current = null
     programmaticGpsFlightRef.current = null
+    // Block area searches synchronously until the recreated safe MapContainer mounts so
+    // Leaflet's internal zoom/flight timers can never restore or dispatch previous GPS coordinates.
+    viewportInvalidatingRef.current = true
     const map = mapRef.current
     if (map) {
       if (typeof map.stop === 'function') {
@@ -356,13 +375,15 @@ export default function MapPage() {
         map.flyTo(coords, zoom, { animate: false, duration: 0 })
       }
     }
+    setMapInitialView({ center: [coords[0], coords[1]], zoom })
+    setMapInstanceKey((k) => k + 1)
     setMapZoom(zoom)
     setMapCenter(null)
   }, [])
 
   const handleSearchAreaStops = useCallback(async () => {
     const map = mapRef.current
-    if (!map || mapZoom < 14 || areaStopsLoading) return
+    if (!map || mapZoom < 14 || areaStopsLoading || viewportInvalidatingRef.current) return
     const center = map.getCenter()
     const gpsLoc = latestGpsLocationRef.current
     const origin = viewportGpsOriginRef.current
@@ -385,6 +406,9 @@ export default function MapPage() {
 
     const startedWithStoredKey = hasActivePersistedPrefsKey()
     const expectedOrigin = origin?.origin ?? latestLocationOriginRef.current ?? undefined
+    const expectedConsentRev = origin?.consentRev ?? latestLocationConsentRevRef.current ?? undefined
+    const expectedResetGen = origin?.resetGen ?? getResetGeneration()
+    const expectedConsentGen = origin?.consentGen ?? getConsentGeneration()
     if (isGpsCentered) {
       const originStillAuthorized =
         !matchesGpsOrigin ||
@@ -393,7 +417,9 @@ export default function MapPage() {
       if (
         (!latestIsGpsLocationRef.current && latestGpsConsentRef.current !== 'granted') ||
         !originStillAuthorized ||
-        !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin)
+        !expectedOrigin ||
+        expectedConsentRev === undefined ||
+        !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin, expectedConsentRev)
       ) {
         areaAbortRef.current?.abort()
         areaAbortRef.current = null
@@ -419,17 +445,37 @@ export default function MapPage() {
         ...(isGpsCentered
           ? {
               beforeDispatch: (targetOrigin) =>
-                authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+                authorizeGpsDispatch(
+                  startedWithStoredKey,
+                  expectedOrigin ?? targetOrigin,
+                  expectedConsentRev,
+                ),
             }
           : {}),
       })
       if (!controller.signal.aborted) {
+        if (
+          isGpsCentered &&
+          (expectedResetGen !== getResetGeneration() ||
+            expectedConsentGen !== getConsentGeneration() ||
+            !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin, expectedConsentRev))
+        ) {
+          return
+        }
         setAreaSearch({
           stops,
           center: {
             lat: center.lat,
             lon: center.lng,
             source: isGpsCentered ? 'gps' : 'manual',
+            ...(isGpsCentered
+              ? {
+                  origin: expectedOrigin,
+                  consentRev: expectedConsentRev,
+                  resetGen: expectedResetGen,
+                  consentGen: expectedConsentGen,
+                }
+              : {}),
           },
         })
       }
@@ -570,6 +616,7 @@ export default function MapPage() {
     location,
     isGpsLocation,
     locationOrigin,
+    locationConsentRev,
     locationResetGen,
     locationConsentGen,
     loading: gpsLoading,
@@ -582,7 +629,8 @@ export default function MapPage() {
     latestGpsConsentRef.current = prefs.gpsConsent
     latestIsGpsLocationRef.current = isGpsLocation
     latestLocationOriginRef.current = locationOrigin
-  }, [location, isGpsLocation, locationOrigin, prefs.gpsConsent])
+    latestLocationConsentRevRef.current = locationConsentRev
+  }, [location, isGpsLocation, locationOrigin, locationConsentRev, prefs.gpsConsent])
 
   // Compute Display Buses
   const displayBuses = useMemo(() => {
@@ -691,6 +739,8 @@ export default function MapPage() {
   }, [])
 
   const handleViewportUpdate = useCallback((zoom: number, center: L.LatLng) => {
+    // Re-enable area searches once the recreated safe map instance completes its initial mount sync
+    viewportInvalidatingRef.current = false
     const flight = programmaticGpsFlightRef.current
     if (flight !== null) {
       // While a programmatic GPS flyTo is animating, ignore intermediate frames or stale pan
@@ -810,9 +860,10 @@ export default function MapPage() {
       cancelViewportTimerRef.current?.()
       if (!coordsAreGps) {
         // When transitioning from a GPS-derived viewport to mock location (e.g. after consent
-        // revocation), stop any running animation and synchronously reposition BEFORE releasing
-        // GPS provenance so an immediate area search can never dispatch the old GPS center.
+        // revocation), recreate the map instance at the safe center so Leaflet's internal
+        // zoom/flight timers can never snap back to previous GPS coordinates.
         if (viewportGpsOriginRef.current !== null || programmaticGpsFlightRef.current !== null) {
+          viewportInvalidatingRef.current = true
           if (typeof map.stop === 'function') {
             map.stop()
           }
@@ -823,6 +874,8 @@ export default function MapPage() {
           }
           viewportGpsOriginRef.current = null
           programmaticGpsFlightRef.current = null
+          setMapInitialView({ center: [coords[0], coords[1]], zoom: 15 })
+          setMapInstanceKey((k) => k + 1)
           setMapZoom(15)
           setMapCenter(null)
           return true
@@ -835,29 +888,26 @@ export default function MapPage() {
         resetGen: locationResetGen,
         consentGen: locationConsentGen,
         origin: locationOrigin ?? undefined,
+        consentRev: locationConsentRev ?? undefined,
       }
       programmaticGpsFlightRef.current = { lat: coords[0], lon: coords[1] }
       return false
     },
-    [locationResetGen, locationConsentGen, locationOrigin],
+    [locationResetGen, locationConsentGen, locationOrigin, locationConsentRev],
   )
 
-  // Track GPS viewport provenance whenever GPS centers the map (including repeated
-  // identical-coordinate refreshes after manual pan) and atomically invalidate
-  // GPS-derived area & automatic nearby requests, results, selected GPS stop cards,
-  // pulse markers, pickers, and viewport on revocation.
+  const currentGpsAuthSignature = `${locationResetGen}:${locationConsentGen}:${prefs.gpsConsent}:${prefs.gpsConsentRev ?? 0}:${prefs.gpsConsentOrigin ?? ''}`
+  const prevGpsAuthSignatureRef = useRef(currentGpsAuthSignature)
+
+  // Track GPS viewport provenance whenever GPS centers the map AND atomically invalidate ALL
+  // GPS-derived requests, area search results, selections, pickers, and viewports whenever
+  // authorization changes — including queued deny -> regrant transitions where the final
+  // consent value remains 'granted' under a new consentGen / consentRev / origin.
   useEffect(() => {
-    if (isGpsLocation && location !== null) {
-      viewportGpsOriginRef.current = {
-        lat: location[0],
-        lon: location[1],
-        resetGen: locationResetGen,
-        consentGen: locationConsentGen,
-        origin: locationOrigin ?? undefined,
-      }
-      return
-    }
-    if (!isGpsLocation && prefs.gpsConsent !== 'granted') {
+    const authChanged = prevGpsAuthSignatureRef.current !== currentGpsAuthSignature
+    prevGpsAuthSignatureRef.current = currentGpsAuthSignature
+
+    const invalidateStaleGpsState = () => {
       gpsNearbyAbortRef.current?.abort()
       if (activeAreaSourceRef.current === 'gps') {
         areaAbortRef.current?.abort()
@@ -873,7 +923,27 @@ export default function MapPage() {
       }
       setSelectedStopState((sel) => (sel?.source === 'gps' ? null : sel))
       setPickerEntities((ent) => (ent?.hasGpsStops ? null : ent))
-      if (viewportGpsOriginRef.current !== null) {
+    }
+
+    if (authChanged) {
+      invalidateStaleGpsState()
+    }
+
+    if (isGpsLocation && location !== null) {
+      viewportGpsOriginRef.current = {
+        lat: location[0],
+        lon: location[1],
+        resetGen: locationResetGen,
+        consentGen: locationConsentGen,
+        origin: locationOrigin ?? undefined,
+        consentRev: locationConsentRev ?? undefined,
+      }
+      return
+    }
+
+    if (!isGpsLocation && (prefs.gpsConsent !== 'granted' || authChanged)) {
+      invalidateStaleGpsState()
+      if (viewportGpsOriginRef.current !== null || programmaticGpsFlightRef.current !== null) {
         const safeCenter =
           prefs.gpsConsent === 'denied'
             ? (prefs.mockLocation ?? DEFAULT_MOCK_LOCATION)
@@ -885,8 +955,10 @@ export default function MapPage() {
       }
     }
   }, [
+    currentGpsAuthSignature,
     isGpsLocation,
     locationOrigin,
+    locationConsentRev,
     locationResetGen,
     locationConsentGen,
     prefs.gpsConsent,
@@ -920,7 +992,13 @@ export default function MapPage() {
     // can NEVER strip GPS dispatch guards from a real fix.
     const isGpsDerived = isGpsLocation
     const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
-    if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin)) {
+    const expectedConsentRev = isGpsDerived ? (locationConsentRev ?? undefined) : undefined
+    if (
+      isGpsDerived &&
+      (!expectedOrigin ||
+        expectedConsentRev === undefined ||
+        !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin, expectedConsentRev))
+    ) {
       setNearbyStopsState({ stops: [], source: null })
       return
     }
@@ -932,7 +1010,11 @@ export default function MapPage() {
       ...(isGpsDerived
         ? {
             beforeDispatch: (targetOrigin) =>
-              authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+              authorizeGpsDispatch(
+                startedWithStoredKey,
+                expectedOrigin ?? targetOrigin,
+                expectedConsentRev,
+              ),
           }
         : {}),
     })
@@ -945,7 +1027,7 @@ export default function MapPage() {
     return () => {
       controller.abort()
     }
-  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq, isGpsLocation, locationOrigin])
+  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq, isGpsLocation, locationOrigin, locationConsentRev])
 
   const dpadTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
@@ -1143,9 +1225,11 @@ export default function MapPage() {
 
       {/* ── Map ── */}
       <MapContainer
+        key={mapInstanceKey}
         ref={mapRef}
-        center={[41.015, 28.98]}
-        zoom={11}
+        center={mapInitialView.center}
+        zoom={mapInitialView.zoom}
+        zoomAnimation={false}
         minZoom={MAP_MIN_ZOOM}
         maxZoom={MAP_MAX_ZOOM}
         maxBounds={ISTANBUL_BOUNDS}
@@ -1407,17 +1491,41 @@ export default function MapPage() {
               <button
                 onClick={() => {
                   if (lastSearchedCenter) {
-                    if (
-                      lastSearchedCenter.source === 'gps' &&
-                      !authorizeGpsDispatch(hasActivePersistedPrefsKey())
-                    ) {
-                      setAreaSearch({ stops: [], center: null })
+                    if (lastSearchedCenter.source === 'gps') {
+                      const authOk =
+                        Boolean(lastSearchedCenter.origin) &&
+                        lastSearchedCenter.consentRev !== undefined &&
+                        lastSearchedCenter.resetGen === getResetGeneration() &&
+                        lastSearchedCenter.consentGen === getConsentGeneration() &&
+                        authorizeGpsDispatch(
+                          hasActivePersistedPrefsKey(),
+                          lastSearchedCenter.origin,
+                          lastSearchedCenter.consentRev,
+                        )
+                      if (!authOk) {
+                        setAreaSearch({ stops: [], center: null })
+                        return
+                      }
+                      const mapAreaToken = registerEphemeralMapCoords(
+                        lastSearchedCenter.lat,
+                        lastSearchedCenter.lon,
+                        'gps',
+                        {
+                          origin: lastSearchedCenter.origin!,
+                          consentRev: lastSearchedCenter.consentRev!,
+                          resetGen: lastSearchedCenter.resetGen!,
+                          consentGen: lastSearchedCenter.consentGen!,
+                        },
+                      )
+                      navigate('/nearby', {
+                        state: { mapAreaToken },
+                      })
                       return
                     }
                     const mapAreaToken = registerEphemeralMapCoords(
                       lastSearchedCenter.lat,
                       lastSearchedCenter.lon,
-                      lastSearchedCenter.source,
+                      'manual',
                     )
                     navigate('/nearby', {
                       state: { mapAreaToken },
@@ -1502,8 +1610,9 @@ export default function MapPage() {
           <WelcomeOnboardingModal
             onDismiss={() => setShowLocationConsent(false)}
             onGrantGps={(guard) => {
-              completeOnboardingWithConsent('granted', guard)
-              setShowLocationConsent(false)
+              const ok = completeOnboardingWithConsent('granted', guard)
+              if (ok) setShowLocationConsent(false)
+              return ok
             }}
             onUseMockLocation={(guard) => {
               completeOnboardingWithConsent('denied', guard)
@@ -1513,8 +1622,9 @@ export default function MapPage() {
         ) : (
           <LocationConsentModal
             onConfirm={(guard) => {
-              setGpsConsent('granted', guard)
-              setShowLocationConsent(false)
+              const ok = setGpsConsent('granted', guard)
+              if (ok) setShowLocationConsent(false)
+              return ok
             }}
             onDismiss={(guard) => {
               setGpsConsent('denied', guard)

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   hasActivePersistedPrefsKey,
+  isGpsGrantAuthorizedForOrigin,
   readPersistedPrefsStrict,
   reconcileLiveConsentForGeolocation,
   reconcileLiveConsentStatus,
@@ -17,6 +18,7 @@ interface GpsFixState {
   resetGen: number
   consentGen: number
   origin: string
+  consentRev: number
 }
 
 export function useLocationManager() {
@@ -195,10 +197,19 @@ export function useLocationManager() {
     // Reconcile against live persisted storage and effective API destination BEFORE invoking
     // native geolocation so unnotified revocation, origin change, reset, or invalid endpoint
     // configuration stops acquisition immediately.
+    const startRead = readPersistedPrefsStrict()
     const startDest = resolveStrictApiDestination()
+    const startConsentRev =
+      startRead.status === 'ok' ? (startRead.prefs.gpsConsentRev ?? 0) : 0
     if (
+      startRead.status !== 'ok' ||
       !startDest.ok ||
-      !reconcileLiveConsentForGeolocation('granted', hasActivePersistedPrefsKey(), startDest.origin)
+      !reconcileLiveConsentForGeolocation(
+        'granted',
+        hasActivePersistedPrefsKey(),
+        startDest.origin,
+        startConsentRev,
+      )
     ) {
       cancelActiveRequest()
       setGpsFix(null)
@@ -287,14 +298,15 @@ export function useLocationManager() {
           setGpsFallbackUsed({ resetGen: startResetGen, consentGen: startConsentGen })
         }
       },
-      onSuccess: (pos) => {
+      onSuccess: (pos, guard) => {
         releaseIfCurrent()
         setGpsFallbackUsed(null)
         setGpsFix({
           coords: [pos.coords.latitude, pos.coords.longitude],
           resetGen: startResetGen,
           consentGen: startConsentGen,
-          origin: startDest.origin,
+          origin: guard.expectedOrigin ?? startDest.origin,
+          consentRev: guard.expectedConsentRev ?? startConsentRev,
         })
         setFixRevision((n) => n + 1)
       },
@@ -313,13 +325,13 @@ export function useLocationManager() {
   const currentDest = resolveStrictApiDestination()
   const currentMock = prefs.mockLocation ?? DEFAULT_MOCK_LOCATION
   const hasCurrentGpsFix =
-    prefs.gpsConsent === 'granted' &&
+    currentDest.ok &&
+    isGpsGrantAuthorizedForOrigin(prefs, currentDest.origin) &&
     gpsFix !== null &&
     gpsFix.resetGen === resetGeneration &&
     gpsFix.consentGen === consentGeneration &&
-    currentDest.ok &&
     gpsFix.origin === currentDest.origin &&
-    (prefs.gpsConsentOrigin === undefined || prefs.gpsConsentOrigin === currentDest.origin)
+    gpsFix.consentRev === (prefs.gpsConsentRev ?? 0)
   const hasCurrentFallback =
     prefs.gpsConsent === 'granted' &&
     gpsFallbackUsed !== null &&
@@ -362,6 +374,7 @@ export function useLocationManager() {
     locationSource,
     isGpsLocation: hasCurrentGpsFix,
     locationOrigin: hasCurrentGpsFix ? gpsFix.origin : null,
+    locationConsentRev: hasCurrentGpsFix ? gpsFix.consentRev : null,
     locationResetGen: hasCurrentGpsFix ? gpsFix.resetGen : resetGeneration,
     locationConsentGen: hasCurrentGpsFix ? gpsFix.consentGen : consentGeneration,
     loading,

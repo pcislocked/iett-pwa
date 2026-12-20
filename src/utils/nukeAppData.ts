@@ -226,12 +226,18 @@ const CRITICAL_NUKE_KEYS = [
   'iett-onboarding-pending',
 ] as const
 
-function broadcastAppReset(resetId: string, options?: { prefsErased?: boolean }): void {
+function broadcastAppReset(
+  resetId: string,
+  options?: { prefsErased?: boolean; resetIncomplete?: boolean },
+): void {
   const prefsErased = options?.prefsErased ?? true
+  const resetIncomplete = options?.resetIncomplete ?? false
   resetPreBootstrapFootprint()
   if (typeof window !== 'undefined') {
     try {
-      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT, { detail: { id: resetId, prefsErased } }))
+      window.dispatchEvent(
+        new CustomEvent(APP_RESET_EVENT, { detail: { id: resetId, prefsErased, resetIncomplete } }),
+      )
     } catch {
       // ignore
     }
@@ -239,7 +245,13 @@ function broadcastAppReset(resetId: string, options?: { prefsErased?: boolean })
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       const channel = new BroadcastChannel(APP_RESET_CHANNEL)
-      channel.postMessage({ type: 'reset', id: resetId, prefsErased, ts: Date.now() })
+      channel.postMessage({
+        type: 'reset',
+        id: resetId,
+        prefsErased,
+        resetIncomplete,
+        ts: Date.now(),
+      })
       channel.close()
     } catch {
       // ignore
@@ -294,6 +306,8 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     failedKeys.add('localStorage')
   }
 
+  let localIncomplete = false
+
   if (ls) {
     let ownedLocalKeys: string[] = []
     try {
@@ -304,6 +318,17 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     }
     for (const key of ownedLocalKeys) {
       keysToVerify.add(key)
+    }
+
+    // Persist the onboarding-pending marker BEFORE clearing preferences so if ANY
+    // legacy-footprint key (e.g. iett_favorites, iett_recent, map-satellite) survives
+    // a partial reset, subsequent mounts and full reloads suppress legacy GPS auto-grant.
+    let markerPersisted = false
+    try {
+      ls.setItem('iett-onboarding-pending', '1')
+      markerPersisted = ls.getItem('iett-onboarding-pending') === '1'
+    } catch {
+      markerPersisted = false
     }
 
     // Remove and verify `iett-prefs` FIRST before touching `iett_settings`.
@@ -322,7 +347,7 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     }
 
     for (const key of keysToVerify) {
-      if (key === 'iett-prefs') continue
+      if (key === 'iett-prefs' || key === 'iett-onboarding-pending') continue
       if (prefsRemovalBlocked && key === 'iett_settings') continue
       try {
         ls.removeItem(key)
@@ -331,6 +356,7 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
       }
     }
     for (const key of keysToVerify) {
+      if (key === 'iett-onboarding-pending') continue
       try {
         if (ls.getItem(key) !== null) {
           failedKeys.add(key)
@@ -339,6 +365,30 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
         failedKeys.add(key)
       }
     }
+
+    localIncomplete = failedKeys.size > 0
+    if (!localIncomplete) {
+      // Every other localStorage key is confirmed erased; safe to remove the reset marker now.
+      try {
+        ls.removeItem('iett-onboarding-pending')
+        if (ls.getItem('iett-onboarding-pending') !== null) {
+          failedKeys.add('iett-onboarding-pending')
+          localIncomplete = true
+        }
+      } catch {
+        failedKeys.add('iett-onboarding-pending')
+        localIncomplete = true
+      }
+    } else if (!markerPersisted) {
+      // Retry persisting the incomplete-reset guard now that iett-prefs space may have been freed.
+      try {
+        ls.setItem('iett-onboarding-pending', '1')
+      } catch {
+        // Handled via resetIncomplete in-memory floor below
+      }
+    }
+  } else {
+    localIncomplete = true
   }
 
   for (const sessionFailure of clearAppOwnedSessionStorage()) {
@@ -348,9 +398,9 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
   const resetId = `rst-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   const prefsErased = !failedKeys.has('iett-prefs') && !failedKeys.has('localStorage')
   // Notify in-memory hooks in this tab and other tabs immediately after storage wipe.
-  // Report whether persisted preferences were verified erased so unsaved in-memory
-  // privacy denials survive failed factory resets.
-  broadcastAppReset(resetId, { prefsErased })
+  // Report both whether persisted preferences were erased AND whether any localStorage
+  // keys survived an incomplete reset so legacy GPS auto-grant stays blocked.
+  broadcastAppReset(resetId, { prefsErased, resetIncomplete: localIncomplete })
 
   try {
     queryClient?.clear()

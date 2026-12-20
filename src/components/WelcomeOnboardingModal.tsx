@@ -10,13 +10,13 @@ import { startGuardedGeolocation, type GuardedGeolocationHandle } from '@/utils/
 import { setOnboardingPendingFlag } from '@/utils/startupFootprint'
 
 interface WelcomeOnboardingModalProps {
-  onGrantGps: (guard?: ConsentMutationGuard) => void
+  onGrantGps: (guard?: ConsentMutationGuard) => boolean | void
   onUseMockLocation: (guard?: ConsentMutationGuard) => void
   /** When provided (e.g. replaying from Settings), Escape on Step 1 and the close button dismiss without changing GPS consent. */
   onDismiss?: () => void
 }
 
-type GpsErrorKind = 'denied' | 'unavailable' | null
+type GpsErrorKind = 'denied' | 'unavailable' | 'blocked' | null
 
 const MIN_DISPLAY_BUS_COUNT = 6957
 const HEADER_VARIANT_COUNT = 4
@@ -180,11 +180,15 @@ export default function WelcomeOnboardingModal({
         if (!isMountedRef.current || gpsReqIdRef.current !== reqId) return
         geoHandleRef.current = null
         setIsLocating(false)
+        setGpsError('blocked')
       },
       onSuccess: (_pos, guard) => {
         geoHandleRef.current = null
         setIsLocating(false)
-        onGrantGps(guard)
+        const granted = onGrantGps(guard)
+        if (granted === false && isMountedRef.current) {
+          setGpsError('blocked')
+        }
       },
       onError: (err) => {
         geoHandleRef.current = null
@@ -346,14 +350,23 @@ export default function WelcomeOnboardingModal({
 
             {gpsError && (
               <div
-                role="status"
-                aria-live="polite"
+                role={gpsError === 'blocked' ? 'alert' : 'status'}
+                aria-live={gpsError === 'blocked' ? 'assertive' : 'polite'}
                 data-testid="onboarding-gps-error"
-                className="p-2.5 rounded-xl bg-surface-muted/70 border border-surface-border text-xs text-text-secondary leading-relaxed"
+                className={
+                  gpsError === 'blocked'
+                    ? 'p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-800/60 dark:text-red-200 text-xs leading-relaxed'
+                    : 'p-2.5 rounded-xl bg-surface-muted/70 border border-surface-border text-xs text-text-secondary leading-relaxed'
+                }
               >
-                {gpsError === 'denied'
-                  ? t('onboarding.gpsDeniedNote')
-                  : t('onboarding.gpsUnavailableNote')}
+                {gpsError === 'blocked'
+                  ? t('nearby.locationAuthBlocked', {
+                      defaultValue:
+                        'Konum izni kaydedilemedi veya sunucu ayarı geçersiz. Depolama ve sunucu ayarlarını kontrol edip tekrar deneyin.',
+                    })
+                  : gpsError === 'denied'
+                    ? t('onboarding.gpsDeniedNote')
+                    : t('onboarding.gpsUnavailableNote')}
               </div>
             )}
 

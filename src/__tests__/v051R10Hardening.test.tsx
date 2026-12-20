@@ -146,7 +146,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     // H1: Identical-coordinate GPS recenter after manual pan restores GPS provenance so reset returns to zoom 11.
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
 
     const getCurrentPosition = vi.fn((success: PositionCallback) => {
@@ -226,7 +226,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     // H2: Failed removal of iett-prefs during factory reset preserves unsaved in-memory GPS denial.
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
 
     const getCurrentPosition = vi.fn()
@@ -309,7 +309,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiBase: '/api', refreshInterval: 20, autoLocate: false }))
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
 
     const { result: h1 } = renderHook(() => useUserPrefs())
@@ -331,7 +331,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiBase: '', refreshInterval: 20, autoLocate: false }))
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://api.prod.example' }),
     )
     triggerAppResetSync()
 
@@ -354,7 +354,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ apiBase: '', refreshInterval: 20, autoLocate: false }))
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://api.prod.example' }),
     )
     triggerAppResetSync()
 
@@ -378,7 +378,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     // M1: Completed GPS area results clear atomically on revocation while manual area results survive.
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -456,7 +456,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     // Part B: Intentionally manual area search MUST survive consent revocation
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
     const qc2 = createTestClient()
@@ -555,7 +555,7 @@ describe('v0.5.1 Round 10 hardening regressions', () => {
     )
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://primary.example' }),
     )
     triggerAppResetSync()
 

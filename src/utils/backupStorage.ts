@@ -7,6 +7,7 @@ import {
   isValidRefreshInterval,
   loadSettingsStrict,
   resolveEffectiveApiOrigin,
+  resolveStrictApiDestination,
   sanitizeApiBase,
   type Settings,
 } from '@/utils/settings'
@@ -464,6 +465,72 @@ function mergePartialFavoritesCategories(
   return [...nextStops, ...nextRoutes]
 }
 
+/**
+ * Shared GPS consent finalization policy enforced identically across V1 and V2 backups:
+ * - Imports NEVER create, elevate (pending/denied -> granted), or rebind a GPS grant.
+ * - An existing local grant is preserved ONLY when it is explicitly bound to a strictly
+ *   resolved destination origin that matches the post-import destination AND the backup
+ *   did not explicitly revoke it.
+ * - Unbound grants, cross-origin grants, or imports with unreadable/invalid settings
+ *   downgrade safely to `'denied'` with an incremented persisted `gpsConsentRev`.
+ */
+function finalizeBackupConsentPolicy(
+  coerced: UserPrefs,
+  currentPrefs: UserPrefs,
+  nextSettings: Settings | null,
+): UserPrefs {
+  let finalDestOrigin: string | null = null
+  if (nextSettings !== null) {
+    const rawBuildBase = import.meta.env.VITE_API_BASE_URL
+    const invalidBuildDefault =
+      !nextSettings.apiBase &&
+      typeof rawBuildBase === 'string' &&
+      rawBuildBase.trim() !== '' &&
+      !isValidApiBaseInput(rawBuildBase)
+    if (!invalidBuildDefault) {
+      finalDestOrigin = resolveEffectiveApiOrigin(nextSettings.apiBase)
+    }
+  } else {
+    const strictDest = resolveStrictApiDestination()
+    if (strictDest.ok) {
+      finalDestOrigin = strictDest.origin
+    }
+  }
+
+  const existingGrantAuthorized =
+    finalDestOrigin !== null &&
+    currentPrefs.gpsConsent === 'granted' &&
+    typeof currentPrefs.gpsConsentOrigin === 'string' &&
+    currentPrefs.gpsConsentOrigin.trim() !== '' &&
+    currentPrefs.gpsConsentOrigin === finalDestOrigin
+
+  let finalGpsConsent: UserPrefs['gpsConsent']
+  if (coerced.gpsConsent === 'granted') {
+    // Only preserve an already-authorized local grant for the exact same strictly resolved origin.
+    finalGpsConsent = existingGrantAuthorized ? 'granted' : 'denied'
+  } else {
+    finalGpsConsent =
+      coerced.onboardingCompleted && coerced.gpsConsent === 'pending'
+        ? 'denied'
+        : coerced.gpsConsent
+  }
+
+  const finalOrigin = finalGpsConsent === 'granted' && finalDestOrigin ? finalDestOrigin : undefined
+  const baseConsentRev =
+    typeof currentPrefs.gpsConsentRev === 'number' && Number.isFinite(currentPrefs.gpsConsentRev)
+      ? Math.floor(currentPrefs.gpsConsentRev)
+      : 0
+  const consentTransitioned =
+    finalGpsConsent !== currentPrefs.gpsConsent || finalOrigin !== currentPrefs.gpsConsentOrigin
+
+  return {
+    ...coerced,
+    gpsConsent: finalGpsConsent,
+    gpsConsentOrigin: finalOrigin,
+    gpsConsentRev: consentTransitioned ? baseConsentRev + 1 : baseConsentRev,
+  }
+}
+
 export function validateV2BackupPayload(
   parsed: Record<string, unknown>,
   currentPrefs: UserPrefs,
@@ -559,12 +626,6 @@ export function validateV2BackupPayload(
   }
 
   let nextSettings: Settings | null = null
-  let apiOriginChanged = false
-  let existingApiBaseForOrigin = ''
-  const existingSettingsPre = loadSettingsStrict()
-  if (existingSettingsPre.status === 'ok') {
-    existingApiBaseForOrigin = existingSettingsPre.settings.apiBase
-  }
   if (parsed.settings !== undefined) {
     if (!isPlainObject(parsed.settings)) return { ok: false }
     const s = parsed.settings
@@ -587,6 +648,9 @@ export function validateV2BackupPayload(
       if (existingSettingsRes.status === 'error') {
         return { ok: false, storageError: true }
       }
+      if (existingSettingsRes.status === 'invalid_api_base' && s.apiBase === undefined) {
+        return { ok: false, storageError: true }
+      }
       const existingSettings = existingSettingsRes.settings
       const nextApiBase =
         typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : existingSettings.apiBase
@@ -598,9 +662,6 @@ export function validateV2BackupPayload(
             : existingSettings.refreshInterval,
         autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : existingSettings.autoLocate,
       }
-      apiOriginChanged =
-        resolveEffectiveApiOrigin(nextApiBase) !==
-        resolveEffectiveApiOrigin(existingSettings.apiBase)
     }
   }
 
@@ -668,24 +729,7 @@ export function validateV2BackupPayload(
       ? parsed.metadata.appVersion
       : null
 
-  // Never silently transfer existing, imported, or legacy-pending GPS authorization to a
-  // different API origin; require fresh explicit in-app consent after the API endpoint changes.
-  const effectiveApiBaseAfterImport =
-    nextSettings !== null ? nextSettings.apiBase : existingApiBaseForOrigin
-  const resolvedImportOrigin = resolveEffectiveApiOrigin(effectiveApiBaseAfterImport)
-  const baseConsentRev =
-    typeof currentPrefs.gpsConsentRev === 'number' && Number.isFinite(currentPrefs.gpsConsentRev)
-      ? currentPrefs.gpsConsentRev
-      : 0
-  const finalGpsConsent: UserPrefs['gpsConsent'] =
-    apiOriginChanged && coerced.gpsConsent !== 'denied' ? 'denied' : coerced.gpsConsent
-  const consentTransitioned = finalGpsConsent !== currentPrefs.gpsConsent || apiOriginChanged
-  const finalCoerced: UserPrefs = {
-    ...coerced,
-    gpsConsent: finalGpsConsent,
-    gpsConsentOrigin: finalGpsConsent === 'granted' ? resolvedImportOrigin : undefined,
-    gpsConsentRev: consentTransitioned ? baseConsentRev + 1 : baseConsentRev,
-  }
+  const finalCoerced = finalizeBackupConsentPolicy(coerced, currentPrefs, nextSettings)
 
   return {
     ok: true,
@@ -731,9 +775,11 @@ export function validateV1BackupPayload(
     )
   }
 
+  const finalCoerced = finalizeBackupConsentPolicy(coerced, currentPrefs, null)
+
   return {
     ok: true,
-    coerced,
+    coerced: finalCoerced,
     nextFavorites,
   }
 }

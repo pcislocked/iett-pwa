@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useRef } from 'react'
 import type { BusPosition, NearbyStop } from '@/api/client'
 import { useTranslation } from 'react-i18next'
 import { formatPlate } from '@/utils/plateUtils'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 export interface MapEntityPickerProps {
   buses: BusPosition[]
@@ -16,16 +17,13 @@ type EntityFilter = 'all' | 'stops' | 'buses'
 export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectStop, onClose }: MapEntityPickerProps) {
   const { t } = useTranslation()
   const [filter, setFilter] = useState<EntityFilter>('all')
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onClose])
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: closeBtnRef,
+    onEscape: onClose,
+  })
 
   const totalCount = buses.length + stops.length
 
@@ -41,10 +39,13 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="absolute bottom-24 left-4 right-4 z-[1100]"
+      data-dpad-escape-trap="true"
+      className="absolute bottom-24 left-4 right-4 z-[1100] focus:outline-none"
     >
       <div className="bg-surface-card border border-surface-border rounded-2xl shadow-2xl overflow-hidden max-h-[380px] flex flex-col">
         
@@ -60,6 +61,7 @@ export default function MapEntityPicker({ buses, stops, onSelectBus, onSelectSto
               </h3>
             </div>
             <button
+              ref={closeBtnRef}
               onClick={onClose}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center text-text-muted hover:text-text-primary p-2 -mr-2 transition-colors cursor-pointer"
               aria-label={t('common.close', 'Kapat')}

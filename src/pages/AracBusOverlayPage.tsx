@@ -23,8 +23,8 @@ import { StopTimebar } from '@/components/StopTimebar'
 import TimestampInfoModal from '@/components/TimestampInfoModal'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { formatPlate } from '@/utils/plateUtils'
-import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
-import { resolveStrictApiDestination } from '@/utils/settings'
+import { getResetGeneration, subscribeAppReset, subscribeStorageChange } from '@/utils/appResetBus'
+import { SETTINGS_KEY, resolveStrictApiDestination } from '@/utils/settings'
 
 type ViewState =
   | 'booting'
@@ -151,6 +151,27 @@ export default function AracBusOverlayPage() {
   const flowGenRef = useRef(0)
   const hasStartedFlowRef = useRef(false)
   const lastKapinoRef = useRef<string | undefined>(undefined)
+  const activeFlowOriginRef = useRef<string | null>(null)
+  const challengeOriginRef = useRef<string | null>(null)
+
+  const handleOriginChangedAbort = useCallback(() => {
+    flowGenRef.current += 1
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    activeFlowOriginRef.current = null
+    challengeOriginRef.current = null
+    if (kapino) clearAracSession(kapino)
+    setCaptchaId(null)
+    setCaptchaImage(null)
+    setManualAnswer('')
+    setInlineWarning(null)
+    setFatalError(
+      t('arac.endpointChanged', {
+        defaultValue: 'Sunucu adresi değişti. Lütfen yeniden deneyin.',
+      }),
+    )
+    setViewState('error')
+  }, [kapino, t])
 
   useEffect(() => {
     aliveRef.current = true
@@ -158,6 +179,8 @@ export default function AracBusOverlayPage() {
       flowGenRef.current += 1
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
+      activeFlowOriginRef.current = null
+      challengeOriginRef.current = null
       if (kapino) clearAracSession(kapino)
       setProfile(null)
       setMissionsData(null)
@@ -170,17 +193,29 @@ export default function AracBusOverlayPage() {
       setFatalError(null)
       setViewState('reset')
     })
+    const unsubStorage = subscribeStorageChange((e) => {
+      if (e.key !== SETTINGS_KEY && e.key !== null) return
+      const trackedOrigin = activeFlowOriginRef.current ?? challengeOriginRef.current
+      if (!trackedOrigin) return
+      const curDest = resolveStrictApiDestination()
+      if (!curDest.ok || curDest.origin !== trackedOrigin) {
+        handleOriginChangedAbort()
+      }
+    })
     return () => {
       aliveRef.current = false
       flowGenRef.current += 1
       unsubReset()
+      unsubStorage()
       abortControllerRef.current?.abort()
       abortControllerRef.current = null
+      activeFlowOriginRef.current = null
+      challengeOriginRef.current = null
       // Reset flow-start guards on unmount so React StrictMode remounts restart cleanly.
       hasStartedFlowRef.current = false
       lastKapinoRef.current = undefined
     }
-  }, [kapino])
+  }, [kapino, handleOriginChangedAbort])
 
   useEffect(() => {
     if (!lastFetchTime || viewState !== 'ready') {
@@ -197,20 +232,38 @@ export default function AracBusOverlayPage() {
     return () => clearInterval(interval)
   }, [lastFetchTime, viewState])
 
-  const fetchCaptcha = useCallback(async (signal?: AbortSignal, expectedFlowGen?: number, expectedResetGen?: number) => {
-    const challenge = await api.arac.captcha({ signal })
-    if (
-      !aliveRef.current ||
-      signal?.aborted ||
-      (expectedFlowGen !== undefined && flowGenRef.current !== expectedFlowGen) ||
-      (expectedResetGen !== undefined && getResetGeneration() !== expectedResetGen)
-    ) {
+  const fetchCaptcha = useCallback(
+    async (
+      expectedOrigin: string,
+      signal?: AbortSignal,
+      expectedFlowGen?: number,
+      expectedResetGen?: number,
+    ) => {
+      const challenge = await api.arac.captcha({
+        signal,
+        expectedOrigin,
+        skipOriginFallback: true,
+      })
+      const curDest = resolveStrictApiDestination()
+      if (
+        !aliveRef.current ||
+        signal?.aborted ||
+        (expectedFlowGen !== undefined && flowGenRef.current !== expectedFlowGen) ||
+        (expectedResetGen !== undefined && getResetGeneration() !== expectedResetGen)
+      ) {
+        return challenge
+      }
+      if (!curDest.ok || curDest.origin !== expectedOrigin) {
+        handleOriginChangedAbort()
+        return null
+      }
+      challengeOriginRef.current = expectedOrigin
+      setCaptchaId(challenge.captchaId)
+      setCaptchaImage(challenge.captchaImageBase64)
       return challenge
-    }
-    setCaptchaId(challenge.captchaId)
-    setCaptchaImage(challenge.captchaImageBase64)
-    return challenge
-  }, [])
+    },
+    [handleOriginChangedAbort],
+  )
 
   const fetchBusData = useCallback(async (
     credentials: AracSessionCredentials,
@@ -231,6 +284,12 @@ export default function AracBusOverlayPage() {
       ) {
         return
       }
+      const curDest = resolveStrictApiDestination()
+      if (!curDest.ok || (credentials.apiOrigin && curDest.origin !== credentials.apiOrigin)) {
+        handleOriginChangedAbort()
+        return
+      }
+      activeFlowOriginRef.current = curDest.origin
       setProfile(res.profile)
       setMissionsData(res.missions)
       setServerTime(res.server_time ?? null)
@@ -241,7 +300,7 @@ export default function AracBusOverlayPage() {
     } catch (err) {
       throw err // handled by startFlow or submitManualCaptcha
     }
-  }, [kapino])
+  }, [kapino, handleOriginChangedAbort])
 
   const startFlow = useCallback(async (forceReconnect = false) => {
     abortControllerRef.current?.abort()
@@ -263,6 +322,8 @@ export default function AracBusOverlayPage() {
     }
     const startDest = resolveStrictApiDestination()
     if (!startDest.ok) {
+      activeFlowOriginRef.current = null
+      challengeOriginRef.current = null
       setViewState('error')
       setFatalError(
         t('arac.invalidApiEndpoint', {
@@ -272,6 +333,10 @@ export default function AracBusOverlayPage() {
       return
     }
     const startOrigin = startDest.origin
+    activeFlowOriginRef.current = startOrigin
+    challengeOriginRef.current = null
+    setCaptchaId(null)
+    setCaptchaImage(null)
     const isOriginCurrent = () => {
       const cur = resolveStrictApiDestination()
       return cur.ok && cur.origin === startOrigin
@@ -299,6 +364,10 @@ export default function AracBusOverlayPage() {
         return
       } catch (error) {
         if (isStale()) return
+        if (!isOriginCurrent()) {
+          handleOriginChangedAbort()
+          return
+        }
         if (hasSessionError(error)) {
           clearAracSession(kapino)
           setInlineWarning(t('arac.sessionExpired', { defaultValue: 'Oturum süresi doldu. Yeniden captcha akışı başlatılıyor.' }))
@@ -312,8 +381,12 @@ export default function AracBusOverlayPage() {
     
     // Fallback if no valid session: fetch captcha and auto-submit if possible
     try {
-      const challenge = await fetchCaptcha(signal, myFlowGen, startResetGen)
-      if (isStale() || !isOriginCurrent()) return
+      const challenge = await fetchCaptcha(startOrigin, signal, myFlowGen, startResetGen)
+      if (isStale() || !challenge) return
+      if (!isOriginCurrent()) {
+        handleOriginChangedAbort()
+        return
+      }
       
       if (challenge.suggestedAnswer) {
         setViewState('manual-submitting') // Show loading while auto-submitting
@@ -322,9 +395,13 @@ export default function AracBusOverlayPage() {
           try {
             const currentChallenge = attempt === 0
               ? challenge
-              : await fetchCaptcha(signal, myFlowGen, startResetGen) // 2. denemede yeni captcha al
+              : await fetchCaptcha(startOrigin, signal, myFlowGen, startResetGen) // 2. denemede yeni captcha al
       
-            if (isStale() || !isOriginCurrent()) return
+            if (isStale() || !currentChallenge) return
+            if (!isOriginCurrent()) {
+              handleOriginChangedAbort()
+              return
+            }
             const answer = currentChallenge.suggestedAnswer
             if (!answer) break // OCR başarısız, manual'e düş
       
@@ -334,7 +411,11 @@ export default function AracBusOverlayPage() {
               kapino,
             }, { signal, expectedOrigin: startOrigin })
             // Verify mount, cancellation, flow ownership, origin, and reset generation BEFORE writing sessionStorage
-            if (isStale() || !isOriginCurrent()) return
+            if (isStale()) return
+            if (!isOriginCurrent()) {
+              handleOriginChangedAbort()
+              return
+            }
             const credentials = saveAracSession(
               {
                 sessionId: created.sessionId,
@@ -344,8 +425,10 @@ export default function AracBusOverlayPage() {
               kapino,
               startOrigin,
             )
-            if (isStale() || !isOriginCurrent()) {
+            if (isStale()) return
+            if (!isOriginCurrent()) {
               clearAracSession(kapino)
+              handleOriginChangedAbort()
               return
             }
             await fetchBusData(
@@ -356,23 +439,41 @@ export default function AracBusOverlayPage() {
             )
             return // Başarılı, çık
           } catch (err) {
-            if (isStale() || (err instanceof Error && err.name === 'AbortError')) return
+            if (isStale()) return
+            if (!isOriginCurrent()) {
+              handleOriginChangedAbort()
+              return
+            }
+            if (err instanceof Error && err.name === 'AbortError') return
             // Devam et, bir sonraki denemeye geç
           }
         }
         if (isStale()) return
+        if (!isOriginCurrent()) {
+          handleOriginChangedAbort()
+          return
+        }
         setInlineWarning(t('arac.autoCaptchaFailed', { defaultValue: 'Otomatik doğrulama başarısız oldu, lütfen manuel girin.' }))
       }
       
       if (isStale()) return
+      if (!isOriginCurrent()) {
+        handleOriginChangedAbort()
+        return
+      }
       setManualAnswer('')
       setViewState('manual-required')
     } catch (error) {
-      if (isStale() || (error instanceof Error && error.name === 'AbortError')) return
+      if (isStale()) return
+      if (!isOriginCurrent()) {
+        handleOriginChangedAbort()
+        return
+      }
+      if (error instanceof Error && error.name === 'AbortError') return
       setViewState('error')
       setFatalError(errorText(error, t))
     }
-  }, [fetchBusData, fetchCaptcha, kapino, t])
+  }, [fetchBusData, fetchCaptcha, handleOriginChangedAbort, kapino, t])
 
   useEffect(() => {
     if (hasStartedFlowRef.current && lastKapinoRef.current === kapino) return
@@ -382,6 +483,8 @@ export default function AracBusOverlayPage() {
     setMissionsData(null)
     setCaptchaId(null)
     setCaptchaImage(null)
+    challengeOriginRef.current = null
+    activeFlowOriginRef.current = null
     setFatalError(null)
     setInlineWarning(null)
     void startFlow()
@@ -397,10 +500,27 @@ export default function AracBusOverlayPage() {
       setInlineWarning(t('arac.enterCaptcha', { defaultValue: 'Lütfen captcha yanıtını girin.' }))
       return
     }
-    if (!captchaId) {
+    if (!captchaId || !challengeOriginRef.current) {
       setInlineWarning(t('arac.captchaStale', { defaultValue: 'Captcha görseli güncel değil. Yeni captcha alın.' }))
       return
     }
+
+    const startDest = resolveStrictApiDestination()
+    if (!startDest.ok) {
+      handleOriginChangedAbort()
+      setFatalError(
+        t('arac.invalidApiEndpoint', {
+          defaultValue: 'Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.',
+        }),
+      )
+      return
+    }
+    if (challengeOriginRef.current !== startDest.origin) {
+      // Endpoint changed since this manual challenge was issued: discard challenge and recover cleanly
+      handleOriginChangedAbort()
+      return
+    }
+
     abortControllerRef.current?.abort()
     const myFlowGen = ++flowGenRef.current
     const startResetGen = getResetGeneration()
@@ -413,17 +533,8 @@ export default function AracBusOverlayPage() {
       flowGenRef.current !== myFlowGen ||
       getResetGeneration() !== startResetGen
 
-    const startDest = resolveStrictApiDestination()
-    if (!startDest.ok) {
-      setViewState('error')
-      setFatalError(
-        t('arac.invalidApiEndpoint', {
-          defaultValue: 'Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.',
-        }),
-      )
-      return
-    }
     const startOrigin = startDest.origin
+    activeFlowOriginRef.current = startOrigin
     const isOriginCurrent = () => {
       const cur = resolveStrictApiDestination()
       return cur.ok && cur.origin === startOrigin
@@ -439,7 +550,11 @@ export default function AracBusOverlayPage() {
         kapino: kapino!,
       }, { signal, expectedOrigin: startOrigin })
       // Verify mount, cancellation, flow ownership, origin, and reset generation BEFORE writing sessionStorage
-      if (isStale() || !isOriginCurrent()) return
+      if (isStale()) return
+      if (!isOriginCurrent()) {
+        handleOriginChangedAbort()
+        return
+      }
       const credentials = saveAracSession(
         {
           sessionId: created.sessionId,
@@ -449,8 +564,10 @@ export default function AracBusOverlayPage() {
         kapino!,
         startOrigin,
       )
-      if (isStale() || !isOriginCurrent()) {
+      if (isStale()) return
+      if (!isOriginCurrent()) {
         clearAracSession(kapino!)
+        handleOriginChangedAbort()
         return
       }
       await fetchBusData(
@@ -460,20 +577,42 @@ export default function AracBusOverlayPage() {
         startResetGen,
       )
     } catch (error) {
-      if (isStale() || (error instanceof Error && error.name === 'AbortError')) return
+      if (isStale()) return
+      if (!isOriginCurrent()) {
+        handleOriginChangedAbort()
+        return
+      }
+      if (error instanceof Error && error.name === 'AbortError') return
       setViewState('manual-required')
       setInlineWarning(t('arac.captchaFailed', { defaultValue: 'Captcha doğrulanamadı: {{error}}', error: errorText(error, t) }))
       try {
-        await fetchCaptcha(signal, myFlowGen, startResetGen)
+        await fetchCaptcha(startOrigin, signal, myFlowGen, startResetGen)
       } catch (captchaErr) {
-        if (isStale() || (captchaErr instanceof Error && captchaErr.name === 'AbortError')) return
+        if (isStale()) return
+        if (!isOriginCurrent()) {
+          handleOriginChangedAbort()
+          return
+        }
+        if (captchaErr instanceof Error && captchaErr.name === 'AbortError') return
         setViewState('error')
         setFatalError(errorText(captchaErr, t))
       }
     }
-  }, [captchaId, manualAnswer, fetchBusData, fetchCaptcha, kapino, t])
+  }, [captchaId, manualAnswer, fetchBusData, fetchCaptcha, handleOriginChangedAbort, kapino, t])
 
   const handleManualRefreshCaptcha = useCallback(async () => {
+    const startDest = resolveStrictApiDestination()
+    if (!startDest.ok) {
+      handleOriginChangedAbort()
+      setFatalError(
+        t('arac.invalidApiEndpoint', {
+          defaultValue: 'Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.',
+        }),
+      )
+      return
+    }
+    const startOrigin = startDest.origin
+    activeFlowOriginRef.current = startOrigin
     abortControllerRef.current?.abort()
     const myFlowGen = ++flowGenRef.current
     const startResetGen = getResetGeneration()
@@ -481,20 +620,25 @@ export default function AracBusOverlayPage() {
     abortControllerRef.current = controller
     setInlineWarning(null)
     try {
-      await fetchCaptcha(controller.signal, myFlowGen, startResetGen)
+      await fetchCaptcha(startOrigin, controller.signal, myFlowGen, startResetGen)
     } catch (error) {
       if (
         !aliveRef.current ||
         controller.signal.aborted ||
         flowGenRef.current !== myFlowGen ||
-        getResetGeneration() !== startResetGen ||
-        (error instanceof Error && error.name === 'AbortError')
+        getResetGeneration() !== startResetGen
       ) {
         return
       }
+      const curDest = resolveStrictApiDestination()
+      if (!curDest.ok || curDest.origin !== startOrigin) {
+        handleOriginChangedAbort()
+        return
+      }
+      if (error instanceof Error && error.name === 'AbortError') return
       setInlineWarning(errorText(error, t))
     }
-  }, [fetchCaptcha, t])
+  }, [fetchCaptcha, handleOriginChangedAbort, t])
 
   const amenities = useMemo(() => {
     if (!profile) return []

@@ -196,7 +196,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     mapState.animated = true
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     Object.defineProperty(navigator, 'geolocation', {
       configurable: true,
@@ -256,7 +256,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     mapState.animated = true
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
     const qc2 = createTestClient()
@@ -311,7 +311,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     )
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://primary.example' }),
     )
 
     Object.defineProperty(navigator, 'geolocation', {
@@ -399,7 +399,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
 
     // Another tab grants GPS -> stale draft MUST close automatically
     act(() => {
-      const grantedRaw = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' })
+      const grantedRaw = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
       localStorage.setItem('iett-prefs', grantedRaw)
       window.dispatchEvent(new StorageEvent('storage', { key: 'iett-prefs', newValue: grantedRaw }))
     })
@@ -413,7 +413,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     // H4: sessionStorage clear events and legacy reset broadcasts without prefsErased preserve unsaved denial.
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     const getCurrentPosition = vi.fn()
     Object.defineProperty(navigator, 'geolocation', {
@@ -486,7 +486,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     )
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
 
@@ -511,7 +511,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     // 2. Unreadable iett_settings fails closed for GPS-guarded requests without calling fetch
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
     const origGetItem = Storage.prototype.getItem
@@ -568,7 +568,7 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     // and selected stops expose aria-current, data-selected, and non-color selection indicator.
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     const origGetItem = Storage.prototype.getItem
     let failNextPrefsRead = false

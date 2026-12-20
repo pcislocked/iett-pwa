@@ -236,7 +236,14 @@ export default function Home() {
   const [recents] = useRecentSearches()
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
-  const { location, isGpsLocation, locationOrigin, loading: gpsLoading, requestLocation } = useLocationManager()
+  const {
+    location,
+    isGpsLocation,
+    locationOrigin,
+    locationConsentRev,
+    loading: gpsLoading,
+    requestLocation,
+  } = useLocationManager()
   const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
@@ -255,10 +262,23 @@ export default function Home() {
     // page-level preference read failure can NEVER strip GPS dispatch guards from a real fix.
     const isGpsDerived = isGpsLocation
     const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
+    const expectedConsentRev = isGpsDerived ? (locationConsentRev ?? undefined) : undefined
     // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
-    // unnotified cross-tab revocation, origin change, or factory reset never resends old GPS.
+    // unnotified cross-tab revocation, origin change, revision bump, or reset never resends old GPS.
     if (isGpsDerived) {
-      const liveStatus = reconcileLiveConsentStatus('granted', startedWithStoredKey, expectedOrigin)
+      if (!expectedOrigin || expectedConsentRev === undefined) {
+        nearbyAbortRef.current?.abort()
+        setNearbyStops([])
+        setApiLoading(false)
+        setApiError(null)
+        return
+      }
+      const liveStatus = reconcileLiveConsentStatus(
+        'granted',
+        startedWithStoredKey,
+        expectedOrigin,
+        expectedConsentRev,
+      )
       if (liveStatus === 'storage_error') {
         nearbyAbortRef.current?.abort()
         setNearbyStops([])
@@ -284,7 +304,11 @@ export default function Home() {
       ...(isGpsDerived
         ? {
             beforeDispatch: (targetOrigin) =>
-              authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+              authorizeGpsDispatch(
+                startedWithStoredKey,
+                expectedOrigin ?? targetOrigin,
+                expectedConsentRev,
+              ),
           }
         : {}),
     })
@@ -317,7 +341,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location, isGpsLocation, locationOrigin, t])
+  }, [location, isGpsLocation, locationOrigin, locationConsentRev, t])
 
   useEffect(() => {
     fetchNearby()
@@ -768,9 +792,11 @@ export default function Home() {
       {!isKiosk && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending' && (
         <WelcomeOnboardingModal
           onGrantGps={(guard) => {
-            if (completeOnboardingWithConsent('granted', guard)) {
+            const ok = completeOnboardingWithConsent('granted', guard)
+            if (ok) {
               requestLocation()
             }
+            return ok
           }}
           onUseMockLocation={(guard) => {
             completeOnboardingWithConsent('denied', guard)

@@ -289,7 +289,7 @@ describe('v0.5.1 Round 12 Hardening Regressions', () => {
     mapState.animated = true
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
 
@@ -589,7 +589,7 @@ describe('v0.5.1 Round 12 Hardening Regressions', () => {
       SETTINGS_KEY,
       JSON.stringify({ apiBase: '//evil-protocol-relative.example', refreshInterval: 20, autoLocate: false }),
     )
-    expect(loadSettingsStrict().status).toBe('error')
+    expect(loadSettingsStrict().status).toBe('invalid_api_base')
     expect(resolveStrictApiDestination().ok).toBe(false)
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
@@ -668,9 +668,9 @@ describe('v0.5.1 Round 12 Hardening Regressions', () => {
   it('queued_deny_regrant_invalidates_existing_gps_tokens', async () => {
     // M1: Rapid cross-tab deny -> regrant before StorageEvent runs must still bump consentGeneration
     // and invalidate existing GPS ephemeral handoff tokens.
-    const initialGranted = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' })
+    const initialGranted = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
     const deniedRaw = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'denied' })
-    const regrantedRaw = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' })
+    const regrantedRaw = JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin })
     localStorage.setItem('iett-prefs', initialGranted)
     triggerAppResetSync()
 
@@ -709,7 +709,7 @@ describe('v0.5.1 Round 12 Hardening Regressions', () => {
     mapState.animated = false
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
 
@@ -872,7 +872,7 @@ describe('v0.5.1 Round 12 Hardening Regressions', () => {
     // 3. Home distinguishes consent-storage failure from empty results with recoverable alert
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin }),
     )
     triggerAppResetSync()
     let throwPrefsRead = false

@@ -38,12 +38,15 @@ export function clampRefreshInterval(val: unknown): number {
 export type SettingsReadResult =
   | { status: 'missing'; settings: Settings }
   | { status: 'ok'; settings: Settings }
+  | { status: 'invalid_api_base'; settings: Settings; rawApiBase: string }
   | { status: 'error' }
 
 /**
  * Strictly read persisted settings for read-modify-write paths (partial saves & partial imports).
- * Distinguishes missing, valid, and unreadable/corrupt storage so transient read failures never
- * overwrite existing apiBase or autoLocate values with defaults.
+ * Distinguishes missing, valid, invalid-endpoint content, and unreadable/corrupt storage so:
+ * - transient read failures never overwrite existing settings with defaults,
+ * - malformed explicit apiBase values fail closed for strict dispatch yet remain repairable
+ *   through Settings while preserving other readable settings.
  */
 export function loadSettingsStrict(): SettingsReadResult {
   let raw: string | null = null
@@ -61,19 +64,27 @@ export function loadSettingsStrict(): SettingsReadResult {
       return { status: 'error' }
     }
     const rec = parsed as Partial<Settings>
-    // Distinguish absent/empty apiBase from malformed explicit values so invalid persisted
-    // endpoints never silently fall back to build-time or same-origin GPS destinations.
+    const baseSettings: Settings = {
+      ...DEFAULT_SETTINGS,
+      ...rec,
+      apiBase: '',
+      refreshInterval: clampRefreshInterval(rec.refreshInterval),
+      autoLocate: Boolean(rec.autoLocate),
+    }
+    // Distinguish malformed explicit apiBase from storage access failures so strict dispatch
+    // still fails closed while Settings can surface and explicitly replace the bad endpoint.
     if (rec.apiBase !== undefined && !isValidApiBaseInput(rec.apiBase)) {
-      return { status: 'error' }
+      return {
+        status: 'invalid_api_base',
+        settings: baseSettings,
+        rawApiBase: typeof rec.apiBase === 'string' ? rec.apiBase : String(rec.apiBase),
+      }
     }
     return {
       status: 'ok',
       settings: {
-        ...DEFAULT_SETTINGS,
-        ...rec,
+        ...baseSettings,
         apiBase: sanitizeApiBase(rec.apiBase ?? ''),
-        refreshInterval: clampRefreshInterval(rec.refreshInterval),
-        autoLocate: Boolean(rec.autoLocate),
       },
     }
   } catch {
@@ -176,7 +187,7 @@ export type StrictApiDestination =
  */
 export function resolveStrictApiDestination(pageOrigin?: string): StrictApiDestination {
   const res = loadSettingsStrict()
-  if (res.status === 'error') {
+  if (res.status === 'error' || res.status === 'invalid_api_base') {
     return { ok: false }
   }
   const runtimeBase = res.settings.apiBase

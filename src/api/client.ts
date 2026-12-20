@@ -198,7 +198,14 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
     const userSignal = fetchInit.signal ?? undefined
     const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, REQUEST_TIMEOUT_MS)
     try {
-      const requestInit = finalSignal ? { ...fetchInit, signal: finalSignal } : fetchInit
+      // Force redirect: 'error' AFTER merging caller options for all strict-origin requests
+      // so HTTP 3xx redirects cannot forward GPS coordinates, vehicle session headers, or POST bodies
+      // to an unauthorized destination or bypass beforeDispatch.
+      const requestInit: RequestInit = {
+        ...fetchInit,
+        ...(finalSignal ? { signal: finalSignal } : {}),
+        ...(requiresStrictOrigin ? { redirect: 'error' as const } : {}),
+      }
       const res = await fetch(url, requestInit)
       if (!res.ok) {
         const text = await res.text().catch(() => '')
@@ -245,8 +252,8 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
           throw createDispatchGuardError()
         }
         // Never redirect GPS-guarded or credential-bearing requests to a different page origin
-        // when the authorized cross-origin API endpoint experiences a network failure.
-        if (requiresStrictOrigin && configuredOrigin !== pageOrigin) {
+        // (or bypass explicit skipOriginFallback) when the configured destination fails.
+        if (init?.skipOriginFallback || (requiresStrictOrigin && configuredOrigin !== pageOrigin)) {
           throw error
         }
         return await execute(path, pageOrigin)
@@ -584,7 +591,11 @@ export const api = {
   },
   arac: {
     suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string; source?: 'arac' | 'cache' }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
-    captcha: (init?: RequestInit) => post<AracCaptchaResponse>('/v1/arac/session/captcha', undefined, init),
+    captcha: (init?: ApiRequestInit) =>
+      post<AracCaptchaResponse>('/v1/arac/session/captcha', undefined, {
+        ...init,
+        skipOriginFallback: true,
+      }),
     createSession: (payload: AracSessionCreateRequest, init?: ApiRequestInit) =>
       post<AracSessionCreateResponse>('/v1/arac/session/create', payload, {
         ...init,

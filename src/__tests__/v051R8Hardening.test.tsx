@@ -122,7 +122,7 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
   it('unchanged_rounded_gps_picker_center_expires_on_revocation', async () => {
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', nearbyRadius: 1100, nearbyMax: 16 }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, nearbyRadius: 1100, nearbyMax: 16 }),
     )
 
     Object.defineProperty(navigator, 'geolocation', {
@@ -199,7 +199,7 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
     )
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: 'https://primary.example.com' }),
     )
 
     const fetchMock = vi.fn().mockImplementationOnce(async () => {
@@ -245,7 +245,7 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
     // Part A: Stale in-memory granted hook + unnotified remote denial + throwing getItem
     localStorage.setItem(
       'iett-prefs',
-      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', homeCompactMode: false }),
+      JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted', gpsConsentOrigin: window.location.origin, homeCompactMode: false }),
     )
     const { result } = renderHook(() => useUserPrefs())
     expect(result.current.prefs.gpsConsent).toBe('granted')
@@ -349,7 +349,7 @@ describe('v0.5.1 Astra R8 Hardening Regressions', () => {
     // Another tab wipes everything, then writes fresh granted preferences (leaving favorites & recents absent)
     const freshPrefs = JSON.stringify({
       onboardingCompleted: true,
-      gpsConsent: 'granted',
+      gpsConsent: 'granted', gpsConsentOrigin: window.location.origin,
       homeCompactMode: true,
     })
     localStorage.removeItem('iett-prefs')
