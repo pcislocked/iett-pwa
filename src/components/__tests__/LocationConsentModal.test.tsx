@@ -37,6 +37,14 @@ describe('LocationConsentModal', () => {
     expect(onConfirm).toHaveBeenCalledOnce()
   })
 
+  it('explains a failed GPS save and leaves both choices available', () => {
+    render(<LocationConsentModal onConfirm={() => false} onDismiss={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'GPS Konumumu Kullan' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('kaydedilemedi')
+    expect(screen.getByRole('button', { name: 'GPS Konumumu Kullan' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'İzin Verme' })).toBeEnabled()
+  })
+
   it('calls onDismiss when secondary button is clicked and confirmed', () => {
     const onDismiss = vi.fn()
     render(<LocationConsentModal onConfirm={vi.fn()} onDismiss={onDismiss} />)

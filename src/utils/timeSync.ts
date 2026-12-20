@@ -2,6 +2,21 @@ import { api } from '@/api/client'
 
 let cachedServerOffsetMs: number | null = null
 let syncPromise: Promise<number | null> | null = null
+let lastSampleAt: number | null = null
+
+/** Reuse the timestamp from a live Home response, never a cached React Query value. */
+export function recordBundleTime(timestamp: number | undefined, sent: number, received: number) {
+  const rtt = received - sent
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0 ||
+      rtt < 0 || rtt > 3000 || (lastSampleAt !== null && sent < lastSampleAt && received >= lastSampleAt)) return
+  cachedServerOffsetMs = Math.round(timestamp - (sent + rtt / 2))
+  lastSampleAt = received
+}
+
+export function syncIfStale() {
+  const age = lastSampleAt === null ? Infinity : Date.now() - lastSampleAt
+  if (age < 0 || age > 30_000) void syncServerTime()
+}
 
 /**
  * Synchronize server clock using SNTP midpoint algorithm.
@@ -51,7 +66,9 @@ export async function syncServerTime(init?: RequestInit): Promise<number | null>
       const clientMidpoint = t0 + rtt / 2
       const offset = Math.round(serverEpochMs - clientMidpoint)
 
+      if (lastSampleAt !== null && lastSampleAt > t0 && lastSampleAt <= t1) return cachedServerOffsetMs
       cachedServerOffsetMs = offset
+      lastSampleAt = t1
       return offset
     } catch (err) {
       console.warn('Failed to sync server time:', err)
@@ -70,5 +87,6 @@ export function getServerOffsetMs(): number | null {
 
 export function resetServerOffsetForTesting(): void {
   cachedServerOffsetMs = null
+  lastSampleAt = null
   syncPromise = null
 }

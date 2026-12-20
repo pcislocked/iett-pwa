@@ -17,6 +17,7 @@
 /* Dark — default, mirrors existing design */
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --color-bg:            #0a0a0f;
   --color-surface:       #111118;
   --color-surface-card:  #16161e;
@@ -33,9 +34,10 @@
 
 /* AMOLED — true black */
 [data-theme="amoled"] {
+  color-scheme: dark;
   --color-bg:            #000000;
   --color-surface:       #000000;
-  --color-surface-card:  #0a0a0a;
+  --color-surface-card:  #000000;
   --color-surface-muted: #111111;
   --color-border:        #1a1a1a;
   --color-text-1:        #ffffff;
@@ -49,6 +51,7 @@
 
 /* Light */
 [data-theme="light"] {
+  color-scheme: light;
   --color-bg:            #f8fafc;
   --color-surface:       #ffffff;
   --color-surface-card:  #ffffff;
@@ -131,6 +134,28 @@
 
 @layer components {
   .page-container { @apply w-full max-w-2xl mx-auto; }
+  .settings-page {
+    --settings-accent: #77caff;
+    --color-danger: #f87171;
+    --color-text-3: var(--color-text-2);
+    background: var(--color-bg);
+  }
+  [data-theme="dark"] .settings-page {
+    --color-bg: #151e27;
+    --color-surface-card: #1d2733;
+    --color-surface-muted: #2a3848;
+    --color-border: #354556;
+    --color-text-1: #ffffff;
+    --color-text-2: #a4b5c6;
+  }
+  [data-theme="light"] .settings-page {
+    --settings-accent: #066ba7;
+    --color-danger: #b91c1c;
+    --color-bg: #eef2f6;
+  }
+  .settings-group { @apply rounded-2xl bg-surface-card; }
+  [data-theme="amoled"] .settings-group { @apply ring-1 ring-inset ring-surface-border; }
+  .settings-heading { @apply text-sm font-semibold; color: var(--settings-accent); }
   .metro-tilt { transition: transform 100ms ease-out; }
   .metro-tilt:active { transform: scale(0.97) perspective(400px) rotateX(2deg); }
   .metro-row { @apply flex items-center gap-4 px-4 py-3.5 border-b border-surface-border metro-tilt; }
@@ -285,20 +310,20 @@
   to { transform: translate3d(0, 0, 0); }
 }
 @keyframes iettSlideOutLeft {
-  from { transform: translate3d(0, 0, 0); opacity: 1; }
-  to { transform: translate3d(-24%, 0, 0); opacity: 0.72; }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-24%, 0, 0); }
 }
 @keyframes iettSlideInLeft {
-  from { transform: translate3d(-24%, 0, 0); opacity: 0.72; }
-  to { transform: translate3d(0, 0, 0); opacity: 1; }
+  from { transform: translate3d(-24%, 0, 0); }
+  to { transform: translate3d(0, 0, 0); }
 }
 @keyframes iettSlideOutRight {
   from { transform: translate3d(0, 0, 0); }
   to { transform: translate3d(100%, 0, 0); }
 }
 
-.anim-fade-in { animation: iettFadeIn 240ms ease-out both; }
-.anim-fade-out { animation: iettFadeOut 240ms ease-out both; }
+.anim-fade-in { animation: iettFadeIn 180ms ease-out both; }
+.anim-fade-out { animation: iettFadeOut 180ms ease-out both; }
 .anim-slide-in-right { animation: iettSlideInRight 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .anim-slide-out-left { animation: iettSlideOutLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .anim-slide-in-left { animation: iettSlideInLeft 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }

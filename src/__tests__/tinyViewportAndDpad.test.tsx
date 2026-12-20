@@ -275,18 +275,21 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
         unmount()
       }
 
-      // Verify Settings switch toggles hideBottomBar
+      // The compact layout must not overwrite the user's visibility preference.
       render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={['/', '/settings']} initialIndex={1}>
-            <SettingsPage />
+          <MemoryRouter initialEntries={['/', '/settings/appearance']} initialIndex={1}>
+            <Routes>
+              <Route path="/settings/:section" element={<SettingsPage />} />
+            </Routes>
           </MemoryRouter>
         </QueryClientProvider>,
       )
-      const toggle = screen.getByRole('switch', { name: /Alt Gezinme Çubuğunu Gizle/i })
-      expect(toggle).toHaveAttribute('aria-checked', 'false')
-      fireEvent.click(toggle)
+      const toggle = screen.getByRole('switch', { name: 'Alt Gezinme Çubuğunu Göster' })
       expect(toggle).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute('aria-checked', 'false')
+      expect(JSON.parse(localStorage.getItem('iett-prefs') || '{}').hideBottomBar).toBe(true)
     })
   })
 

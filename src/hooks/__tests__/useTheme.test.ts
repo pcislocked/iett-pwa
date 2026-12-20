@@ -53,4 +53,20 @@ describe('useTheme hook', () => {
     expect(result.current.theme).toBe('light')
     expect(document.documentElement.getAttribute('data-theme')).toBe('light')
   })
+
+  it('keeps the board override on lazy mount and cross-tab preference updates', () => {
+    const root = document.documentElement
+    root.dataset.theme = root.dataset.boardTheme = 'light'
+    try {
+      renderHook(() => useTheme())
+      expect(root.classList.contains('dark')).toBe(false)
+      act(() => { window.dispatchEvent(new StorageEvent('storage', {
+        key: 'iett-pwa-theme', newValue: 'dark',
+      })) })
+      expect(root.dataset.theme).toBe('light')
+      expect(root.classList.contains('dark')).toBe(false)
+    } finally {
+      delete root.dataset.boardTheme
+    }
+  })
 })

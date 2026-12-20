@@ -1,12 +1,17 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PinnedStopRow from '@/components/PinnedStopRow'
+import AppLogo from '@/components/AppLogo'
 import { PINNED_STOPS_MAX, useUserPrefs, type PinnedStop } from '@/hooks/useUserPrefs'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
-import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
+import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse, type RouteMetadata } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import LocationConsentModal from '@/components/LocationConsentModal'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
+import { triggerHaptic } from '@/utils/haptics'
 import { useLocationManager } from '@/hooks/useLocationManager'
+import { useHomeBundle } from '@/hooks/useHomeBundle'
+import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 import { etaTextClass } from '@/utils/etaColor'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useGlobalNotices } from '@/hooks/useGlobalNotices'
@@ -19,11 +24,15 @@ import { useQuery } from '@tanstack/react-query'
 import { isRecentAnnouncement } from '@/utils/dateUtils'
 import { useKioskMode } from '@/hooks/useKioskMode'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
+import MetrobusIcon from '@/components/MetrobusIcon'
 import { useVersionBanner } from '@/hooks/useVersionBanner'
 import UpdateBanner from '@/components/UpdateBanner'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
+import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import AnnouncementCard from '@/components/AnnouncementCard'
 import pkg from '../../package.json'
+
+export const HOME_FAVORITES_LIMIT = 20
 
 // ── Quick-access item ──────────────────────────────────────────────────────────
 function QuickRow({
@@ -123,12 +132,27 @@ function minutesToNextDeparture(schedule: ScheduledDeparture[], dayType: 'H' | '
   return best
 }
 
-function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon: string }) {
+function RouteTickerRow({
+  code,
+  name,
+  icon,
+  preloaded,
+  skipAutoFetch = false,
+}: {
+  code: string
+  name: string
+  icon: string
+  preloaded?: { schedule: ScheduledDeparture[]; metadata: RouteMetadata[] } | null
+  skipAutoFetch?: boolean
+}) {
   const navigate = useNavigate()
+  const { href: boardHref } = useBoardNavigation()
   const { t } = useTranslation()
   const minUnit = t('common.min', { defaultValue: 'dk' })
   const nowMs = useSharedRouteTickerNowMs()
-  const { data, loading } = useRouteTickerData(code)
+  const fetched = useRouteTickerData(skipAutoFetch ? '' : code)
+  const data = skipAutoFetch ? (preloaded ?? null) : fetched.data
+  const loading = skipAutoFetch ? !preloaded : fetched.loading
 
   const ticker = useMemo(() => {
     if (!data) return [] as Array<{ dir: string; label: string; eta: string; etaMinutes: number | null }>
@@ -148,7 +172,7 @@ function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon
 
   return (
     <button
-      onClick={() => navigate(`/routes/${code}`)}
+      onClick={() => navigate(boardHref(`/routes/${code}`))}
       className="w-full px-4 py-2.5 min-h-[64px] bg-surface-card active:bg-surface-muted transition-colors text-left"
     >
       <div className="flex items-center gap-2.5">
@@ -188,22 +212,11 @@ function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon
 
 export default function Home() {
   const { t } = useTranslation()
-  const { data: globalNotices } = useGlobalNotices()
-  const { data: officialAnnouncements } = useQuery<OfficialAnnouncementsResponse>({
-    queryKey: ['announcements', 'official', 0],
-    queryFn: ({ signal }) => (api.notices?.official ? api.notices.official(0, { signal }) : Promise.resolve({ page: 0, total_items: 0, items: [] })),
-    staleTime: 5 * 60 * 1000,
-  })
-
-  const todayAnnouncements = useMemo(() => {
-    if (!officialAnnouncements?.items) return [] as OfficialAnnouncementItem[]
-    return officialAnnouncements.items.filter((item: OfficialAnnouncementItem) => isRecentAnnouncement(item.date))
-  }, [officialAnnouncements])
-
   const navigate = useNavigate()
+  const { href: boardHref } = useBoardNavigation()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const { prefs, setGpsConsent } = useUserPrefs()
+  const { prefs, completeOnboarding, gpsDenialUnsaved } = useUserPrefs()
   const {
     transition: versionTransition,
     isVisible: isUpdateBannerVisible,
@@ -216,18 +229,90 @@ export default function Home() {
   const { pinnedStops } = prefs
   const { favorites } = useFavorites()
 
-  // ── Recent searches ───────────────────────────────────────────────────────
-  const [recents] = useState<RecentSearch[]>(() => getRecent())
+  // ── Recent searches (auto-refreshed when Durak #<dcode> backfill fires) ──
+  const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+  useEffect(() => {
+    const onBackfill = () => setRecents(getRecent())
+    window.addEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    return () => window.removeEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+  }, [])
 
-  // ── Nearest stops (via LocationManager) ───────────────────────────────────
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
-  const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
+  // ── Nearest stops & consolidated Home Bundle ──────────────────────────────
+  const { location, loading: gpsLoading, acceptPosition } = useLocationManager()
+  const handleWelcomeComplete = (consent: 'granted' | 'denied') => {
+    const saved = completeOnboarding(consent)
+    if (!saved && consent === 'granted') return false
+    triggerHaptic('success', prefs.hapticFeedback)
+    return true
+  }
+
+  const visibleFavorites = useMemo(
+    () => favorites.slice(0, HOME_FAVORITES_LIMIT),
+    [favorites],
+  )
+
+  const bundleStopCodes = useMemo(() => {
+    const codes: string[] = []
+    for (const p of pinnedStops) codes.push(p.dcode)
+    for (const f of visibleFavorites) {
+      if (f.kind === 'stop') codes.push(f.dcode)
+    }
+    for (const r of recents.slice(0, 5)) {
+      if (r.kind === 'stop') codes.push(r.code)
+    }
+    return codes
+  }, [pinnedStops, visibleFavorites, recents])
+
+  const bundleRouteCodes = useMemo(() => {
+    const codes: string[] = []
+    for (const f of visibleFavorites) {
+      if (f.kind === 'route') codes.push(f.hat_kodu)
+    }
+    for (const r of recents.slice(0, 5)) {
+      if (r.kind === 'route') codes.push(r.code)
+    }
+    return codes
+  }, [visibleFavorites, recents])
+
+  const {
+    bundle,
+    bundleActive,
+    bundleLoading,
+    bundleError,
+    unsupported: bundleUnsupported,
+    requestedStopCodes: bundleRequestedStops,
+    requestedRouteCodes: bundleRequestedRoutes,
+    refetch: refetchBundle,
+  } = useHomeBundle({
+    stopCodes: bundleStopCodes,
+    routeCodes: bundleRouteCodes,
+    location,
+    enabled: !isKiosk,
+  })
+
+  const { data: legacyGlobalNotices } = useGlobalNotices(!bundleActive)
+  const { data: legacyOfficialAnnouncements } = useQuery<OfficialAnnouncementsResponse>({
+    queryKey: ['announcements', 'official', 0],
+    queryFn: ({ signal }) => (api.notices?.official ? api.notices.official(0, { signal }) : Promise.resolve({ page: 0, total_items: 0, items: [] })),
+    staleTime: 5 * 60 * 1000,
+    enabled: !bundleActive,
+  })
+
+  const globalNotices = bundle?.global_notices ?? legacyGlobalNotices
+  const officialAnnouncements = bundle?.official_announcements ?? legacyOfficialAnnouncements
+
+  const todayAnnouncements = useMemo(() => {
+    if (!officialAnnouncements?.items) return [] as OfficialAnnouncementItem[]
+    return officialAnnouncements.items.filter((item: OfficialAnnouncementItem) => isRecentAnnouncement(item.date))
+  }, [officialAnnouncements])
+
+  const [legacyNearbyStops, setLegacyNearbyStops] = useState<NearbyStop[]>([])
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
   const fetchNearby = useCallback(() => {
-    if (!location) return
+    if (!location || bundleActive) return
     nearbyAbortRef.current?.abort()
     const abort = new AbortController()
     nearbyAbortRef.current = abort
@@ -236,7 +321,7 @@ export default function Home() {
     api.stops.nearby(location[0], location[1], 15, 500, { signal: abort.signal })
       .then(stops => {
         if (abort.signal.aborted) return
-        setNearbyStops(
+        setLegacyNearbyStops(
           [...stops]
             .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
             .slice(0, 5),
@@ -253,7 +338,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location])
+  }, [location, bundleActive])
 
   useEffect(() => {
     fetchNearby()
@@ -262,14 +347,41 @@ export default function Home() {
     }
   }, [fetchNearby])
 
+  const bundleNearby = bundle?.nearby
+  const nearbyStops = useMemo(() => {
+    if (bundleNearby) {
+      return [...bundleNearby]
+        .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
+        .slice(0, 5)
+    }
+    return legacyNearbyStops
+  }, [bundleNearby, legacyNearbyStops])
+
+  const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
+  const nearbyError = bundleActive ? (bundleError && !bundle ? t('common.error') : null) : apiError
+  const bundleStopScope = useMemo(() => new Set(bundleRequestedStops), [bundleRequestedStops])
+  const bundleRouteScope = useMemo(() => new Set(bundleRequestedRoutes), [bundleRequestedRoutes])
+  const shouldUseBundle = (kind: 'stop' | 'route', code: string, entry: unknown) => {
+    if (!bundleActive) return false
+    if (entry) return true
+    const inScope = kind === 'stop' ? bundleStopScope.has(code) : bundleRouteScope.has(code)
+    if (!inScope) return false
+    return bundleLoading || (!!bundleError && !bundleUnsupported)
+  }
+  const compactRows = prefs.homeCompactRows
+
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
       <div className="page-container pb-4">
+      {gpsDenialUnsaved && (
+        <p role="alert" className="p-3 text-sm text-text-primary">{t('settings.gpsRevokePersistFailed')}</p>
+      )}
 
       {/* ── Title bar ────────────────────────────────────────────────────────── */}
       <div className="safe-area-pt border-b border-surface-border">
         <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 h-8">
+            <AppLogo className="w-6 h-6 shrink-0" />
             <span className="text-xl font-bold text-text-primary tracking-tight truncate">iett-pwa</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -432,9 +544,23 @@ export default function Home() {
 
         {pinnedStops.length > 0 ? (
           <div>
-            {pinnedStops.map((p: PinnedStop) => (
-              <PinnedStopRow key={p.dcode} dcode={p.dcode} nick={p.nick} icon="📌" />
-            ))}
+            {pinnedStops.map((p: PinnedStop) => {
+              const entry = bundle?.stops?.[p.dcode]
+              const useBundled = shouldUseBundle('stop', p.dcode, entry)
+              return (
+                <PinnedStopRow
+                  key={p.dcode}
+                  dcode={p.dcode}
+                  nick={p.nick}
+                  icon="📌"
+                  compact={compactRows}
+                  skipAutoFetch={useBundled}
+                  preloadedDetail={entry?.detail ?? null}
+                  preloadedArrivals={entry?.arrivals ?? null}
+                  preloadedLoading={bundleLoading && !entry}
+                />
+              )
+            })}
           </div>
         ) : (
           <button
@@ -466,29 +592,38 @@ export default function Home() {
         {/* Locating animation */}
         {gpsLoading ? (
           <LoadingDots text={t('common.locating', { defaultValue: 'Konum alınıyor' })} />
-        ) : apiLoading ? (
+        ) : nearbyLoading ? (
           <LoadingDots text={t('common.loadingStops', { defaultValue: 'Duraklar yükleniyor' })} />
-        ) : apiError ? (
+        ) : nearbyError ? (
           <div className="mx-4 py-5 flex flex-col items-center gap-2" style={{ border: '1px solid #222', borderRadius: '12px' }}>
-            <span className="text-sm text-red-400">{apiError}</span>
+            <span className="text-sm text-red-400">{nearbyError}</span>
             <button
-              onClick={() => fetchNearby()}
+              onClick={() => (bundleActive ? void refetchBundle() : fetchNearby())}
               className="px-4 py-1.5 bg-surface-muted hover:bg-slate-700 text-text-primary rounded-lg text-xs font-semibold transition-colors"
             >
               {t('common.retry', { defaultValue: 'Tekrar Dene' })}
             </button>
           </div>
         ) : nearbyStops.length > 0 ? (
-          nearbyStops.map((s) => (
-            <PinnedStopRow
-              key={s.stop_code}
-              dcode={s.stop_code}
-              nick={s.stop_name}
-              icon="📍"
-              distLabel={distanceLabel(s.distance_m)}
-              direction={s.direction}
-            />
-          ))
+          nearbyStops.map((s) => {
+            const entry = bundle?.stops?.[s.stop_code]
+            const useBundled = shouldUseBundle('stop', s.stop_code, entry)
+            return (
+              <PinnedStopRow
+                key={s.stop_code}
+                dcode={s.stop_code}
+                nick={s.stop_name}
+                icon="📍"
+                distLabel={distanceLabel(s.distance_m)}
+                direction={s.direction}
+                compact={compactRows}
+                skipAutoFetch={useBundled}
+                preloadedDetail={entry?.detail ?? null}
+                preloadedArrivals={entry?.arrivals ?? null}
+                preloadedLoading={bundleLoading && !entry}
+              />
+            )
+          })
         ) : (
           <div className="mx-4 py-5 flex flex-col items-center gap-1.5" style={{ border: '1px solid #222' }}>
             <span className="text-sm text-text-muted">{t('home.noNearby', { defaultValue: 'Durak Bulunamadı' })}</span>
@@ -499,33 +634,84 @@ export default function Home() {
 
       {/* ── Favorites ───────────────────────────────────────────────────────── */}
       {favorites.length > 0 && (
-        <section className="mb-4">
+        <section className="mb-4" aria-label={t('home.favorites', { defaultValue: 'Favoriler' })}>
           <div className="flex items-center justify-between px-4 pt-2 pb-1">
             <span className="metro-section p-0">{t('home.favorites', { defaultValue: 'Favoriler' })}</span>
-            <Link to="/favorites" className="text-[11px] metro-tilt" style={{ color: 'var(--wp-accent)' }}>
-              {t('home.seeAll', { defaultValue: 'Tümünü Gör' })}
+            <Link
+              to={boardHref('/favorites')}
+              data-testid="home-favorites-header-link"
+              className="text-[11px] metro-tilt"
+              style={{ color: 'var(--wp-accent)' }}
+            >
+              {t('home.allFavorites', { defaultValue: 'Tüm Favoriler →' })}
             </Link>
           </div>
 
           <div>
-            {favorites.slice(0, 25).map((f) => (
-              f.kind === 'stop' ? (
-                <PinnedStopRow
-                  key={`fav-stop-${f.dcode}`}
-                  dcode={f.dcode}
-                  nick={f.name}
-                  icon="⭐"
-                />
-              ) : (
+            {visibleFavorites.map((f) => {
+              if (f.kind === 'stop') {
+                const entry = bundle?.stops?.[f.dcode]
+                const useBundled = shouldUseBundle('stop', f.dcode, entry)
+                return (
+                  <PinnedStopRow
+                    key={`fav-stop-${f.dcode}`}
+                    dcode={f.dcode}
+                    nick={f.name}
+                    icon="⭐"
+                    compact={compactRows}
+                    skipAutoFetch={useBundled}
+                    preloadedDetail={entry?.detail ?? null}
+                    preloadedArrivals={entry?.arrivals ?? null}
+                    preloadedLoading={bundleLoading && !entry}
+                  />
+                )
+              }
+              const routeKey = f.hat_kodu ? f.hat_kodu.toUpperCase() : ''
+              const routeEntry = routeKey ? bundle?.routes?.[routeKey] : undefined
+              const useBundledRoute = routeKey ? shouldUseBundle('route', routeKey, routeEntry) : false
+              return (
                 <RouteTickerRow
                   key={`fav-route-${f.hat_kodu}`}
                   code={f.hat_kodu}
                   name={f.name}
                   icon="🚌"
+                  skipAutoFetch={useBundledRoute}
+                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
                 />
               )
-            ))}
+            })}
           </div>
+
+          {favorites.length > HOME_FAVORITES_LIMIT && (
+            <Link
+              to={boardHref('/favorites')}
+              data-testid="home-all-favorites-link"
+              className="w-full px-4 py-3 bg-surface-card active:bg-surface-muted border-t border-surface-border flex items-center justify-between gap-2 transition-colors"
+            >
+              <span className="text-[13px] font-semibold" style={{ color: 'var(--wp-accent)' }}>
+                {t('home.allFavoritesLabel', { defaultValue: 'Tüm Favoriler' })}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-text-muted shrink-0">
+                <span>
+                  {t('home.moreFavoritesCount', {
+                    count: favorites.length - HOME_FAVORITES_LIMIT,
+                    total: favorites.length,
+                    defaultValue: '+{{count}} daha · {{total}} favori',
+                  })}
+                </span>
+                <svg
+                  className="w-3.5 h-3.5 shrink-0"
+                  aria-hidden="true"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2.5}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+                </svg>
+              </span>
+            </Link>
+          )}
         </section>
       )}
 
@@ -543,23 +729,39 @@ export default function Home() {
             </button>
           </div>
           <div>
-            {recents.slice(0, 5).map((r) => (
-              r.kind === 'stop' ? (
-                <PinnedStopRow
-                  key={`${r.kind}-${r.code}`}
-                  dcode={r.code}
-                  nick={r.name}
-                  icon="📍"
-                />
-              ) : (
+            {recents.slice(0, 5).map((r) => {
+              if (r.kind === 'stop') {
+                const entry = bundle?.stops?.[r.code]
+                const useBundled = shouldUseBundle('stop', r.code, entry)
+                return (
+                  <PinnedStopRow
+                    key={`${r.kind}-${r.code}`}
+                    dcode={r.code}
+                    nick={r.name}
+                    icon="📍"
+                    compact={compactRows}
+                    skipAutoFetch={useBundled}
+                    preloadedDetail={entry?.detail ?? null}
+                    preloadedArrivals={entry?.arrivals ?? null}
+                    preloadedLoading={bundleLoading && !entry}
+                  />
+                )
+              }
+              const routeEntry = r.code ? bundle?.routes?.[r.code.toUpperCase()] : undefined
+              const useBundledRoute = r.code
+                ? shouldUseBundle('route', r.code.toUpperCase(), routeEntry)
+                : false
+              return (
                 <RouteTickerRow
                   key={`${r.kind}-${r.code}`}
                   code={r.code}
                   name={r.name}
                   icon="🚌"
+                  skipAutoFetch={useBundledRoute}
+                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
                 />
               )
-            ))}
+            })}
           </div>
         </section>
       )}
@@ -569,7 +771,13 @@ export default function Home() {
         <p className="metro-section">{t('home.quickAccess', { defaultValue: 'Hızlı Erişim' })}</p>
         <div>
           <QuickRow
-            to="/nearby"
+            to={boardHref('/metrobus')}
+            label={t('metrobus.title', { defaultValue: 'Metrobüs' })}
+            sub={t('metrobus.quickSub')}
+            icon={<MetrobusIcon />}
+          />
+          <QuickRow
+            to={boardHref('/nearby')}
             label={t('home.nearbyStops', { defaultValue: 'Yakın Duraklar' })}
             sub={t('home.nearbyStopsDesc', { defaultValue: 'Konuma yakın durakları gör' })}
             icon={
@@ -581,7 +789,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/pinned"
+            to={boardHref('/pinned')}
             label={t('home.managePinned', { defaultValue: 'Sabitlenmiş Durakları Yönet' })}
             sub={t('home.managePinnedDesc', { defaultValue: 'Sabitleme ekle, kaldır veya düzenle' })}
             icon={
@@ -592,7 +800,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/favorites"
+            to={boardHref('/favorites')}
             label={t('home.manageFavs', { defaultValue: 'Favori Durakları Yönet' })}
             sub={t('home.manageFavsDesc', { defaultValue: 'Favori durak ve hatlarını düzenle' })}
             icon={
@@ -603,7 +811,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/search"
+            to={boardHref('/search')}
             state={{ transition: 'fade' }}
             label={t('nav.search', { defaultValue: 'Arama' })}
             sub={t('home.searchDesc', { defaultValue: 'Hat veya durak ara' })}
@@ -615,7 +823,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/map"
+            to={boardHref('/map')}
             label={t('nav.map', { defaultValue: 'Filo Haritası' })}
             sub={t('home.mapDesc', { defaultValue: 'Tüm otobüsleri haritada gör' })}
             icon={
@@ -626,7 +834,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/arac-sorgu"
+            to={boardHref('/arac-sorgu')}
             label={t('nav.aracQuery', { defaultValue: 'Kapı No Sorgulama' })}
             sub={t('home.aracQueryDesc', { defaultValue: 'arac.iett.gov.tr üzerinden detaylı bilgi alın' })}
             icon={
@@ -636,7 +844,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/announcements"
+            to={boardHref('/announcements')}
             label={t('home.announcements', { defaultValue: 'Duyurular & Uyarılar' })}
             sub={t('home.announcementsDesc', { defaultValue: 'Resmi duyurular, güzergah ve tarife bilgileri' })}
             icon={
@@ -657,7 +865,7 @@ export default function Home() {
             }
           />
           <QuickRow
-            to="/settings"
+            to={boardHref('/settings')}
             label={t('nav.settings', { defaultValue: 'Ayarlar' })}
             sub={t('home.settingsDesc', { defaultValue: 'Uygulama ayarları ve veri yönetimi' })}
             icon={
@@ -694,16 +902,19 @@ export default function Home() {
         </div>
       </footer>
 
-      {prefs.gpsConsent === 'pending' && (
+      {!isKiosk && !prefs.onboardingSeen && favorites.length === 0 && recents.length === 0 && prefs.pinnedStops.length === 0 && prefs.gpsConsent === 'pending' ? (
+        <WelcomeOnboardingModal
+          onGrantGps={(position) => {
+            if (!handleWelcomeComplete('granted')) return false
+            acceptPosition(position)
+            return true
+          }}
+          onUseMockLocation={() => handleWelcomeComplete('denied')}
+        />
+      ) : !isKiosk && prefs.gpsConsent === 'pending' && (
         <LocationConsentModal
-          onConfirm={() => {
-            setGpsConsent('granted')
-            requestLocation()
-          }}
-          onDismiss={() => {
-            setGpsConsent('denied')
-            requestLocation()
-          }}
+          onConfirm={() => completeOnboarding('granted')}
+          onDismiss={() => completeOnboarding('denied')}
         />
       )}
       </div>

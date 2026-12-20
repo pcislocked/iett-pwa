@@ -19,7 +19,8 @@ if (!i18n.isInitialized) {
       fallbackLng: 'tr',
       detection: {
         order: ['localStorage', 'navigator'],
-        caches: ['localStorage'],
+        // Only explicit user selections are persisted. Embed language overrides are transient.
+        caches: [],
         lookupLocalStorage: 'iett-pwa-lang',
       },
       interpolation: {
@@ -34,5 +35,10 @@ i18n.on('languageChanged', (lng) => {
     document.documentElement.lang = lng
   }
 })
+
+export function selectLanguage(language: string) {
+  try { localStorage.setItem('iett-pwa-lang', language) } catch { /* storage blocked */ }
+  void i18n.changeLanguage(language)
+}
 
 export default i18n

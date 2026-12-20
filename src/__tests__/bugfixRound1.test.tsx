@@ -56,6 +56,8 @@ vi.mock('@/api/client', async () => {
 })
 
 vi.mock('@/utils/timeSync', () => ({
+  syncIfStale: vi.fn(),
+  recordBundleTime: vi.fn(),
   syncServerTime: vi.fn().mockResolvedValue(0),
   getServerOffsetMs: vi.fn().mockReturnValue(0),
 }))
@@ -482,8 +484,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
 
     render(
       <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
-        <MemoryRouter>
-          <SettingsPage />
+        <MemoryRouter initialEntries={['/settings/appearance']}>
+          <Routes>
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Routes>
         </MemoryRouter>
       </BottomBarContext.Provider>,
     )
@@ -585,6 +589,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
       expect(enterEl.getAttribute('data-transition-mode')).toBe('fade')
       expect(enterEl.className).toContain('anim-fade-in')
       expect(container.querySelector('[data-dpad-exiting="true"]')).toBeTruthy()
+      // Reusing the still-mounted exit layer on a rapid Back must restore input.
+      act(() => { navFn(-1) })
+      expect(container.querySelector<HTMLElement>('[data-transition-mode]')?.inert).toBe(false)
+      act(() => { navFn('/search') })
       act(() => { vi.advanceTimersByTime(300) })
 
       // /search -> /stops/220601 (forward fade)
@@ -664,8 +672,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.stubGlobal('__APP_VERSION__', '0.4.13.1')
     render(
       <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
-        <MemoryRouter initialEntries={['/settings']}>
-          <SettingsPage />
+        <MemoryRouter initialEntries={['/settings/map']}>
+          <Routes>
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Routes>
         </MemoryRouter>
       </BottomBarContext.Provider>,
     )

@@ -21,6 +21,7 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
 import PullToRefresh from '@/components/PullToRefresh'
+import { DpadMapController } from '@/components/DpadMapController'
 
 interface NearbyStop extends ApiNearbyStop {
   routes: string[]
@@ -71,6 +72,7 @@ function NearbyMapView({
 
   return (
     <MapContainer
+      keyboard={false}
       center={[userLat, userLon]}
       zoom={15}
       minZoom={MAP_MIN_ZOOM}
@@ -95,6 +97,7 @@ function NearbyMapView({
         </div>
 
       {/* Smoothly pan to selected stop or user location */}
+      <DpadMapController stops={stops.slice(0, 20)} onStop={onSelect} />
       <MapPanner
         lat={selectedStop ? selectedStop.latitude : userLat}
         lon={selectedStop ? selectedStop.longitude : userLon}
@@ -196,7 +199,7 @@ function NearbyLocationModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="nearby-modal-title"
-        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 h-[460px]"
+        className="bg-surface-card border border-surface-border rounded-2xl max-w-lg w-full p-4 shadow-2xl flex flex-col gap-3 h-[460px] max-h-full overflow-y-auto"
       >
         <div className="flex items-center justify-between">
           <h2 id="nearby-modal-title" className="text-sm font-bold text-text-primary">
@@ -215,8 +218,9 @@ function NearbyLocationModal({
           {t('nearby.mapInstruction', 'Haritaya uzun bas veya tıkla → pin bırak, sonra aramayı başlat')}
         </p>
 
-        <div className="flex-1 rounded-xl overflow-hidden border border-surface-border relative">
+        <div className="flex-1 min-h-32 rounded-xl overflow-hidden border border-surface-border relative">
           <MapContainer
+            keyboard={false}
             center={picked}
             zoom={14}
             minZoom={MAP_MIN_ZOOM}
@@ -236,6 +240,7 @@ function NearbyLocationModal({
               updateWhenZooming={false}
             />
             <MapClickHandler />
+            <DpadMapController onPickCenter={(lat, lon) => setPicked([lat, lon])} />
             <Marker position={picked} icon={pickedIcon} />
           </MapContainer>
         </div>

@@ -3,11 +3,11 @@
 
 # iett-pwa
 
-[![Tests](https://img.shields.io/badge/tests-464%20passed-brightgreen)](#-geliştirme-development)
+[![CI](https://github.com/pcislocked/iett-pwa/actions/workflows/ci.yml/badge.svg)](https://github.com/pcislocked/iett-pwa/actions/workflows/ci.yml)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript)](https://www.typescriptlang.org/)
 [![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa)](https://web.dev/progressive-web-apps/)
-[![Version](https://img.shields.io/badge/version-0.5.0.4-orange)](https://github.com/pcislocked/iett-pwa/releases)
+[![Version](https://img.shields.io/github/v/release/pcislocked/iett-pwa)](https://github.com/pcislocked/iett-pwa/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY%204.0-blue)](https://data.ibb.gov.tr/license)
 
 [🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english)
@@ -33,6 +33,20 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 
 ### 🌟 Öne Çıkan Tüm Özellikler
 
+**İlk açılış.** [Uygulamayı açın](https://iett.pcislocked.net/). İlk karttaki **Öyle yapalım o zaman** düğmesi tarayıcının yükleme penceresini veya tarayıcınıza uygun yönergeyi gösterir. İkinci adımda konumunuzu kullanabilir ya da **GPS Olmadan Devam Et → Anladım** ile haritadan seçeceğiniz bir konumu kullanabilirsiniz. Karşılama ekranını **Ayarlar → Gelişmiş** bölümünden tekrar açabilirsiniz.
+
+**Metrobüs.** [Duraklar](https://iett.pcislocked.net/metrobus) ekranında hat adlarına dokunarak aynı duraktan geçen hatları karşılaştırın. İstasyonu açtığınızda iki yönün tahmini varışları yüklenir. [Sefer sıklığı](https://iett.pcislocked.net/metrobus?tab=frequency) tarifedeki kalkış aralıklarını özetler. Bir zaman dilimini açarak hatları, bir hattı açarak tüm kalkışları görebilirsiniz.
+
+**UK ringi.** [UK](https://iett.pcislocked.net/routes/UK) sayfasında Kadıköy → Uzunçayır → Kadıköy tek döngüdür. Sıklık özeti kısa seferleri de kapsar. Tüm saatlerdeki yön etiketleri, yalnızca yolun bir bölümünü giden seferleri ayırt eder.
+
+**Tuşlu cihazlar.** Yön tuşlarıyla **Haritaya gir** düğmesine gelin. OK ile haritayı etkinleştirin, oklarla kaydırın. Tekrar OK ile yakınlaştırma, uzaklaştırma ve görünür noktalar arasında gezinme seçeneklerini açın. Konum seçicide **Merkezi seç** seçeneği bulunur. Geri tuşu harita kontrolünden çıkar.
+
+**Panolar.** [Kiosk ve iframe kılavuzu](docs/EMBED_KIOSK.md) örnek URL’ler, desteklenen seçenekler ve sorun giderme adımlarını içerir.
+
+**Verilerinizi koruma.** Sıfırlamadan önce Ayarlar’dan JSON yedeğinizi dışa aktarın. Yedekte kayıtlı konum ve durak tercihleriniz bulunabilir. İçe aktarımda dosya doğrulanır. Onaylı sıfırlama, uygulama tercihlerini, geçmişi, favorileri, sabitlenenleri, araç oturumlarını ve API ile harita önbelleklerini temizler. Çevrimdışı açılış dosyaları korunur.
+
+**Yenileme.** Ana sayfa, sabitlenen durakları, favorileri, son aramaları ve duyuruları tek pakette ister. Paket sınırını aşan görünür satırlar ayrı yüklenebilir. Eski bir sunucu 404 veya 405 döndürürse uygulama tekil sorgulara döner. 429 veya geçici bir kesinti durumunda her satır için tekrar istek başlatmaz.
+
 - **📱 Yüklenebilir PWA & Web Share Target:** Sıfır mağaza yükü, anında açılma, 30 günlük harita karo önbelleklemesi, mobil/masaüstü ana ekrana eklenebilirlik ve işletim sistemi paylaşım menüsünden (`iett.istanbul` linklerini) doğrudan uygulama içinde açabilme (`/share-target`).
 - **🚌 Araç Kapasite & Donanım İkonları:** Araç detayında ve geliş listelerinde klima (❄️), yolcu kapasitesi (👥) ve engelli erişilebilirliği (♿) donanımlarını anlık görme.
 - **📌 Sabitlenmiş Duraklar:** Sık kullandığınız durakları ana sayfaya sabitleme (📌) ve tek dokunuşla canlı geliş sürelerini inceleme.
@@ -43,7 +57,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 - **🗺️ Canlı Filo Haritası & Standart Plaka Arama:** Tüm İstanbul otobüs filosunu veya belirli bir hattın araçlarını harita katmanlarında canlı izleme; kapı kodu veya standart TR plaka (`34 HO 1900`) formatıyla boşluk/tire bağımsız araç bulma.
 - **📍 Haritada Bölgesel Durak Arama:** Harita ekranında (`/map`) yakınlaşınca beliren yüzen butonla ekrandaki tüm durakları tek tıkla arayıp kırmızı pinlerle haritada gösterme.
 - **🎯 Tek Seferlik Mock Konum Seçici:** Yakın Duraklar ekranında (`/nearby`) GPS izni beklenmeden haritaya dokunarak tek seferlik özel konum seçebilme ve tek tıkla GPS'e sıfırlayabilme.
-- **🖥️ Akıllı Durak Kiosk Modu (`?kiosk=1`):** `?kiosk=1` veya `?embed=1` parametresiyle durak ekranını alt barlar, butonlar ve tıklanabilir linklerden arındırılmış, ekran uykusunu engelleyen tam ekran bir kamu bilgilendirme panosuna dönüştürme.
+- **Kiosk modu.** Durak ve hat panoları varsayılan olarak kilitlidir. Tarayıcı izin verirse ekranı 30 dakikaya kadar açık tutmayı dener.
 - **🖱️ Masaüstü Fareyle Tut-Sürükle & Tekerlek Kaydırması:** PC tarayıcılarında hat filtreleme şeritlerini ve zaman çubuklarını fareyle tut-sürükle ile kaydırabilme ve dikey tekerlek hareketini yatay kaydırmaya çevirme.
 - **⚙️ Özelleştirilebilir Ayarlar & Tam Yedekleme (Schema v2):** Tema (AMOLED/Koyu/Açık), dil (TR/EN + `ku` Braille easter egg), ekranı açık tutma (Screen Wake Lock - 30 dk güvenlik zaman aşımı), dokunsal geri bildirim (Haptik) ve tüm uygulama verilerini (`BackupDataV2`) tek dosyada dışa/içe aktarma.
 - **📱 Tuşlu Telefon (Qin F22) & D-Pad Gezinme Desteği:** Donanım ok tuşlarıyla (`useDpadNavigation`) tam odak gezinmesi, 240px QVGA ekranlar için daralan alt çubuk ve eski Android WebView'lar için `.app-shell` yükseklik koruması.
@@ -56,7 +70,7 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 
 - **Core:** React 18 + Vite + TypeScript
 - **Styling:** Vanilla CSS + Tailwind CSS (özel tema token'ları)
-- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite) Basemaps
+- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
 - **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
 - **Animations:** Framer Motion (Modal & Backdrop transition)
 - **API Client:** `iett-middle` REST API (Fetch + AbortController stabilization)
@@ -71,6 +85,10 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 | `/search` | **Arama** — Hat kodu, durak adı, 4+ haneli durak numarası ve paylaşılan bağlantı araması |
 | `/stops/:dcode` | **Durak Panosu** — Canlı tahmini gelişler, alt hat filtre ribbon'ı, Screen Wake Lock, max GPS zaman damgası ve duyuru barı |
 | `/routes/:hatKodu` | **Hat Sayfası** — Canlı otobüs konumu haritası, ring/varyant seçimi, sefer saatleri, aksama duyuruları ve sıralı duraklar |
+| `/metrobus` | Duraklar, sefer sıklığı, duyurular ve hatlar. `?station=1` ilk istasyonu açar. |
+| `/routes/UK` | UK ringi ve kısa seferler. Eski `/uzuncayir` bağlantısı bu sayfaya yönlenir. |
+| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Durak ve hat panoları. Etkileşim için `?interactive=1` ekleyin. |
+| `/settings/:section` | `appearance`, `stop`, `map`, `advanced` veya `language` |
 | `/nearby` | **Yakın Duraklar** — Koordinata en yakın durakları harita ve mesafe rozetleriyle listeleme, tek seferlik konum seçici |
 | `/favorites` | **Favoriler** — Hızlı erişim için kaydedilmiş favori durak ve hat listesi |
 | `/pinned` | **Sabitlenmiş Duraklar** — Ana ekranda canlı kart olarak gösterilecek durakları yönetme |
@@ -99,7 +117,7 @@ Vite geliştirme sunucusu, `/v1/*` isteklerini otomatik olarak iett-middle URL's
 ```bash
 npm run typecheck    # TypeScript tip kontrolü
 npm run lint         # ESLint kontrolü (--max-warnings 0)
-npm test             # Vitest birim testleri (393/393 green)
+npm test             # Vitest birim ve bileşen testleri
 ```
 
 ---
@@ -128,7 +146,7 @@ docker run --rm -p 8080:80 iett-pwa:latest
   [İBB Açık Veri Lisansı](https://data.ibb.gov.tr/license) uyarınca:  
   > **Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir.**
 - **Gizlilik Politikası & KVKK:** Üyelik ve veritabanı bulunmamaktadır. Detaylı KVKK ve veri işleme politikası için:  
-  [https://pcislocked.net/kvkk/#iett-pwa](https://pcislocked.net/kvkk/#iett-pwa)
+  [Uygulama içi gizlilik politikası](/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
 
 ---
 
@@ -152,6 +170,17 @@ Frontend component of a three-repository stack:
 ---
 
 ### 🌟 Full Feature List
+
+**First visit.** Open [the app](https://iett.pcislocked.net/). The first card offers installation or browser-specific instructions. Choose GPS or confirm the default location in step two. You can pick a different point in Settings and replay the welcome screen under Advanced. On a development server over plain HTTP, installation may be unavailable.
+
+**Choosing a service.** Compare coverage at [Metrobüs stations](https://iett.pcislocked.net/metrobus), then expand a station for arrival estimates in both directions. [Frequency](https://iett.pcislocked.net/metrobus?tab=frequency) summarizes scheduled departures. Choose a period and then a line for its full timetable. The [UK route](https://iett.pcislocked.net/routes/UK) follows one loop through Uzunçayır. Its full timetable marks trips that cover only part of the loop.
+
+**Keyboard and D-pad.** Focus **Enter map**, press OK, and pan with the arrows. Press OK again to choose zoom, visible stops and buses, or the center point in a location picker. Use the arrows to cycle, OK to select and Back to leave map controls. The [display guide](docs/EMBED_KIOSK.md) covers locked and interactive boards.
+
+**Backups and reset.** Export a JSON backup from Settings before resetting. Keep it private because it may contain saved locations and stop preferences. Imports are validated before writing. A confirmed reset clears app preferences, history, favorites, pins, vehicle sessions and runtime API and map caches. The offline app shell is preserved.
+
+**Home refresh.** Home requests saved rows, nearby stops and notices together. Visible rows beyond the bundle limits can load separately. Older servers returning 404 or 405 trigger individual requests. A 429 or temporary outage does not trigger a retry for each row.
+
 - **📱 Installable PWA Experience & Web Share Target:** Mobile/desktop home-screen installation, 30-day offline map tile caching, zero store overhead, and OS-level link sharing support (`/share-target`).
 - **🚌 Vehicle Amenities & Capacity:** Live indicators for AC (❄️), passenger capacity (👥), and disability accessibility (♿) on vehicle detail sheets and arrival lists.
 - **📌 Pinned Stops:** Pin your daily stops for one-tap live arrival access right on the home page.
@@ -161,7 +190,7 @@ Frontend component of a three-repository stack:
 - **📢 Official Announcements & Fare Table:** Access municipal announcements, line disruptions, and official transit fares inside the app (`/announcements`).
 - **🗺️ Live Fleet Map & Regional Stop Search:** Track the fleet live or search stops in the current viewport with a floating pill button (`/map`).
 - **🎯 One-Time Location Picker:** Select custom coordinates on the map in Nearby Stops (`/nearby`) without waiting for GPS permissions.
-- **🖥️ Smart Display Kiosk Mode (`?kiosk=1`):** Convert any stop into a non-interactive, wake-locked municipal transit display board.
+- **Kiosk mode.** Stop and route boards are locked by default. Supported browsers can keep the screen awake for up to 30 minutes.
 - **🖱️ Desktop Mouse Drag & Wheel Horizontal Scroll:** Fluid click-and-drag and vertical wheel translation for ribbons and timebars on desktop browsers.
 - **⚙️ Fully Customizable Settings & Schema v2 Backup:** Easily adjust themes (AMOLED/Dark/Light), languages (TR/EN + `ku` Braille easter egg), refresh intervals, wake lock, haptics, and export/import all local settings via `BackupDataV2`.
 - **📱 Keypad Phone (Qin F22) & D-Pad Navigation:** Full arrow-key focus movement (`useDpadNavigation`), narrow <360px AppBar compaction, and `.app-shell` viewport fallbacks for legacy Android WebViews.
@@ -175,7 +204,7 @@ Frontend component of a three-repository stack:
 
 - **Core:** React 18 + Vite + TypeScript
 - **Styling:** Vanilla CSS + Tailwind CSS (custom theme tokens)
-- **Maps:** Leaflet + react-leaflet + Esri ArcGIS World Gray / World Imagery (Satellite)
+- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
 - **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
 - **Animations:** Framer Motion
 - **API Client:** `iett-middle` REST API (Fetch + `AbortController` stabilization)
@@ -198,7 +227,10 @@ Frontend component of a three-repository stack:
 | `/announcements` | **Announcements & Fares** — Official `iett.istanbul` notices, service alerts, and fare table |
 | `/share-target` | **Web Share Target** — Automatically routes shared IETT links to the corresponding stop or route |
 | `/map` | **Fleet Map** — Fullscreen fleet tracker filtered by route/plate with regional stop search |
-| `/tile-demo` | **Tile Lab** *(Dev/Testing)* — Experimental tile provider and bandwidth inspection page |
+| `/metrobus` | Stations, frequency, alerts and links to individual routes. `?station=1` opens the first station. |
+| `/routes/UK` | Loop service and short trips. Legacy `/uzuncayir` links redirect here. |
+| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Stop and route displays. Add `?interactive=1` to enable controls. |
+| `/settings/:section` | `appearance`, `stop`, `map`, `advanced` or `language` |
 | `/changelog` | **Changelog** — Bilingual release notes and version history |
 | `/settings` | **Settings** — Theme, language, timebar format, wake lock, haptics, mock GPS, and v2 full backup |
 | `?kiosk=1` | **Smart Display Kiosk Mode** — Turns any stop page into a non-interactive public display board |
@@ -218,7 +250,7 @@ Requires a running `iett-middle` backend instance (default: `http://localhost:80
 ```bash
 npm run typecheck    # TypeScript type checks
 npm run lint         # ESLint checks (--max-warnings 0)
-npm test             # Vitest unit test suite (393/393 green)
+npm test             # Vitest unit and component tests
 ```
 
 #### Static Build:
@@ -242,5 +274,5 @@ docker run --rm -p 8080:80 iett-pwa:latest
   Under the [IBB Open Data License](https://data.ibb.gov.tr/license):  
   > **Contains public sector information licensed under CC BY 4.0.**
 - **Privacy Policy & KVKK:** Zero accounts, zero user database. Full data & privacy policy:  
-  [https://pcislocked.net/kvkk/#iett-pwa](https://pcislocked.net/kvkk/#iett-pwa)
+  [In-app privacy policy](/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)
 

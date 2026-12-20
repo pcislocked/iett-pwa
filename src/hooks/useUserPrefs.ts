@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { applyTheme, type Theme } from '@/hooks/useTheme'
 import i18n from '@/i18n'
-import { loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
+import { clampRefreshInterval, loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import type { Favorite } from '@/hooks/useFavorites'
+import { validateBackupPayload } from '@/utils/backupValidation'
+import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,6 +48,8 @@ export interface UserPrefs {
   hideBottomBar: boolean
   stopMapSplitMode: StopMapSplitMode
   arrivalListDensity: ArrivalListDensity
+  homeCompactRows: boolean
+  onboardingSeen: boolean
   pageTransitions: boolean
   mapColorFilter: boolean
   exportedAt?: string
@@ -83,6 +87,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   hideBottomBar: false,
   stopMapSplitMode: 'auto',
   arrivalListDensity: 'comfortable',
+  homeCompactRows: false,
+  onboardingSeen: false,
   pageTransitions: true,
   mapColorFilter: true,
 }
@@ -197,6 +203,9 @@ export function coercePrefs(raw: unknown): UserPrefs {
       r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
         ? r.arrivalListDensity
         : 'comfortable',
+    homeCompactRows: typeof r.homeCompactRows === 'boolean' ? r.homeCompactRows : false,
+    // Existing saved profiles upgrading without onboardingSeen should skip the first-run welcome screen.
+    onboardingSeen: typeof r.onboardingSeen === 'boolean' ? r.onboardingSeen : true,
     pageTransitions:
       typeof r.pageTransitions === 'boolean'
         ? r.pageTransitions
@@ -206,20 +215,29 @@ export function coercePrefs(raw: unknown): UserPrefs {
   }
 }
 
+// A failed storage write must not revive an old GPS grant when another page mounts.
+let gpsDenialUnsaved = false
+
+function respectSessionDenial(p: UserPrefs): UserPrefs {
+  return gpsDenialUnsaved ? { ...p, gpsConsent: 'denied', onboardingSeen: true } : p
+}
+
 function load(): UserPrefs {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return createDefaultPrefs()
-    return coercePrefs(JSON.parse(raw))
+    return respectSessionDenial(raw ? coercePrefs(JSON.parse(raw)) : createDefaultPrefs())
   } catch {
-    return createDefaultPrefs()
+    return respectSessionDenial(createDefaultPrefs())
   }
 }
 
-function persist(p: UserPrefs) {
+function persist(p: UserPrefs): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(p))
-  } catch { /* quota / private mode */ }
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -266,22 +284,36 @@ export function useUserPrefs() {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === KEY && e.newValue) {
         try {
-          const loaded = coercePrefs(JSON.parse(e.newValue))
+          const loaded = respectSessionDenial(coercePrefs(JSON.parse(e.newValue)))
           prefsRef.current = loaded
           setPrefs(loaded)
         } catch { /* storage format mismatch */ }
       }
     }
+    const onBackfill = () => {
+      const next = load()
+      prefsRef.current = next
+      setPrefs(next)
+    }
     window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
+    window.addEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      window.removeEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    }
   }, [])
 
-  const patch = useCallback((fn: (p: UserPrefs) => UserPrefs) => {
-    const next = fn(prefsRef.current)
+  const patch = useCallback((fn: (p: UserPrefs) => UserPrefs, explicitConsent = false) => {
+    const updated = fn(prefsRef.current)
+    const next = explicitConsent ? updated : respectSessionDenial(updated)
+    const saved = persist(next)
+    if (explicitConsent && !saved && next.gpsConsent === 'granted') return false
+    if (saved && (next.gpsConsent === 'denied' || explicitConsent)) gpsDenialUnsaved = false
+    if (!saved && explicitConsent && next.gpsConsent === 'denied') gpsDenialUnsaved = true
     prefsRef.current = next
     setPrefs(next)
-    persist(next)
     broadcastPrefs(next)
+    return saved
   }, [])
 
   // ── Pinned stops ──────────────────────────────────────────────────────────
@@ -355,7 +387,7 @@ export function useUserPrefs() {
   }, [patch])
 
   const setGpsConsent = useCallback((status: 'pending' | 'granted' | 'denied') => {
-    patch((p) => ({ ...p, gpsConsent: status }))
+    return patch((p) => ({ ...p, gpsConsent: status }), true)
   }, [patch])
 
   const setTimestampMode = useCallback((mode: 'relative' | 'absolute' | 'both') => {
@@ -400,6 +432,14 @@ export function useUserPrefs() {
 
   const setArrivalListDensity = useCallback((density: ArrivalListDensity) => {
     patch((p) => ({ ...p, arrivalListDensity: density }))
+  }, [patch])
+
+  const setHomeCompactRows = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, homeCompactRows: enabled }))
+  }, [patch])
+
+  const completeOnboarding = useCallback((gpsConsent: 'granted' | 'denied') => {
+    return patch((p) => ({ ...p, onboardingSeen: true, gpsConsent }), true)
   }, [patch])
 
   const setPageTransitions = useCallback((enabled: boolean) => {
@@ -554,12 +594,17 @@ export function useUserPrefs() {
       }
 
       const parsed = JSON.parse(rawText) as Record<string, unknown>
+      const validation = validateBackupPayload(parsed)
+      if (!validation.valid) {
+        return { success: false, error: validation.error || 'Bilinmeyen veya desteklenmeyen yedek formatı.' }
+      }
       const currentAppVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.10.4'
 
       // Detect Schema v2
       if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
         const v2 = parsed as unknown as BackupDataV2
-        const coerced = coercePrefs(v2.preferences)
+        // Partial v2 exports (e.g. UI only) must preserve omitted preferences.
+        const coerced = coercePrefs({ ...prefsRef.current, ...v2.preferences })
         patch(() => coerced)
 
         // Restore Search History
@@ -609,7 +654,7 @@ export function useUserPrefs() {
           try {
             localStorage.setItem('iett_favorites', JSON.stringify(validFavorites))
           } catch { /* storage blocked */ }
-        } else if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
+        } else if (v2.preferences.favStops?.length || v2.preferences.favRoutes?.length) {
           const converted: Favorite[] = [
             ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
             ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
@@ -648,7 +693,7 @@ export function useUserPrefs() {
           const safeApiBase = typeof s.apiBase === 'string' ? sanitizeApiBase(s.apiBase) : ''
           const safeRefresh =
             typeof s.refreshInterval === 'number' && Number.isFinite(s.refreshInterval)
-              ? Math.min(120, Math.max(10, Math.round(s.refreshInterval)))
+              ? clampRefreshInterval(s.refreshInterval)
               : 20
           saveSettings({
             apiBase: safeApiBase,
@@ -720,6 +765,7 @@ export function useUserPrefs() {
 
   return {
     prefs,
+    gpsDenialUnsaved,
     // pinned
     pinStop, unpinStop, isPinned, reorderPinnedStops,
     // nicknames
@@ -746,6 +792,8 @@ export function useUserPrefs() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setHomeCompactRows,
+    completeOnboarding,
     setPageTransitions,
     setMapColorFilter,
     resetConsent,

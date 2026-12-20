@@ -16,6 +16,7 @@ export type DpadDir = 'up' | 'down' | 'left' | 'right'
 
 export interface DpadNavigationOptions {
   onBack?: () => void
+  disabled?: boolean
 }
 
 const KEY_DIR: Record<string, DpadDir> = {
@@ -265,10 +266,9 @@ export function handleDpadKey(
   }
 
   const scope = getScope(doc)
-  // Completely skip maps (.leaflet-container and all inner controls/markers/blips) in
-  // spatial D-pad navigation for v0.5.0 so arrows hop cleanly over maps to UI controls.
+  // Only the explicit map entry button participates, never individual Leaflet controls.
   const els = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => !el.closest('.leaflet-container') && isVisible(el),
+    (el) => (!el.closest('.leaflet-container') || el.hasAttribute('data-dpad-map-entry')) && isVisible(el),
   )
 
   const active = doc.activeElement as HTMLElement | null
@@ -295,7 +295,7 @@ export function handleDpadKey(
     }
   }
 
-  if ((dir === 'down' || dir === 'up') && !activeInBar) {
+  if ((dir === 'down' || dir === 'up') && !activeInBar && !(scope instanceof Element && scope.matches('[role="menu"],[role="listbox"]'))) {
     const scroller = findVerticalScroller(active, scope, dir)
     if (scroller) {
       const vr = scroller.getBoundingClientRect()
@@ -339,6 +339,7 @@ export function handleDpadKey(
 
 export function useDpadNavigation(options?: DpadNavigationOptions): void {
   const onBack = options?.onBack
+  const disabled = options?.disabled
   const onBackRef = useRef(onBack)
 
   useEffect(() => {
@@ -346,6 +347,7 @@ export function useDpadNavigation(options?: DpadNavigationOptions): void {
   }, [onBack])
 
   useEffect(() => {
+    if (disabled) return
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
     const onKey = (e: KeyboardEvent) => {
       if (handleDpadKey(e, document, onBackRef.current ? { onBack: onBackRef.current } : undefined)) {
@@ -363,5 +365,5 @@ export function useDpadNavigation(options?: DpadNavigationOptions): void {
       // Always remove explicitly as fallback for legacy Android WebViews (Chromium < 90)
       document.removeEventListener('keydown', onKey, { capture: true })
     }
-  }, [])
+  }, [disabled])
 }

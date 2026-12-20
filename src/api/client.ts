@@ -269,6 +269,7 @@ export interface BusPosition {
   operator: string | null
   last_seen: string
   route_code: string | null
+  route_variant?: string | null
   route_name: string | null
   direction: string | null        // terminal name, e.g. "YENİ CAMİİ"
   direction_letter: string | null // "G" or "D"
@@ -477,6 +478,93 @@ export interface AracMissionsResponse {
   missions: AracMissionItem[]
 }
 
+export interface MetrobusFrequencyBand {
+  kind: 'interval' | 'exact'
+  start_time: string
+  end_time: string
+  min_interval_min: number | null
+  max_interval_min: number | null
+  median_interval_min: number | null
+  trip_count: number
+  times?: string[]
+}
+
+export interface MetrobusRegimeLineFrequency {
+  route_code: string
+  min_interval_min: number | null
+  max_interval_min: number | null
+  trip_count: number
+}
+
+export interface MetrobusRegimeItem {
+  id: string
+  label: string
+  start_time: string
+  end_time: string
+  active_lines: string[]
+  line_frequencies?: MetrobusRegimeLineFrequency[]
+  min_interval_min: number | null
+  max_interval_min: number | null
+  is_night: boolean
+  is_active_now: boolean
+}
+
+export interface MetrobusLineSummary {
+  route_code: string
+  first_departure: string | null
+  last_departure: string | null
+  total_departures: number
+  active_now: boolean
+  next_departure: string | null
+  is_night_service: boolean
+  bands: MetrobusFrequencyBand[]
+}
+
+export interface MetrobusSummaryResponse {
+  day_type: 'H' | 'C' | 'P'
+  generated_at: string
+  server_time: string
+  regimes: MetrobusRegimeItem[]
+  lines: MetrobusLineSummary[]
+  announcements: Announcement[]
+  announcements_degraded?: boolean
+  failed_lines?: string[]
+}
+
+export interface HomeBundleRequest {
+  stop_codes: string[]
+  route_codes?: string[]
+  lat?: number | null
+  lon?: number | null
+  radius_m?: number
+  nearby_limit?: number
+  include_nearby_arrivals?: boolean
+  include_global_notices?: boolean
+  include_official_announcements?: boolean
+}
+
+export interface HomeStopBundleItem {
+  detail: StopDetail | null
+  arrivals: Arrival[]
+  arrivals_updated_at?: string | null
+  error?: string | null
+}
+
+export interface HomeRouteBundleItem {
+  metadata: RouteMetadata[]
+  schedule: ScheduledDeparture[]
+  error?: string | null
+}
+
+export interface HomeBundleResponse {
+  server_time: ServerTimeResponse
+  stops: Record<string, HomeStopBundleItem>
+  nearby: NearbyStop[]
+  routes: Record<string, HomeRouteBundleItem>
+  global_notices: GlobalNotice[]
+  official_announcements?: OfficialAnnouncementsResponse | null
+}
+
 // ─── API calls ────────────────────────────────────────────────────────────────
 
 export const api = {
@@ -540,5 +628,15 @@ export const api = {
   },
   system: {
     time: (init?: RequestInit) => get<ServerTimeResponse>('/v1/time', init),
+  },
+  home: {
+    bundle: (payload: HomeBundleRequest, init?: RequestInit) =>
+      post<HomeBundleResponse>('/v1/home/bundle', payload, init),
+  },
+  metrobus: {
+    summary: (dayType?: 'H' | 'C' | 'P', init?: RequestInit) => {
+      const qs = dayType ? `?day_type=${encodeURIComponent(dayType)}` : ''
+      return get<MetrobusSummaryResponse>(`/v1/metrobus/summary${qs}`, init)
+    },
   },
 }

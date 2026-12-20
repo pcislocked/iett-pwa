@@ -154,6 +154,21 @@ describe('useUserPrefs', () => {
 
   // Backup & Restore
   describe('exportAllData and importAllData', () => {
+    it('does not erase saved stops or history when a backup contains malformed records', async () => {
+      localStorage.setItem('iett_favorites', '[{"kind":"stop","dcode":"1234","name":"Home"}]')
+      localStorage.setItem('iett_recent', '[{"kind":"stop","code":"1234","name":"Home"}]')
+      const { result } = renderHook(() => useUserPrefs())
+      act(() => result.current.pinStop('1234', 'Home'))
+      const before = JSON.stringify(localStorage)
+      for (const invalid of [{ favorites: [{ kind: 'route', name: 'UK' }] }, { searchHistory: [null] }]) {
+        const payload = { _schemaVersion: 2, _app: 'iett-pwa', preferences: {}, ...invalid }
+        await act(async () => {
+          expect((await result.current.importAllData(JSON.stringify(payload))).success).toBe(false)
+        })
+        expect(JSON.stringify(localStorage)).toBe(before)
+      }
+    })
+
     it('exports data according to unified v2 schema', () => {
       const { result } = renderHook(() => useUserPrefs())
       act(() => {
@@ -255,6 +270,7 @@ describe('useUserPrefs', () => {
     it('exports and restores satellite preference correctly from localStorage', async () => {
       localStorage.setItem('map-satellite', '1')
       const { result } = renderHook(() => useUserPrefs())
+      act(() => result.current.pinStop('1234', 'Home'))
       let backup: BackupDataV2 | undefined
       act(() => {
         backup = result.current.exportAllData()
@@ -274,6 +290,7 @@ describe('useUserPrefs', () => {
         await result.current.importAllData(JSON.stringify(v2Payload))
       })
       expect(localStorage.getItem('map-satellite')).toBe('0')
+      expect(result.current.isPinned('1234')).toBe(true)
       expect(localStorage.getItem('iett_satellite')).toBe('false')
     })
 

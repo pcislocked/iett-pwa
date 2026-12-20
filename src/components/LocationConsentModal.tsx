@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
+import MockLocationNotice from '@/components/MockLocationNotice'
+import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 
 interface Props {
-  onConfirm: () => void
+  onConfirm: () => boolean | void
   onDismiss: () => void
 }
 
@@ -11,53 +13,24 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const { t } = useTranslation()
   const confirmRef = useRef<HTMLButtonElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<Element | null>(null)
+  const deniedTitleRef = useRef<HTMLHeadingElement>(null)
   const isMountedRef = useRef(true)
   const [deniedState, setDeniedState] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
+
+  useModalFocusTrap(dialogRef, true, {
+    initialFocusRef: deniedState ? deniedTitleRef : confirmRef,
+    focusKey: deniedState ? 'denied' : 'prompt',
+    onEscape: onDismiss,
+  })
 
   useEffect(() => {
     isMountedRef.current = true
-    previouslyFocused.current = document.activeElement
-    confirmRef.current?.focus()
     return () => {
       isMountedRef.current = false
-      if (previouslyFocused.current instanceof HTMLElement) {
-        previouslyFocused.current.focus()
-      }
     }
   }, [])
-
-  useEffect(() => {
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        onDismiss()
-        return
-      }
-      if (e.key !== 'Tab' || !dialogRef.current) return
-      const focusable = Array.from(
-        dialogRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      )
-      if (focusable.length === 0) return
-      const first = focusable[0]
-      const last = focusable[focusable.length - 1]
-      if (e.shiftKey) {
-        if (document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        }
-      } else {
-        if (document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
-      }
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onDismiss])
 
   const modalContent = (
     <div className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm px-4 pb-6 sm:pb-0">
@@ -66,7 +39,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="consent-title"
-        className="bg-surface-card border border-surface-muted rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-xl"
+        className="bg-surface-card border border-surface-muted rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-xl max-h-full overflow-y-auto overscroll-contain [&>*]:shrink-0"
       >
         {!deniedState ? (
           <>
@@ -81,6 +54,9 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
               <p className="text-xs text-text-secondary leading-relaxed">
                 {t('nearby.locationPermissionDesc')}
               </p>
+              {saveFailed && (
+                <p role="alert" className="mt-2 text-sm text-text-primary">{t('settings.saveFailed')}</p>
+              )}
             </div>
             <div className="flex flex-col gap-2">
               <button
@@ -91,12 +67,13 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
                     setDeniedState(true)
                     return
                   }
+                  setSaveFailed(false)
                   setIsLocating(true)
                   navigator.geolocation.getCurrentPosition(
                     () => {
                       if (!isMountedRef.current) return
                       setIsLocating(false)
-                      onConfirm()
+                      if (onConfirm() === false) setSaveFailed(true)
                     },
                     () => {
                       if (!isMountedRef.current) return
@@ -123,7 +100,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
                 {t('nearby.denyPermission')}
               </button>
               <a
-                href="https://pcislocked.net/kvkk#iett-pwa"
+                href="/privacy"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full text-center text-xs text-text-muted hover:text-brand-400 underline decoration-slate-600 underline-offset-2 transition-colors pt-1"
@@ -133,27 +110,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
             </div>
           </>
         ) : (
-          <>
-            <div className="flex items-center justify-center w-12 h-12 bg-amber-600/20 rounded-2xl mx-auto">
-              <svg className="w-6 h-6 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </div>
-            <div className="text-center">
-              <h2 id="consent-title" className="text-base font-bold text-text-primary mb-1">{t('nearby.mockLocationTitle')}</h2>
-              <p className="text-xs text-text-secondary leading-relaxed">
-                {t('nearby.mockLocationDesc')}
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={onDismiss}
-                className="w-full bg-amber-600 hover:bg-amber-500 text-white font-semibold py-3 rounded-xl text-sm transition-colors focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus:outline-none"
-              >
-                {t('common.gotIt')}
-              </button>
-            </div>
-          </>
+          <MockLocationNotice titleId="consent-title" titleRef={deniedTitleRef} onConfirm={onDismiss} />
         )}
       </div>
     </div>

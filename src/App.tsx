@@ -1,25 +1,28 @@
-import { BrowserRouter, Routes, Route, useNavigate, useLocation, useNavigationType } from 'react-router-dom'
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Routes, Route, useLocation, useNavigationType } from 'react-router-dom'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
-import InstallBanner from '@/components/InstallBanner'
-import { useInstallBanner } from '@/hooks/useInstallBanner'
-import { useKioskMode } from '@/hooks/useKioskMode'
+import { InstallPromptContext, useInstallPrompt } from '@/hooks/useInstallPrompt'
+import { useEmbedConfig } from '@/hooks/useEmbedConfig'
+import { getInitialTheme } from '@/hooks/useTheme'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
+import { useAppBack } from '@/hooks/useAppBack'
 import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
-import { syncServerTime } from '@/utils/timeSync'
+import { syncIfStale } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
 import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import SearchPage from '@/pages/SearchPage'
+import PrivacyPolicyPage from '@/pages/PrivacyPolicyPage'
 
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
 const RoutePage = lazyWithRetry(() => import('@/pages/RoutePage'))
+const MetrobusPage = lazyWithRetry(() => import('@/pages/MetrobusPage'))
 const MapPage = lazyWithRetry(() => import('@/pages/MapPage'))
 const AracBusOverlayPage = lazyWithRetry(() => import('@/pages/AracBusOverlayPage'))
 const AracQueryPage = lazyWithRetry(() => import('@/pages/AracQueryPage'))
@@ -32,9 +35,10 @@ const AnnouncementsPage = lazyWithRetry(() => import('@/pages/AnnouncementsPage'
 const ChangelogPage = lazyWithRetry(() => import('@/pages/ChangelogPage'))
 
 function RouteFallback() {
+  const { t } = useTranslation()
   return (
     <div className="flex-1 min-h-0 flex items-center justify-center bg-[var(--color-bg)] text-text-secondary text-sm">
-      Yükleniyor…
+      {t('common.loading', { defaultValue: 'Yükleniyor…' })}
     </div>
   )
 }
@@ -55,84 +59,99 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/search"          element={<LazyRoute><SearchPage /></LazyRoute>} />
       <Route path="/"                element={<Home />} />
       <Route path="/nearby"          element={<LazyRoute><NearbyPage /></LazyRoute>} />
-      <Route path="/stops/:dcode"    element={<LazyRoute><StopPage /></LazyRoute>} />
-      <Route path="/routes/:hatKodu" element={<LazyRoute><RoutePage /></LazyRoute>} />
-      <Route path="/map"             element={<LazyRoute><MapPage /></LazyRoute>} />
+      <Route path="/stops/:dcode"        element={<LazyRoute><StopPage /></LazyRoute>} />
+      <Route path="/routes/:hatKodu"     element={<LazyRoute><RoutePage /></LazyRoute>} />
+      <Route path="/metrobus"            element={<LazyRoute><MetrobusPage /></LazyRoute>} />
+      <Route path="/uzuncayir"           element={<Navigate replace to={{ pathname: '/routes/UK', search: loc.search, hash: loc.hash }} />} />
+      <Route path="/embed/stops/:dcode"  element={<LazyRoute><StopPage /></LazyRoute>} />
+      <Route path="/embed/routes/:hatKodu" element={<LazyRoute><RoutePage /></LazyRoute>} />
+      <Route path="/map"                 element={<LazyRoute><MapPage /></LazyRoute>} />
       <Route path="/arac/bus/:kapino" element={<LazyRoute><AracBusOverlayPage /></LazyRoute>} />
       <Route path="/arac-sorgu"      element={<LazyRoute><AracQueryPage /></LazyRoute>} />
       <Route path="/favorites"       element={<LazyRoute><FavoritesPage /></LazyRoute>} />
       <Route path="/settings"        element={<LazyRoute><SettingsPage /></LazyRoute>} />
+      <Route path="/settings/:section" element={<LazyRoute><SettingsPage /></LazyRoute>} />
       <Route path="/pinned"          element={<LazyRoute><PinnedManagePage /></LazyRoute>} />
       <Route path="/share-target"    element={<LazyRoute><ShareTargetPage /></LazyRoute>} />
       <Route path="/announcements"   element={<LazyRoute><AnnouncementsPage /></LazyRoute>} />
       <Route path="/changelog"       element={<LazyRoute><ChangelogPage /></LazyRoute>} />
+      <Route path="/privacy"         element={<PrivacyPolicyPage />} />
     </Routes>
   )
 }
 
 /**
- * Unified GPU-composited route transitions across all screens:
- *  - Symmetric 240ms fade for Home <-> /search and /search <-> Stop/Route
- *  - Smooth 260ms iOS-style parallax slide for all other push & back transitions
+ * Unified GPU-composited route transitions across all screens (zero white flash):
+ *  - Stable location keys preserve the exiting DOM node without remounting/flickering
+ *  - Transition state is derived synchronously during render (no 1-frame 1 -> 0 -> 1 opacity strobe)
+ *  - Smooth 180ms fade for Home <-> /search, /search <-> Stop/Route, and wide desktop (>=768px)
+ *  - Solid-opaque 260ms iOS-style parallax slide on mobile viewports
  */
 export function AnimatedMain() {
   const location = useLocation()
   const navType = useNavigationType()
   const { prefs } = useUserPrefs()
-  const prevLocRef = useRef(location)
-  const pageTransitionsRef = useRef(prefs.pageTransitions)
 
-  useEffect(() => {
-    pageTransitionsRef.current = prefs.pageTransitions
-  }, [prefs.pageTransitions])
-
+  const [renderedLoc, setRenderedLoc] = useState(location)
   const [exitLoc, setExitLoc] = useState<ReturnType<typeof useLocation> | null>(null)
   const [navDir, setNavDir] = useState<'left' | 'right'>('left')
   const [navMode, setNavMode] = useState<'slide' | 'fade'>('slide')
 
-  useLayoutEffect(() => {
-    if (location.key === prevLocRef.current.key) return
-    const oldLoc = prevLocRef.current
-    prevLocRef.current = location
+  // Synchronous state-from-props transition derivation prevents any 1-frame flash before paint.
+  if (location.key !== renderedLoc.key) {
+    const oldLoc = renderedLoc
+    const animationsDisabled = !prefs.pageTransitions || prefersReducedMotionFromBrowser()
 
-    const animationsDisabled = !pageTransitionsRef.current || prefersReducedMotionFromBrowser()
+    setRenderedLoc(location)
+
     if (animationsDisabled) {
       setExitLoc(null)
       setNavMode('slide')
-      return
+    } else {
+      const isReturningHome = location.pathname === '/' && oldLoc.pathname !== '/'
+      const isReturningSettingsHub =
+        location.pathname === '/settings' && oldLoc.pathname.startsWith('/settings/')
+      const dir: 'left' | 'right' =
+        navType === 'POP' || isReturningHome || isReturningSettingsHub ? 'right' : 'left'
+
+      const locTransition = (location.state as { transition?: string } | null)?.transition
+      const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
+      const isDetailRoute = (p: string) =>
+        p.startsWith('/stops/') || p.startsWith('/routes/') || p === '/metrobus'
+      const isHomeSearchPair =
+        (oldLoc.pathname === '/' && location.pathname === '/search') ||
+        (oldLoc.pathname === '/search' && location.pathname === '/')
+      const isSearchDetailPair =
+        (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
+        (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
+      const isWideDesktop =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches
+
+      const isFade =
+        isWideDesktop ||
+        isHomeSearchPair ||
+        isSearchDetailPair ||
+        locTransition === 'fade' ||
+        (dir === 'right' && oldTransition === 'fade')
+
+      setExitLoc(oldLoc)
+      setNavDir(dir)
+      setNavMode(isFade ? 'fade' : 'slide')
     }
+  }
 
-    const isReturningHome = location.pathname === '/' && oldLoc.pathname !== '/'
-    const dir: 'left' | 'right' = navType === 'POP' || isReturningHome ? 'right' : 'left'
-
-    const locTransition = (location.state as { transition?: string } | null)?.transition
-    const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
-    const isDetailRoute = (p: string) => p.startsWith('/stops/') || p.startsWith('/routes/')
-    const isHomeSearchPair =
-      (oldLoc.pathname === '/' && location.pathname === '/search') ||
-      (oldLoc.pathname === '/search' && location.pathname === '/')
-    const isSearchDetailPair =
-      (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
-      (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
-
-    const isFade =
-      isHomeSearchPair ||
-      isSearchDetailPair ||
-      locTransition === 'fade' ||
-      (dir === 'right' && oldTransition === 'fade')
-
-    setExitLoc(oldLoc)
-    setNavDir(dir)
-    setNavMode(isFade ? 'fade' : 'slide')
-
-    const cleanupMs = isFade ? 270 : 290
+  useEffect(() => {
+    if (!exitLoc) return
+    const cleanupMs = navMode === 'fade' ? 210 : 290
     const t = window.setTimeout(() => {
       setExitLoc(null)
     }, cleanupMs)
     return () => {
       window.clearTimeout(t)
     }
-  }, [location, navType])
+  }, [exitLoc, navMode])
 
   const isFadeTransition = navMode === 'fade'
   const isForward = navDir === 'left'
@@ -143,6 +162,7 @@ export function AnimatedMain() {
     if (isFadeTransition) {
       // Forward fade keeps exiting screen solid behind while entering fades 0 -> 1 on top;
       // Back fade keeps entering screen solid behind while exiting fades 1 -> 0 on top.
+      // Combined alpha stays strictly 1.0 across every frame so no white canvas bleeds through.
       exitAnimClass = isForward ? 'z-0 pointer-events-none' : 'z-20 pointer-events-none anim-fade-out'
       enterAnimClass = isForward ? 'z-10 anim-fade-in' : 'z-10'
     } else {
@@ -155,62 +175,82 @@ export function AnimatedMain() {
     }
   }
 
+  // Render layers keyed by each location's OWN stable key so transitioning current -> exit
+  // reuses the exact DOM subtree instead of unmounting/remounting a blank frame.
+  const layers = exitLoc
+    ? [
+        { loc: exitLoc, isExit: true },
+        { loc: renderedLoc, isExit: false },
+      ]
+    : [{ loc: renderedLoc, isExit: false }]
+
   return (
     <div
-      className="flex-1 min-h-0 relative overflow-hidden flex flex-col"
+      className="flex-1 min-h-0 relative overflow-hidden flex flex-col bg-[var(--color-bg)]"
       style={{ transform: 'translate3d(0, 0, 0)' }}
     >
-      {exitLoc && (
+      {layers.map(({ loc, isExit }) => (
         <div
-          key={`exit-${exitLoc.key}`}
-          ref={(el) => {
-            if (el) (el as HTMLElement & { inert: boolean }).inert = true
-          }}
-          data-dpad-exiting="true"
-          aria-hidden="true"
-          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${exitAnimClass}`}
-          style={{ willChange: isFadeTransition ? 'opacity' : 'transform' }}
+          key={loc.key}
+          ref={(el) => { if (el) el.inert = isExit }}
+          data-dpad-exiting={isExit ? 'true' : undefined}
+          data-transition-mode={!isExit ? navMode : undefined}
+          aria-hidden={isExit ? 'true' : undefined}
+          className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${
+            isExit ? exitAnimClass : enterAnimClass
+          }`}
+          style={exitLoc ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
         >
-          <MainRoutes loc={exitLoc} />
+          <MainRoutes loc={loc} />
         </div>
-      )}
-      <div
-        key={location.key}
-        data-transition-mode={navMode}
-        className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${enterAnimClass}`}
-        style={exitLoc ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
-      >
-        <MainRoutes loc={location} />
-      </div>
+      ))}
     </div>
   )
 }
 
-function InstallBannerWrapper() {
-  const { show, dismiss, install } = useInstallBanner()
-  if (!show) return null
-  return <InstallBanner onDismiss={dismiss} onInstall={install} />
-}
-
 function AppShell() {
-  const navigate = useNavigate()
+  const goBack = useAppBack()
   const location = useLocation()
   useViewportLock()
+  const embedConfig = useEmbedConfig()
+  const isKiosk = embedConfig.isHeadless
   useDpadNavigation({
-    onBack:
-      location.pathname !== '/'
-        ? () => {
-            const idx = (window.history.state as { idx?: number } | null)?.idx
-            if (typeof idx === 'number' && idx > 0) {
-              navigate(-1)
-            } else {
-              navigate('/')
-            }
-          }
-        : undefined,
+    disabled: isKiosk && !embedConfig.interactive,
+    onBack: !isKiosk && window.self === window.top && location.pathname !== '/' ? goBack : undefined,
   })
-  const isKiosk = useKioskMode()
+  const install = useInstallPrompt(!isKiosk)
+  const { i18n } = useTranslation()
   const hideAppBar = useIsAppBarHidden()
+
+  // Apply session-only ?theme=... and ?lang=... embed overrides without mutating localStorage
+  useEffect(() => {
+    if (!embedConfig.theme) return
+    const el = document.documentElement
+    el.dataset.boardTheme = embedConfig.theme
+    el.setAttribute('data-theme', embedConfig.theme)
+    if (embedConfig.theme === 'light') el.classList.remove('dark')
+    else el.classList.add('dark')
+    return () => {
+      delete el.dataset.boardTheme
+      const saved = getInitialTheme()
+      el.setAttribute('data-theme', saved)
+      el.classList.toggle('dark', saved !== 'light')
+    }
+  }, [embedConfig.theme])
+
+  useEffect(() => {
+    if (!embedConfig.lang || i18n.language === embedConfig.lang) return
+    const prevLang = i18n.language
+    void i18n.changeLanguage(embedConfig.lang)
+    return () => {
+      if (prevLang && prevLang !== embedConfig.lang) {
+        void i18n.changeLanguage(prevLang)
+      }
+    }
+  }, [embedConfig.lang, i18n])
+  // An embedded document keeps its original framing policy across SPA navigation.
+  if (window.self !== window.top && !embedConfig.isHeadless) return null
+
   const isInstalledIOS =
     isIOSDevice() &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||
@@ -228,9 +268,10 @@ function AppShell() {
           className="ios-top-shield fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
         />
       )}
-      <AnimatedMain />
-      {!isKiosk && <InstallBannerWrapper />}
-      {!hideAppBar && <AppBar />}
+      <InstallPromptContext.Provider value={install}>
+        <AnimatedMain />
+      </InstallPromptContext.Provider>
+      {!hideAppBar && location.pathname !== '/privacy' && <AppBar />}
     </div>
   )
 }
@@ -269,14 +310,20 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    syncServerTime()
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncServerTime()
-      }
+    let timer: number | undefined
+    const sync = () => {
+      window.clearTimeout(timer)
+      if (document.visibilityState === 'hidden') return
+      // Give a fresh Home bundle first chance to set the clock, including on resume.
+      if (window.location.pathname === '/') timer = window.setTimeout(syncIfStale, 3000)
+      else syncIfStale()
     }
-    document.addEventListener('visibilitychange', handleVisibility)
-    return () => document.removeEventListener('visibilitychange', handleVisibility)
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
   }, [])
 
   useEffect(() => {

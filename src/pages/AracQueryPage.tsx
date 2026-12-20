@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useFleet } from '@/hooks/useFleet'
+import CompactBackButton from '@/components/CompactBackButton'
 import { api } from '@/api/client'
 import { formatPlate } from '@/utils/plateUtils'
 
@@ -83,13 +84,9 @@ export default function AracQueryPage() {
 
   return (
     <div className="flex flex-col h-full bg-bg relative">
-      <div className="bg-surface-card border-b border-surface-border shrink-0">
-        <div className="page-container flex items-center gap-3 px-4 h-14">
-          <button onClick={() => navigate(-1)} className="p-2 -ml-2 text-brand-500 rounded-full active:bg-surface-muted transition-colors">
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
+      <div className="bg-surface-card border-b border-surface-border shrink-0 ios-top-safe">
+        <div className="page-container px-4 py-3 flex items-center gap-2">
+          <CompactBackButton alwaysShow testId="arac-query-back-btn" />
           <h1 className="text-lg font-bold">{t('arac.queryTitle', { defaultValue: 'Kapı No Sorgulama' })}</h1>
         </div>
       </div>

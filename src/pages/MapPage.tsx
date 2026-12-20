@@ -21,6 +21,7 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
+import { DpadMapController } from '@/components/DpadMapController'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -579,6 +580,7 @@ export default function MapPage() {
       {/* ── Map ── */}
       <MapContainer
         ref={mapRef}
+        keyboard={false}
         center={[41.015, 28.98]}
         zoom={11}
         minZoom={MAP_MIN_ZOOM}
@@ -601,6 +603,15 @@ export default function MapPage() {
         />
 
         {/* Viewport Tracker & Map Click Handler */}
+        <DpadMapController
+          stops={unifiedStops}
+          buses={displayBuses}
+          onBus={handleBusClick}
+          onStop={code => {
+            const stop = unifiedStops.find(s => s.stop_code === code)
+            if (stop) handleEntityHit({ buses: [], stops: [stop] })
+          }}
+        />
         <MapViewportTracker onUpdate={handleViewportUpdate} />
         <MapClickHandler onClick={handleMapClick} />
 
