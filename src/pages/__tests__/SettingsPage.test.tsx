@@ -1,27 +1,48 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from '@/pages/SettingsPage'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
+
+function renderSettings(initialEntry = '/settings') {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Routes>
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:section" element={<SettingsPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
 
 describe('SettingsPage', () => {
   beforeEach(() => {
     localStorage.clear()
   })
 
-  it('renders correctly', () => {
+  it('renders the categorized settings hub and navigates cleanly into sub-menus', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <SettingsPage />
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
+    renderSettings('/settings')
     expect(screen.getByText('Ayarlar')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-menu-language')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-menu-appearance')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-menu-stop')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-menu-map')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-menu-advanced')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-changelog-link')).toBeInTheDocument()
+    // Sub-menu controls are not dumped onto the root hub
+    expect(screen.queryByTestId('factory-reset-btn')).toBeNull()
+
+    // Navigate into Appearance sub-menu and back to hub
+    fireEvent.click(screen.getByTestId('settings-menu-appearance'))
+    expect(screen.getByTestId('toggle-home-compact-rows')).toBeInTheDocument()
+    fireEvent.click(screen.getByTestId('settings-sub-back-btn'))
+    expect(screen.getByTestId('settings-menu-language')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 
@@ -32,14 +53,7 @@ describe('SettingsPage', () => {
     localStorage.setItem(PREVIOUS_VERSION_KEY, '0.5.0')
     localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0')
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <SettingsPage />
-        </MemoryRouter>
-      </QueryClientProvider>
-    )
+    renderSettings('/settings/appearance')
 
     const resetBtn = screen.getByTestId('reset-hidden-announcements-btn')
     expect(resetBtn).toBeInTheDocument()
@@ -56,14 +70,7 @@ describe('SettingsPage', () => {
 
   it('allows clearing refreshInterval input without snapping back and clamps on blur', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
-    render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
-          <SettingsPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    renderSettings('/settings/advanced')
 
     const input = screen.getByDisplayValue('20') as HTMLInputElement
     fireEvent.change(input, { target: { value: '' } })
@@ -74,6 +81,14 @@ describe('SettingsPage', () => {
     fireEvent.blur(input)
     expect(input.value).toBe('5')
     expect(JSON.parse(localStorage.getItem('iett_settings') || '{}').refreshInterval).toBe(5)
+    vi.unstubAllGlobals()
+  })
+
+  it('opens factory reset confirmation modal in Advanced sub-menu', () => {
+    vi.stubGlobal('__APP_VERSION__', '1.0.0')
+    renderSettings('/settings/advanced')
+    fireEvent.click(screen.getByTestId('factory-reset-btn'))
+    expect(screen.getByTestId('factory-reset-dialog')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })

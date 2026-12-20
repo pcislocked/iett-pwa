@@ -275,11 +275,13 @@ describe('Tiny viewport, collapsible AppBar, fade search bar & D-pad (BUG-07)', 
         unmount()
       }
 
-      // Verify Settings switch toggles hideBottomBar
+      // Verify Settings switch toggles hideBottomBar (inside Appearance sub-menu)
       render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={['/', '/settings']} initialIndex={1}>
-            <SettingsPage />
+          <MemoryRouter initialEntries={['/', '/settings/appearance']} initialIndex={1}>
+            <Routes>
+              <Route path="/settings/:section" element={<SettingsPage />} />
+            </Routes>
           </MemoryRouter>
         </QueryClientProvider>,
       )

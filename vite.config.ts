@@ -5,6 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { mockApiDevPlugin } from './src/dev/mockApiPlugin'
 
 const { version: APP_VERSION } = JSON.parse(
   readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf-8'),
@@ -80,6 +81,7 @@ export default defineConfig({
     alias: { '@': path.resolve(__dirname, 'src') },
   },
   plugins: [
+    ...(process.env.VITE_MOCK_API === '1' ? [mockApiDevPlugin()] : []),
     loadPublicLocalesWithoutAssetWarning,
     react(),
     emitVersionManifest,
@@ -97,6 +99,18 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         icons: [
+          {
+            src: '/icons/logo.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'any',
+          },
+          {
+            src: '/icons/icon-maskable.svg',
+            sizes: 'any',
+            type: 'image/svg+xml',
+            purpose: 'maskable',
+          },
           {
             src: '/icons/icon-192.png',
             sizes: '192x192',
@@ -184,15 +198,15 @@ export default defineConfig({
     allowedHosts: process.env.VITE_ALLOWED_HOSTS ? process.env.VITE_ALLOWED_HOSTS.split(',') : true,
     proxy: {
       '/v1': {
-        target: process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
+        target: process.env.DEV_API_PROXY_TARGET ?? process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
         changeOrigin: true,
       },
       '/docs': {
-        target: process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
+        target: process.env.DEV_API_PROXY_TARGET ?? process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
         changeOrigin: true,
       },
       '/openapi.json': {
-        target: process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
+        target: process.env.DEV_API_PROXY_TARGET ?? process.env.VITE_API_BASE_URL ?? 'http://localhost:8000',
         changeOrigin: true,
       },
     },

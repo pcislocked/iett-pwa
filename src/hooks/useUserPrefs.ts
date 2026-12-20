@@ -6,6 +6,7 @@ import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import type { Favorite } from '@/hooks/useFavorites'
+import { validateBackupPayload } from '@/utils/backupValidation'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -46,6 +47,8 @@ export interface UserPrefs {
   hideBottomBar: boolean
   stopMapSplitMode: StopMapSplitMode
   arrivalListDensity: ArrivalListDensity
+  homeCompactRows: boolean
+  onboardingSeen: boolean
   pageTransitions: boolean
   mapColorFilter: boolean
   exportedAt?: string
@@ -83,6 +86,8 @@ export const DEFAULT_PREFS: UserPrefs = {
   hideBottomBar: false,
   stopMapSplitMode: 'auto',
   arrivalListDensity: 'comfortable',
+  homeCompactRows: false,
+  onboardingSeen: false,
   pageTransitions: true,
   mapColorFilter: true,
 }
@@ -197,6 +202,9 @@ export function coercePrefs(raw: unknown): UserPrefs {
       r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
         ? r.arrivalListDensity
         : 'comfortable',
+    homeCompactRows: typeof r.homeCompactRows === 'boolean' ? r.homeCompactRows : false,
+    // Existing saved profiles upgrading without onboardingSeen should skip the first-run welcome screen.
+    onboardingSeen: typeof r.onboardingSeen === 'boolean' ? r.onboardingSeen : true,
     pageTransitions:
       typeof r.pageTransitions === 'boolean'
         ? r.pageTransitions
@@ -402,6 +410,14 @@ export function useUserPrefs() {
     patch((p) => ({ ...p, arrivalListDensity: density }))
   }, [patch])
 
+  const setHomeCompactRows = useCallback((enabled: boolean) => {
+    patch((p) => ({ ...p, homeCompactRows: enabled }))
+  }, [patch])
+
+  const setOnboardingSeen = useCallback((seen: boolean) => {
+    patch((p) => ({ ...p, onboardingSeen: seen }))
+  }, [patch])
+
   const setPageTransitions = useCallback((enabled: boolean) => {
     patch((p) => ({ ...p, pageTransitions: enabled }))
   }, [patch])
@@ -554,6 +570,10 @@ export function useUserPrefs() {
       }
 
       const parsed = JSON.parse(rawText) as Record<string, unknown>
+      const validation = validateBackupPayload(parsed)
+      if (!validation.valid) {
+        return { success: false, error: validation.error || 'Bilinmeyen veya desteklenmeyen yedek formatı.' }
+      }
       const currentAppVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.10.4'
 
       // Detect Schema v2
@@ -746,6 +766,8 @@ export function useUserPrefs() {
     setHideBottomBar,
     setStopMapSplitMode,
     setArrivalListDensity,
+    setHomeCompactRows,
+    setOnboardingSeen,
     setPageTransitions,
     setMapColorFilter,
     resetConsent,

@@ -63,10 +63,12 @@ export function applySatelliteMode(enabled: boolean): void {
   })
 }
 
-export function useMapTiles() {
+export function useMapTiles(options?: { satelliteOverride?: boolean | null; themeOverride?: 'dark' | 'amoled' | 'light' | null }) {
   const { theme } = useTheme()
-  const [satellite, setSatellite] = useState<boolean>(readStoredSatellite)
-  const satelliteRef = useRef(satellite)
+  const [storedSatellite, setSatellite] = useState<boolean>(readStoredSatellite)
+  const satellite = options?.satelliteOverride != null ? options.satelliteOverride : storedSatellite
+  const effectiveTheme = options?.themeOverride ?? theme
+  const satelliteRef = useRef(storedSatellite)
   const syncListener = useCallback((next: boolean) => {
     satelliteRef.current = next
     setSatellite(next)
@@ -98,7 +100,7 @@ export function useMapTiles() {
   }, [])
 
   const cartoKey = getCartoApiKey()
-  const cartoStyle: CartoTileStyle = theme === 'light' ? 'voyager' : 'dark_all'
+  const cartoStyle: CartoTileStyle = effectiveTheme === 'light' ? 'voyager' : 'dark_all'
   const currentUrl = satellite
     ? TILE_URLS.satellite
     : buildCartoTileUrl(cartoStyle, cartoKey)

@@ -482,8 +482,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
 
     render(
       <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
-        <MemoryRouter>
-          <SettingsPage />
+        <MemoryRouter initialEntries={['/settings/appearance']}>
+          <Routes>
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Routes>
         </MemoryRouter>
       </BottomBarContext.Provider>,
     )
@@ -664,8 +666,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.stubGlobal('__APP_VERSION__', '0.4.13.1')
     render(
       <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
-        <MemoryRouter initialEntries={['/settings']}>
-          <SettingsPage />
+        <MemoryRouter initialEntries={['/settings/map']}>
+          <Routes>
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Routes>
         </MemoryRouter>
       </BottomBarContext.Provider>,
     )

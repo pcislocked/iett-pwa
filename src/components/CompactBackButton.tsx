@@ -5,19 +5,25 @@ import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 export interface CompactBackButtonProps {
   testId?: string
   className?: string
+  /** When true (e.g. detail views like RoutePage / MetrobusPage / UzuncayirPage), always render regardless of AppBar visibility. */
+  alwaysShow?: boolean
 }
 
 /**
- * Shared accessible back button rendered ONLY when the bottom AppBar is hidden
- * (ultra-compact viewports such as Qin F22 / smartwatch or user hideBottomBar pref).
+ * Shared accessible back button rendered on detail screens (`alwaysShow`) or whenever
+ * the bottom AppBar is hidden (ultra-compact viewports / user hideBottomBar pref).
  * Falls back safely to '/' if the page was opened via direct deep-link / reload.
  */
-export default function CompactBackButton({ testId, className = '' }: CompactBackButtonProps) {
+export default function CompactBackButton({
+  testId,
+  className = '',
+  alwaysShow = false,
+}: CompactBackButtonProps) {
   const hideAppBar = useIsAppBarHidden()
   const navigate = useNavigate()
   const { t } = useTranslation()
 
-  if (!hideAppBar) return null
+  if (!alwaysShow && !hideAppBar) return null
 
   const handleBack = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx

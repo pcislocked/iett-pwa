@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
+import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 
 export interface FavoriteStop {
   kind: 'stop'
@@ -54,6 +55,12 @@ function sameItem(a: Favorite, b: Favorite): boolean {
 
 export function useFavorites() {
   const [favorites, setFavorites] = useState<Favorite[]>(load)
+
+  useEffect(() => {
+    const onBackfill = () => setFavorites(load())
+    window.addEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    return () => window.removeEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+  }, [])
 
   const toggle = useCallback((item: Favorite) => {
     setFavorites((prev) => {

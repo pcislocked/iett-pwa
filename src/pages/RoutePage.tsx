@@ -15,9 +15,13 @@ import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
+import CompactBackButton from '@/components/CompactBackButton'
+import { useKioskMode } from '@/hooks/useKioskMode'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { triggerHaptic } from '@/utils/haptics'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { isMetrobusRoute } from '@/utils/metrobusRules'
+import { isUkRoute } from '@/utils/ukRouteRules'
 
 const busIconG = L.divIcon({
   className: '',
@@ -336,6 +340,9 @@ export default function RoutePage() {
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
+  const isKiosk = useKioskMode()
+  const isUk = isUkRoute(hatKodu)
+  const isMetrobus = isMetrobusRoute(hatKodu)
   const [tab, setTab] = useState<Tab>('schedule')
   const [activeDir, setActiveDir] = useState('')
   const [activeVariant, setActiveVariant] = useState('')
@@ -474,6 +481,7 @@ export default function RoutePage() {
       {/* Header */}
       <div className="shrink-0 z-40 bg-surface-card border-b border-surface-muted ios-top-safe">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center gap-3">
+          {!isKiosk && <CompactBackButton alwaysShow testId="route-back-btn" />}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               <span className="text-lg font-bold text-brand-500 shrink-0">{hatKodu}</span>
@@ -514,6 +522,25 @@ export default function RoutePage() {
             </button>
           </div>
         </div>
+
+        {/* Special-page banner link (never replaces standard RoutePage) */}
+        {(isMetrobus || isUk) && (
+          <div className="border-t border-surface-border/70 bg-surface-muted/40">
+            <div className="max-w-2xl mx-auto px-4 py-2 flex items-center justify-between gap-2 text-xs">
+              <Link
+                to={isMetrobus ? `/metrobus?line=${encodeURIComponent(hatKodu.toUpperCase())}` : '/uzuncayir'}
+                className="w-full flex items-center justify-between gap-2 text-[var(--wp-accent)] hover:underline font-semibold"
+              >
+                <span>
+                  {isMetrobus
+                    ? t('routes.metrobusSpecialBanner', { defaultValue: 'Metrobüs özel sayfası var' })
+                    : t('routes.ukSpecialBanner', { defaultValue: 'UK özel sayfası var (test)' })}
+                </span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </div>
+        )}
 
         {/* Tab bar — Metro flat style */}
         <div ref={tabScrollRef} role="tablist" aria-label={t('routes.tabs', 'Sekmeler')} className="max-w-2xl mx-auto px-4 pb-0 flex gap-0 overflow-x-auto no-scrollbar cursor-grab">

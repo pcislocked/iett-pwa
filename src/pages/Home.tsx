@@ -1,12 +1,16 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PinnedStopRow from '@/components/PinnedStopRow'
+import AppLogo from '@/components/AppLogo'
 import { PINNED_STOPS_MAX, useUserPrefs, type PinnedStop } from '@/hooks/useUserPrefs'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
-import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
+import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse, type RouteMetadata } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import LocationConsentModal from '@/components/LocationConsentModal'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useLocationManager } from '@/hooks/useLocationManager'
+import { useHomeBundle } from '@/hooks/useHomeBundle'
+import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 import { etaTextClass } from '@/utils/etaColor'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useGlobalNotices } from '@/hooks/useGlobalNotices'
@@ -123,12 +127,26 @@ function minutesToNextDeparture(schedule: ScheduledDeparture[], dayType: 'H' | '
   return best
 }
 
-function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon: string }) {
+function RouteTickerRow({
+  code,
+  name,
+  icon,
+  preloaded,
+  skipAutoFetch = false,
+}: {
+  code: string
+  name: string
+  icon: string
+  preloaded?: { schedule: ScheduledDeparture[]; metadata: RouteMetadata[] } | null
+  skipAutoFetch?: boolean
+}) {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const minUnit = t('common.min', { defaultValue: 'dk' })
   const nowMs = useSharedRouteTickerNowMs()
-  const { data, loading } = useRouteTickerData(code)
+  const fetched = useRouteTickerData(skipAutoFetch ? '' : code)
+  const data = skipAutoFetch ? (preloaded ?? null) : fetched.data
+  const loading = skipAutoFetch ? !preloaded : fetched.loading
 
   const ticker = useMemo(() => {
     if (!data) return [] as Array<{ dir: string; label: string; eta: string; etaMinutes: number | null }>
@@ -188,22 +206,10 @@ function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon
 
 export default function Home() {
   const { t } = useTranslation()
-  const { data: globalNotices } = useGlobalNotices()
-  const { data: officialAnnouncements } = useQuery<OfficialAnnouncementsResponse>({
-    queryKey: ['announcements', 'official', 0],
-    queryFn: ({ signal }) => (api.notices?.official ? api.notices.official(0, { signal }) : Promise.resolve({ page: 0, total_items: 0, items: [] })),
-    staleTime: 5 * 60 * 1000,
-  })
-
-  const todayAnnouncements = useMemo(() => {
-    if (!officialAnnouncements?.items) return [] as OfficialAnnouncementItem[]
-    return officialAnnouncements.items.filter((item: OfficialAnnouncementItem) => isRecentAnnouncement(item.date))
-  }, [officialAnnouncements])
-
   const navigate = useNavigate()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const { prefs, setGpsConsent } = useUserPrefs()
+  const { prefs, setGpsConsent, setOnboardingSeen } = useUserPrefs()
   const {
     transition: versionTransition,
     isVisible: isUpdateBannerVisible,
@@ -216,18 +222,75 @@ export default function Home() {
   const { pinnedStops } = prefs
   const { favorites } = useFavorites()
 
-  // ── Recent searches ───────────────────────────────────────────────────────
-  const [recents] = useState<RecentSearch[]>(() => getRecent())
+  // ── Recent searches (auto-refreshed when Durak #<dcode> backfill fires) ──
+  const [recents, setRecents] = useState<RecentSearch[]>(() => getRecent())
+  useEffect(() => {
+    const onBackfill = () => setRecents(getRecent())
+    window.addEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+    return () => window.removeEventListener(STOP_NAME_BACKFILLED_EVENT, onBackfill)
+  }, [])
 
-  // ── Nearest stops (via LocationManager) ───────────────────────────────────
+  // ── Nearest stops & consolidated Home Bundle ──────────────────────────────
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
-  const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
+
+  const bundleStopCodes = useMemo(() => {
+    const codes: string[] = []
+    for (const p of pinnedStops) codes.push(p.dcode)
+    for (const f of favorites) {
+      if (f.kind === 'stop') codes.push(f.dcode)
+    }
+    for (const r of recents.slice(0, 5)) {
+      if (r.kind === 'stop') codes.push(r.code)
+    }
+    return codes
+  }, [pinnedStops, favorites, recents])
+
+  const bundleRouteCodes = useMemo(() => {
+    const codes: string[] = []
+    for (const f of favorites) {
+      if (f.kind === 'route') codes.push(f.hat_kodu)
+    }
+    for (const r of recents.slice(0, 5)) {
+      if (r.kind === 'route') codes.push(r.code)
+    }
+    return codes
+  }, [favorites, recents])
+
+  const {
+    bundle,
+    bundleActive,
+    bundleLoading,
+    refetch: refetchBundle,
+  } = useHomeBundle({
+    stopCodes: bundleStopCodes,
+    routeCodes: bundleRouteCodes,
+    location,
+    enabled: !isKiosk,
+  })
+
+  const { data: legacyGlobalNotices } = useGlobalNotices()
+  const { data: legacyOfficialAnnouncements } = useQuery<OfficialAnnouncementsResponse>({
+    queryKey: ['announcements', 'official', 0],
+    queryFn: ({ signal }) => (api.notices?.official ? api.notices.official(0, { signal }) : Promise.resolve({ page: 0, total_items: 0, items: [] })),
+    staleTime: 5 * 60 * 1000,
+    enabled: !bundleActive,
+  })
+
+  const globalNotices = bundle?.global_notices ?? legacyGlobalNotices
+  const officialAnnouncements = bundle?.official_announcements ?? legacyOfficialAnnouncements
+
+  const todayAnnouncements = useMemo(() => {
+    if (!officialAnnouncements?.items) return [] as OfficialAnnouncementItem[]
+    return officialAnnouncements.items.filter((item: OfficialAnnouncementItem) => isRecentAnnouncement(item.date))
+  }, [officialAnnouncements])
+
+  const [legacyNearbyStops, setLegacyNearbyStops] = useState<NearbyStop[]>([])
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
   const fetchNearby = useCallback(() => {
-    if (!location) return
+    if (!location || bundleActive) return
     nearbyAbortRef.current?.abort()
     const abort = new AbortController()
     nearbyAbortRef.current = abort
@@ -236,7 +299,7 @@ export default function Home() {
     api.stops.nearby(location[0], location[1], 15, 500, { signal: abort.signal })
       .then(stops => {
         if (abort.signal.aborted) return
-        setNearbyStops(
+        setLegacyNearbyStops(
           [...stops]
             .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
             .slice(0, 5),
@@ -253,7 +316,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location])
+  }, [location, bundleActive])
 
   useEffect(() => {
     fetchNearby()
@@ -261,6 +324,19 @@ export default function Home() {
       nearbyAbortRef.current?.abort()
     }
   }, [fetchNearby])
+
+  const bundleNearby = bundle?.nearby
+  const nearbyStops = useMemo(() => {
+    if (bundleNearby) {
+      return [...bundleNearby]
+        .sort((a, b) => (Number(a.distance_m) || 0) - (Number(b.distance_m) || 0))
+        .slice(0, 5)
+    }
+    return legacyNearbyStops
+  }, [bundleNearby, legacyNearbyStops])
+
+  const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
+  const compactRows = prefs.homeCompactRows
 
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
@@ -270,6 +346,7 @@ export default function Home() {
       <div className="safe-area-pt border-b border-surface-border">
         <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 h-8">
+            <AppLogo className="w-6 h-6 shrink-0" />
             <span className="text-xl font-bold text-text-primary tracking-tight truncate">iett-pwa</span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -432,9 +509,23 @@ export default function Home() {
 
         {pinnedStops.length > 0 ? (
           <div>
-            {pinnedStops.map((p: PinnedStop) => (
-              <PinnedStopRow key={p.dcode} dcode={p.dcode} nick={p.nick} icon="📌" />
-            ))}
+            {pinnedStops.map((p: PinnedStop) => {
+              const entry = bundle?.stops?.[p.dcode]
+              const useBundled = bundleActive && (bundleLoading || !!entry)
+              return (
+                <PinnedStopRow
+                  key={p.dcode}
+                  dcode={p.dcode}
+                  nick={p.nick}
+                  icon="📌"
+                  compact={compactRows}
+                  skipAutoFetch={useBundled}
+                  preloadedDetail={entry?.detail ?? null}
+                  preloadedArrivals={entry?.arrivals ?? null}
+                  preloadedLoading={bundleLoading && !entry}
+                />
+              )
+            })}
           </div>
         ) : (
           <button
@@ -466,29 +557,38 @@ export default function Home() {
         {/* Locating animation */}
         {gpsLoading ? (
           <LoadingDots text={t('common.locating', { defaultValue: 'Konum alınıyor' })} />
-        ) : apiLoading ? (
+        ) : nearbyLoading ? (
           <LoadingDots text={t('common.loadingStops', { defaultValue: 'Duraklar yükleniyor' })} />
         ) : apiError ? (
           <div className="mx-4 py-5 flex flex-col items-center gap-2" style={{ border: '1px solid #222', borderRadius: '12px' }}>
             <span className="text-sm text-red-400">{apiError}</span>
             <button
-              onClick={() => fetchNearby()}
+              onClick={() => (bundleActive ? void refetchBundle() : fetchNearby())}
               className="px-4 py-1.5 bg-surface-muted hover:bg-slate-700 text-text-primary rounded-lg text-xs font-semibold transition-colors"
             >
               {t('common.retry', { defaultValue: 'Tekrar Dene' })}
             </button>
           </div>
         ) : nearbyStops.length > 0 ? (
-          nearbyStops.map((s) => (
-            <PinnedStopRow
-              key={s.stop_code}
-              dcode={s.stop_code}
-              nick={s.stop_name}
-              icon="📍"
-              distLabel={distanceLabel(s.distance_m)}
-              direction={s.direction}
-            />
-          ))
+          nearbyStops.map((s) => {
+            const entry = bundle?.stops?.[s.stop_code]
+            const useBundled = bundleActive && (bundleLoading || !!entry)
+            return (
+              <PinnedStopRow
+                key={s.stop_code}
+                dcode={s.stop_code}
+                nick={s.stop_name}
+                icon="📍"
+                distLabel={distanceLabel(s.distance_m)}
+                direction={s.direction}
+                compact={compactRows}
+                skipAutoFetch={useBundled}
+                preloadedDetail={entry?.detail ?? null}
+                preloadedArrivals={entry?.arrivals ?? null}
+                preloadedLoading={bundleLoading && !entry}
+              />
+            )
+          })
         ) : (
           <div className="mx-4 py-5 flex flex-col items-center gap-1.5" style={{ border: '1px solid #222' }}>
             <span className="text-sm text-text-muted">{t('home.noNearby', { defaultValue: 'Durak Bulunamadı' })}</span>
@@ -508,23 +608,37 @@ export default function Home() {
           </div>
 
           <div>
-            {favorites.slice(0, 25).map((f) => (
-              f.kind === 'stop' ? (
-                <PinnedStopRow
-                  key={`fav-stop-${f.dcode}`}
-                  dcode={f.dcode}
-                  nick={f.name}
-                  icon="⭐"
-                />
-              ) : (
+            {favorites.slice(0, 25).map((f) => {
+              if (f.kind === 'stop') {
+                const entry = bundle?.stops?.[f.dcode]
+                const useBundled = bundleActive && (bundleLoading || !!entry)
+                return (
+                  <PinnedStopRow
+                    key={`fav-stop-${f.dcode}`}
+                    dcode={f.dcode}
+                    nick={f.name}
+                    icon="⭐"
+                    compact={compactRows}
+                    skipAutoFetch={useBundled}
+                    preloadedDetail={entry?.detail ?? null}
+                    preloadedArrivals={entry?.arrivals ?? null}
+                    preloadedLoading={bundleLoading && !entry}
+                  />
+                )
+              }
+              const routeEntry = f.hat_kodu ? bundle?.routes?.[f.hat_kodu.toUpperCase()] : undefined
+              const useBundledRoute = bundleActive && (bundleLoading || !!routeEntry)
+              return (
                 <RouteTickerRow
                   key={`fav-route-${f.hat_kodu}`}
                   code={f.hat_kodu}
                   name={f.name}
                   icon="🚌"
+                  skipAutoFetch={useBundledRoute}
+                  preloaded={routeEntry ?? null}
                 />
               )
-            ))}
+            })}
           </div>
         </section>
       )}
@@ -543,23 +657,37 @@ export default function Home() {
             </button>
           </div>
           <div>
-            {recents.slice(0, 5).map((r) => (
-              r.kind === 'stop' ? (
-                <PinnedStopRow
-                  key={`${r.kind}-${r.code}`}
-                  dcode={r.code}
-                  nick={r.name}
-                  icon="📍"
-                />
-              ) : (
+            {recents.slice(0, 5).map((r) => {
+              if (r.kind === 'stop') {
+                const entry = bundle?.stops?.[r.code]
+                const useBundled = bundleActive && (bundleLoading || !!entry)
+                return (
+                  <PinnedStopRow
+                    key={`${r.kind}-${r.code}`}
+                    dcode={r.code}
+                    nick={r.name}
+                    icon="📍"
+                    compact={compactRows}
+                    skipAutoFetch={useBundled}
+                    preloadedDetail={entry?.detail ?? null}
+                    preloadedArrivals={entry?.arrivals ?? null}
+                    preloadedLoading={bundleLoading && !entry}
+                  />
+                )
+              }
+              const routeEntry = r.code ? bundle?.routes?.[r.code.toUpperCase()] : undefined
+              const useBundledRoute = bundleActive && (bundleLoading || !!routeEntry)
+              return (
                 <RouteTickerRow
                   key={`${r.kind}-${r.code}`}
                   code={r.code}
                   name={r.name}
                   icon="🚌"
+                  skipAutoFetch={useBundledRoute}
+                  preloaded={routeEntry ?? null}
                 />
               )
-            ))}
+            })}
           </div>
         </section>
       )}
@@ -568,6 +696,16 @@ export default function Home() {
       <section>
         <p className="metro-section">{t('home.quickAccess', { defaultValue: 'Hızlı Erişim' })}</p>
         <div>
+          <QuickRow
+            to="/metrobus"
+            label={t('metrobus.title', { defaultValue: 'Metrobüs' })}
+            sub={t('metrobus.quickSub', { defaultValue: '34xx hat haritası ve sefer sıklıkları' })}
+            icon={
+              <span className="font-mono font-extrabold text-[11px] text-amber-400 border border-amber-400/60 px-1 leading-tight">
+                34
+              </span>
+            }
+          />
           <QuickRow
             to="/nearby"
             label={t('home.nearbyStops', { defaultValue: 'Yakın Duraklar' })}
@@ -694,13 +832,24 @@ export default function Home() {
         </div>
       </footer>
 
-      {prefs.gpsConsent === 'pending' && (
+      {!isKiosk && !prefs.onboardingSeen && favorites.length === 0 && recents.length === 0 && prefs.pinnedStops.length === 0 && prefs.gpsConsent === 'pending' ? (
+        <WelcomeOnboardingModal
+          hapticFeedback={prefs.hapticFeedback}
+          onComplete={(choice) => {
+            setOnboardingSeen(true)
+            setGpsConsent(choice === 'gps' ? 'granted' : 'denied')
+            requestLocation()
+          }}
+        />
+      ) : !isKiosk && prefs.gpsConsent === 'pending' && (
         <LocationConsentModal
           onConfirm={() => {
+            setOnboardingSeen(true)
             setGpsConsent('granted')
             requestLocation()
           }}
           onDismiss={() => {
+            setOnboardingSeen(true)
             setGpsConsent('denied')
             requestLocation()
           }}

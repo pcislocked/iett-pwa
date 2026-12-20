@@ -21,6 +21,7 @@ import { useLocationManager } from '@/hooks/useLocationManager'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
 import PullToRefresh from '@/components/PullToRefresh'
+import { DpadMapController } from '@/hooks/useDpadMapNavigation'
 
 interface NearbyStop extends ApiNearbyStop {
   routes: string[]
@@ -95,6 +96,7 @@ function NearbyMapView({
         </div>
 
       {/* Smoothly pan to selected stop or user location */}
+      <DpadMapController />
       <MapPanner
         lat={selectedStop ? selectedStop.latitude : userLat}
         lon={selectedStop ? selectedStop.longitude : userLon}
@@ -236,6 +238,7 @@ function NearbyLocationModal({
               updateWhenZooming={false}
             />
             <MapClickHandler />
+            <DpadMapController onPickCenter={(lat, lon) => setPicked([lat, lon])} />
             <Marker position={picked} icon={pickedIcon} />
           </MapContainer>
         </div>

@@ -68,8 +68,10 @@ describe('showRouteRibbon setting (fresh false, upgrade true)', () => {
 
   it('toggles showRouteRibbon in SettingsPage and hides/shows the bottom ribbon on StopPage', async () => {
     const { unmount } = render(
-      <MemoryRouter>
-        <SettingsPage />
+      <MemoryRouter initialEntries={['/settings/stop']}>
+        <Routes>
+          <Route path="/settings/:section" element={<SettingsPage />} />
+        </Routes>
       </MemoryRouter>,
     )
 

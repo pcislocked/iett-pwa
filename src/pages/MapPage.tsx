@@ -21,6 +21,7 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
+import { DpadMapController } from '@/hooks/useDpadMapNavigation'
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -601,6 +602,7 @@ export default function MapPage() {
         />
 
         {/* Viewport Tracker & Map Click Handler */}
+        <DpadMapController />
         <MapViewportTracker onUpdate={handleViewportUpdate} />
         <MapClickHandler onClick={handleMapClick} />
 
