@@ -31,7 +31,10 @@
     "new": "New",
     "live": "Live",
     "select": "Select",
-    "iettBadge": "İETT"
+    "iettBadge": "İETT",
+    "minutes": "min",
+    "loadingStops": "Loading stops",
+    "reset": "Reset"
   },
   "nav": {
     "map": "Map",
@@ -85,6 +88,8 @@
     "timestampDescIett": "The timestamp when our relay server fetched and cached data from official IETT systems. Data is temporarily cached to speed up responses and protect upstream servers.",
     "gpsTimeDesc": "The most recent timestamp calculated from the GPS devices of live buses approaching this stop.",
     "gpsTimeNoBusesNote": "If no live vehicles with active GPS are currently approaching the stop, this value may remain empty.",
+    "gpsTimeDescVehicle": "The latest timestamp reported by this vehicle's GPS hardware.",
+    "gpsTimeNoVehicleNote": "No live GPS timestamp has been received from this vehicle yet, so this value may remain empty.",
     "timestampLagWarning": "If the gap between timestamps grows, it indicates a general delay in IETT systems.",
     "clientNodeSub": "This app",
     "serverNodeSub": "Relay server",
@@ -118,7 +123,17 @@
     "releaseToExpandMap": "Release for full-screen map",
     "addFavorite": "Add to Favorites",
     "removeFavorite": "Remove from Favorites",
-    "forceRefresh": "Force Refresh"
+    "kioskLastUpdate": "Last Updated: {{time}}",
+    "kioskAnnouncementCount": "Announcement ({{current}}/{{total}})",
+    "district": "District",
+    "infoError": "Failed to load stop info.",
+    "noDataForRoute": "No data for route {{route}}",
+    "physicalStatus": "Physical Status",
+    "smartStatus": "Smart Stop",
+    "stopCode": "Stop Code",
+    "stopDirection": "Direction",
+    "stopLocation": "Location",
+    "stopName": "Name"
   },
   "routes": {
     "title": "Route",
@@ -149,7 +164,14 @@
     "directionG": "Outbound",
     "directionD": "Inbound",
     "tabs": "Tabs",
-    "daySelect": "Day selection"
+    "daySelect": "Day selection",
+    "busHere": "Bus is here",
+    "directionSelect": "Direction selection",
+    "duration": "Trip Duration",
+    "footnotes": "Notes (Branch Trips)",
+    "infoError": "Failed to load route info.",
+    "tariff": "Fare Tariff",
+    "type": "Route Type"
   },
   "map": {
     "searchPlaceholder": "Search route (e.g. 500T, 14M)…",
@@ -198,7 +220,9 @@
     "openStop": "Open Stop",
     "upcomingBuses": "Upcoming Buses",
     "noUpcomingBuses": "No upcoming buses right now",
-    "stopPreview": "Stop Preview"
+    "stopPreview": "Stop Preview",
+    "showFleet": "🚌 Show Fleet",
+    "yourLocation": "Your Location"
   },
   "fleet": {
     "lastRoute": "Last: {{code}}",
@@ -241,7 +265,7 @@
     "locationEnable": "Enable Location",
     "announcementsSection": "Announcements & Notifications",
     "resetHiddenAnnouncements": "Reset Hidden Announcements",
-    "resetHiddenAnnouncementsDesc": "Restores dismissed app announcements and the version update banner.",
+    "resetHiddenAnnouncementsDesc": "Restores dismissed app announcements.",
     "resetOk": "✓ Reset",
     "dataBackup": "Data Backup",
     "exportData": "Export Settings",
@@ -335,7 +359,8 @@
     "resetToGps": "Reset to GPS Location",
     "temporaryLocation": "Temporary Location",
     "closeModal": "Close",
-    "selectThisPoint": "Select this Location"
+    "selectThisPoint": "Select this Location",
+    "mockLocationError": "Location permission denied · Mock location"
   },
   "search": {
     "placeholder": "Route code, stop name or number...",
@@ -410,6 +435,15 @@
     "results": "Results",
     "live": "Live",
     "remote": "Remote",
+    "active": "Active",
+    "autoCaptchaFailed": "Automatic verification failed, please enter manually.",
+    "queryPlaceholder": "e.g. O-3124, K-1234...",
+    "querySubmit": "Search",
+    "rateLimitError": "IETT servers are currently busy. Please wait a moment and try again. (429)",
+    "sourceArac": "ARAC",
+    "sourceCache": "Cached",
+    "sourceAracTooltip": "Live vehicle list from arac.iett.gov.tr",
+    "sourceCacheTooltip": "Server persistent vehicle cache",
     "captchaFailed": "Captcha verification failed: {{error}}",
     "iettServerDown": "IETT-side error: \"{{msg}}\"",
     "iettServerDownDefault": "A temporary outage occurred on the IETT server."
@@ -452,7 +486,9 @@
     "announcements": "Announcements & Alerts",
     "announcementsDesc": "Official announcements, route and fare info",
     "fareTariffLink": "Public Transit Fare Tariff",
-    "fareTariffDesc": "Current single-ticket, subscription and transfer fares"
+    "fareTariffDesc": "Current single-ticket, subscription and transfer fares",
+    "noNearby": "No Stops Found",
+    "noNearbyDesc": "No IETT stops found near your current location."
   },
   "announcements": {
     "title": "IETT Announcements & Alerts",
@@ -481,7 +517,8 @@
     "changelogDesc": "App updates and release notes",
     "sectionServiceAlerts": "Service Alerts",
     "sectionRecentOfficial": "Recent IETT Announcements",
-    "sectionResources": "Resources"
+    "sectionResources": "Resources",
+    "tabsLabel": "Announcement tabs"
   },
   "pinned": {
     "remove": "Remove",

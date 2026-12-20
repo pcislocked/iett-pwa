@@ -106,7 +106,7 @@ function PinnedRow({
               </>
             ) : top2.length > 0 ? (
               top2.map((a: Arrival) => {
-                const eta = a.eta_minutes !== null ? `${a.eta_minutes}dk` : a.eta_raw
+                const eta = a.eta_minutes !== null ? `${a.eta_minutes}${t('common.min', { defaultValue: 'dk' })}` : a.eta_raw
                 const color = etaTextClass(a.eta_minutes)
                 return (
                   <span key={`${a.route_code}-${a.eta_raw ?? ''}`}

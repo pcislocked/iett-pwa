@@ -2,6 +2,69 @@
   "updatedAt": "2026-12-20",
   "releases": [
     {
+      "version": "0.5.0.5",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "Güvenlik Sıfırlama, SW Güncelleme Yarışı ve Kapsamlı Hata Düzeltmeleri",
+        "en": "Zero-Alert Security Cleanup, SW Update Race & Bugfix Rollup"
+      },
+      "changes": {
+        "tr": [
+          "Tüm Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) ve CodeQL uyarıları temizlenerek güvenlik taraması 0 açık bulguya indirildi.",
+          "Yeni sürüm yayınlandığında tarayıcının eski Service Worker önbelleğinde takılı kalmasına yol açan güncelleme yarışı giderildi.",
+          "iOS Chrome PWA üst başlık/blur koruma şeridi (ios-top-safe) ve çoklu harita uydu katmanı senkronizasyonu düzeltildi.",
+          "Duyuru sıfırlama sırasında sürüm bildiriminin geri sarılması (BUG-1), Araç ekranı GPS zaman açıklaması (BUG-2), İngilizce arayüz eksik çeviri/\"dk\" etiketleri (BUG-3 & BUG-4), durak duyurusu hata kartı ve Yeniden Dene butonu (BUG-5) ile Kapı No sorgu kaynak rozetleri (BUG-6) düzeltildi."
+        ],
+        "en": [
+          "Resolved all Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) and CodeQL alerts to reach 0 open security findings.",
+          "Fixed the Service Worker update activation race that could leave browsers pinned on the previous version after a deploy.",
+          "Fixed iOS Chrome PWA top status-bar blur protection (ios-top-safe) and cross-map satellite tile synchronization.",
+          "Fixed BUG-1 (announcement reset rewinding the update banner), BUG-2 (vehicle GPS timestamp wording), BUG-3 & BUG-4 (30+ missing locale keys and hardcoded 'dk' labels), BUG-5 (honest stop announcements error alert with Retry), and BUG-6 (ARAC vs Cached door-number badges)."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.5"
+    },
+    {
+      "version": "0.5.0.4",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "Ana Sayfa / Favoriler İçin HTTP/2 Bağlantı ve Hız Limiti Kalibrasyonu",
+        "en": "Home & Favorites HTTP/2 Connection and Rate-Limit Calibration"
+      },
+      "changes": {
+        "tr": [
+          "Çoklu favori/sabit durak bulunan kullanıcıların art arda sayfa yenilemesinde yanlış 429 almaması için genel /v1/ Nginx bağlantı tavanı 64'e, hız limiti 40r/s burst=240'a yükseltildi.",
+          "Canlı hat konumları ve araç sorgulama (/v1/routes/*/buses, /v1/arac/) için sıkı 3r/s burst=15 ve limit_conn 24 koruması korundu."
+        ],
+        "en": [
+          "Raised general /v1/ Nginx connection cap to 64 and burst rate to 40r/s burst=240 so rapid Home/Favorites HTTP/2 refreshes no longer trigger false-positive 429s.",
+          "Preserved tight 3r/s burst=15 and limit_conn 24 protection on live route bus positions and ARAC endpoints."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.4"
+    },
+    {
+      "version": "0.5.0.3",
+      "date": "2026-12-20",
+      "title": {
+        "tr": "CGNAT Dostu Hız Limitleri, Log Hijyeni ve MCP Duyurusu",
+        "en": "CGNAT-Friendly Rate Limits, Log Hygiene, and MCP Announcement"
+      },
+      "changes": {
+        "tr": [
+          "Ortak CGNAT/mobil ağlarda eşzamanlı kullanıcıların yanlış 429 almaması için Nginx hız/bağlantı limitleri gevşetildi (genel /v1/ 20r/s burst=120, canlı hat/araç 3r/s burst=15, limit_conn 24).",
+          "Nginx 429/limit_conn log seviyesi notice'e çekilerek Better Stack hata logu gürültüsü azaltıldı ve PWA yüzeyinde harici X-API-Key kullanımı kapatıldı.",
+          "Uygulama içi API duyurusu yeni yapay zeka asistanları için açılan MCP uç noktası (iettapi.pcislocked.net/mcp) bilgisiyle 2 günlük süreli olacak şekilde güncellendi."
+        ],
+        "en": [
+          "Relaxed Nginx rate and connection limits for shared CGNAT/mobile networks (20r/s burst=120 on general /v1/, 3r/s burst=15 on live route/ARAC endpoints, limit_conn 24).",
+          "Lowered Nginx limit_req/limit_conn error log level to notice to cut Better Stack log noise and rejected external X-API-Key headers on the PWA ingress.",
+          "Updated the in-app announcement (2-day window) to reflect the new public MCP endpoint for AI assistants alongside restricted anonymous REST access."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.3"
+    },
+    {
       "version": "0.5.0.2",
       "date": "2026-12-20",
       "title": {

@@ -108,6 +108,18 @@ describe('useMapTiles hook', () => {
     expect(result.current.tileClassName).toBe('leaflet-tiles-satellite')
   })
 
+  it('keeps rapid toggles from two maps in sync before React commits', () => {
+    const first = renderHook(() => useMapTiles())
+    const second = renderHook(() => useMapTiles())
+    act(() => {
+      first.result.current.toggleSatellite()
+      second.result.current.toggleSatellite()
+    })
+    expect(first.result.current.satellite).toBe(false)
+    expect(second.result.current.satellite).toBe(false)
+    expect(localStorage.getItem('map-satellite')).toBe('0')
+  })
+
   it('syncs satellite mode across hook instances via setSatelliteMode', () => {
     const first = renderHook(() => useMapTiles())
     const second = renderHook(() => useMapTiles())

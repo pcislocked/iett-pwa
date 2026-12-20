@@ -148,7 +148,6 @@
   .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   .safe-area-pb { padding-bottom: env(safe-area-inset-bottom, 0px); }
   .pb-6-safe { padding-bottom: 1.5rem; padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px)); }
-  .safe-area-pt { padding-top: env(safe-area-inset-top, 0px); }
 }
 
 /* Leaflet */
@@ -221,18 +220,19 @@
   }
 }
 
-.safe-area-pt {
-  padding-top: env(safe-area-inset-top, 0px);
+/* Installed iOS apps can report a zero inset even with a visible status bar.
+   Give the blur shield and the content below it the same minimum inset. */
+.app-shell[data-ios-standalone="true"] {
+  --ios-safe-top: max(env(safe-area-inset-top, 0px), 20px);
 }
 
+.safe-area-pt,
 .ios-top-safe {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--ios-safe-top, env(safe-area-inset-top, 0px));
 }
 
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  html[data-ios="true"] .ios-top-safe {
-    padding-top: max(env(safe-area-inset-top, 0px), 20px);
-  }
+.ios-top-shield {
+  height: var(--ios-safe-top);
 }
 
 /* ── Orientation Guard (Portrait Lock for Mobile Phones) ────────── */

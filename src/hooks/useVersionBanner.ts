@@ -57,9 +57,10 @@ export function resetVersionBannerStorage(): void {
   try {
     const current = normalizeVersion(getCurrentAppVersion())
     const prev = window.localStorage.getItem(PREVIOUS_VERSION_KEY)
-    const old = prev && prev !== current ? prev : '0.4.12'
-    localStorage.setItem(LAST_SEEN_VERSION_KEY, old)
-    window.dispatchEvent(new CustomEvent('iett:version-banner-reset'))
+    if (prev && prev !== current) {
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, prev)
+      window.dispatchEvent(new CustomEvent('iett:version-banner-reset'))
+    }
   } catch {
     // ignore
   }
@@ -96,15 +97,7 @@ export function useVersionBanner(showUpdateBannerPref: boolean) {
     }
 
     // 2) First visit (no version stored yet) -> store current version silently & do NOT show banner
-    // Special exception for v0.4.12.1: show banner once so all users discover the changelog feature
     if (storedVersion === null) {
-      if (currentVersion === '0.4.12.1' && showUpdateBannerPref) {
-        setTransition({
-          oldVersion: '0.4.12',
-          newVersion: '0.4.12.1',
-        })
-        return
-      }
       writeStoredVersionSafe(currentVersion)
       setTransition(null)
       return

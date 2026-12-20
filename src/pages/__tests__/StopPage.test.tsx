@@ -49,6 +49,10 @@ const createMockArrival = (overrides: Partial<Arrival> = {}): Arrival => ({
 describe('StopPage Announcements', () => {
   afterEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.stops.routes).mockResolvedValue([])
+    vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
+    localStorage.removeItem('iett-prefs')
   })
 
   function renderPage(dcode = '1234') {
@@ -83,8 +87,8 @@ describe('StopPage Announcements', () => {
 
     renderPage()
 
-    // Wait for the accordion button to appear (2 announcements)
-    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i })
+    // Wait for the accordion button to appear (2 announcements; allow extra budget on cold first mount)
+    const btn = await screen.findByRole('button', { name: /Duyurular \(2\)/i }, { timeout: 3000 })
     expect(btn).toBeInTheDocument()
 
     // Expand accordion
@@ -186,7 +190,7 @@ describe('StopPage Announcements', () => {
     expect(screen.queryByText(/Yenile/i)).not.toBeInTheDocument()
 
     // Arrival route 500T should be rendered as a non-link div
-    const routeCode = screen.getByText('500T')
+    const routeCode = await screen.findByText('500T')
     expect(routeCode.closest('a')).toBeNull()
   })
 
@@ -251,6 +255,8 @@ describe('StopPage Announcements', () => {
 
     renderPage('1234')
 
+    // The menu can mount before the initial arrivals query completes.
+    await screen.findByText('5 dk')
     // Normal refresh inside actions menu must NOT send { force: true }
     fireEvent.click(await screen.findByTestId('stop-actions-menu-btn'))
     const refreshBtn = await screen.findByRole('menuitem', { name: /Yenile/i })
@@ -357,5 +363,71 @@ describe('StopPage Announcements', () => {
     const ctaWrapper = openRouteLink.parentElement?.parentElement
     expect(ctaWrapper?.className).toContain('pb-6-safe')
     expect(ctaWrapper?.className).not.toContain('safe-area-pb')
+  })
+
+  it('shows announcement error banner with retry button when stop announcements fail (BUG-5)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [],
+      headers: new Headers(),
+    })
+    vi.mocked(api.stops.announcements)
+      .mockRejectedValueOnce(new Error('502 Bad Gateway'))
+      .mockResolvedValueOnce([])
+
+    renderPage('1234')
+
+    const alert = await screen.findByTestId('stop-announcements-error')
+    expect(alert).toBeInTheDocument()
+    expect(screen.queryByText(/Aktif duyuru yok/i)).not.toBeInTheDocument()
+
+    const retryBtn = screen.getByRole('button', { name: /Tekrar Dene/i })
+    fireEvent.click(retryBtn)
+
+    await waitFor(() => {
+      expect(api.stops.announcements).toHaveBeenCalledTimes(2)
+    })
+    expect(await screen.findByText(/Aktif duyuru yok/i)).toBeInTheDocument()
+  })
+
+  it('still shows stop-announcements error banner and Retry button when global notices exist (BUG-5)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [],
+      headers: new Headers(),
+    })
+    vi.mocked(api.notices.global).mockResolvedValue([
+      {
+        notice_noticeid: 'g-1',
+        notice_imageid: null,
+        notice_title: 'Sistem Duyurusu',
+        notice_body: 'Genel bilgilendirme',
+        notice_starttime: Date.parse('2026-12-20T08:00:00Z'),
+        notice_endtime: Date.parse('2026-12-21T08:00:00Z'),
+        page_name: 'home',
+        page_pageid: '1',
+      },
+    ])
+    vi.mocked(api.stops.announcements).mockRejectedValueOnce(new Error('502 Bad Gateway'))
+
+    try {
+      renderPage('1234')
+
+      expect(await screen.findByTestId('stop-announcements-error')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Tekrar Dene/i })).toBeInTheDocument()
+      expect(screen.getByText(/Duyurular.*\(1\)/)).toBeInTheDocument()
+    } finally {
+      vi.mocked(api.notices.global).mockResolvedValue([])
+    }
   })
 })

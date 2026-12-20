@@ -9,6 +9,7 @@ import { syncServerTime, getServerOffsetMs } from '@/utils/timeSync'
 export interface TimestampInfoModalProps {
   onClose: () => void
   onForceRefresh: () => void
+  context?: 'stop' | 'vehicle'
   clientTime?: string
   serverTime?: string
   gpsTime?: string
@@ -21,6 +22,7 @@ export interface TimestampInfoModalProps {
 export default function TimestampInfoModal({
   onClose,
   onForceRefresh,
+  context = 'stop',
   clientTime,
   serverTime,
   gpsTime,
@@ -175,7 +177,7 @@ export default function TimestampInfoModal({
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.94, y: 10 }}
         transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-        className="relative w-full max-w-sm bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-4 sm:p-5 max-h-[92vh] flex flex-col"
+        className="relative w-full max-w-sm sm:max-w-md bg-surface-card border border-surface-border rounded-2xl shadow-2xl p-4 sm:p-5 max-h-[92vh] flex flex-col"
       >
         <h2 id="info-title" className="text-base font-bold text-text-primary mb-2 shrink-0">
           {t('stops.timestamps')}
@@ -254,10 +256,14 @@ export default function TimestampInfoModal({
               <span className="font-mono text-brand-400 shrink-0">{resolvedGpsTime}</span>
             </div>
             <p className="text-[10px] text-text-muted leading-snug">
-              {t('stops.gpsTimeDesc')}
+              {context === 'vehicle'
+                ? t('stops.gpsTimeDescVehicle')
+                : t('stops.gpsTimeDesc')}
               {(resolvedGpsTime === '--:--:--' || resolvedGpsTime === '-' || !resolvedGpsTime) && (
                 <span className="block mt-1 text-amber-400/90 font-medium">
-                  {t('stops.gpsTimeNoBusesNote')}
+                  {context === 'vehicle'
+                    ? t('stops.gpsTimeNoVehicleNote')
+                    : t('stops.gpsTimeNoBusesNote')}
                 </span>
               )}
             </p>
