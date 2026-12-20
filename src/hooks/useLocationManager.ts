@@ -1,90 +1,40 @@
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
+import { useGeolocationRequest } from '@/hooks/useGeolocationRequest'
 
 export const DEFAULT_MOCK_LOCATION: [number, number] = [41.019553, 29.00823] // Üsküdar (Salacak / Polat Alemdar'ın Bankı)
 
 export function useLocationManager() {
   const { prefs, setGpsConsent } = useUserPrefs()
-  const [location, setLocation] = useState<[number, number] | null>(() => {
-    return prefs.gpsConsent === 'denied' ? (prefs.mockLocation ?? DEFAULT_MOCK_LOCATION) : null
-  })
-  // loading is true while we don't have a location AND we are either pending consent or actively requesting GPS
-  const [loading, setLoading] = useState(() => prefs.gpsConsent !== 'denied')
-  const isRequesting = useRef(false)
-  const watchdogRef = useRef<number | null>(null)
-  const isMountedRef = useRef(true)
+  const { request, cancel, isLocating } = useGeolocationRequest()
+  const [fix, setFix] = useState<[number, number] | null>(null)
+  const mockLocation = prefs.mockLocation ?? DEFAULT_MOCK_LOCATION
+  const granted = prefs.gpsConsent === 'granted'
 
-  useEffect(() => {
-    isMountedRef.current = true
-    return () => {
-      isMountedRef.current = false
-      if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current)
-    }
+  // The welcome screen has already obtained a fix when the user grants access.
+  const acceptPosition = useCallback((pos: GeolocationPosition) => {
+    setFix([pos.coords.latitude, pos.coords.longitude])
   }, [])
 
   const requestLocation = useCallback(() => {
-    // If consent is pending, we do not request GPS. We just wait.
-    if (prefs.gpsConsent === 'pending') {
-      setLoading(true)
-      return
-    }
-
-    if (isRequesting.current) return
-    isRequesting.current = true
-    setLoading(true)
-
-    const fallbackToMock = (explicitDenied = false) => {
-      if (!isMountedRef.current) return
-      setLocation(prefs.mockLocation ?? DEFAULT_MOCK_LOCATION)
-      setLoading(false)
-      isRequesting.current = false
-      if (explicitDenied && prefs.gpsConsent !== 'denied') setGpsConsent('denied')
-    }
-
-    // If user explicitly denied in our app, or we saved denied state, just use mock immediately
-    if (prefs.gpsConsent === 'denied') {
-      fallbackToMock()
-      return
-    }
-
-    // Otherwise attempt real GPS
-    if (!navigator.geolocation) {
-      fallbackToMock()
-      return
-    }
-
-    if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current)
-
-    // PWA bug workaround: Native callbacks might never fire on some devices.
-    watchdogRef.current = window.setTimeout(() => {
-      fallbackToMock()
-    }, 12000)
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (!isMountedRef.current) return
-        if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current)
-        setLocation([pos.coords.latitude, pos.coords.longitude])
-        setLoading(false)
-        isRequesting.current = false
-        if (prefs.gpsConsent !== 'granted') setGpsConsent('granted')
-      },
-      (err) => {
-        if (!isMountedRef.current) return
-        if (watchdogRef.current !== null) window.clearTimeout(watchdogRef.current)
-        fallbackToMock(err.code === err.PERMISSION_DENIED)
-      },
-      {
-        enableHighAccuracy: false,
-        timeout: 10000,
-        maximumAge: 60000,
-      }
-    )
-  }, [prefs.gpsConsent, prefs.mockLocation, setGpsConsent])
+    if (!granted) return
+    request(acceptPosition, (reason) => {
+      setFix(mockLocation)
+      if (reason === 'denied') setGpsConsent('denied')
+    })
+  }, [granted, request, acceptPosition, mockLocation, setGpsConsent])
 
   useEffect(() => {
-    requestLocation()
-  }, [requestLocation])
+    if (!granted) {
+      cancel()
+      setFix(null)
+    } else if (!fix) {
+      requestLocation()
+    }
+  }, [granted, fix, cancel, requestLocation])
 
-  return { location, loading, requestLocation }
+  // Never expose a previous GPS fix while the effect processes a consent change.
+  const location = granted ? fix : prefs.gpsConsent === 'denied' ? mockLocation : null
+  const loading = location === null || (granted && isLocating)
+  return { location, loading, requestLocation, acceptPosition }
 }

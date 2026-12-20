@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useLocationManager, DEFAULT_MOCK_LOCATION } from '../useLocationManager'
+import { useUserPrefs } from '../useUserPrefs'
 
 describe('useLocationManager Hook', () => {
   let originalGeolocation: PropertyDescriptor | undefined
@@ -134,8 +135,45 @@ describe('useLocationManager Hook', () => {
     expect(result.current.loading).toBe(false)
   })
 
-  it('transitions immediately to DEFAULT_MOCK_LOCATION when gpsConsent is set to denied', async () => {
-    const { useUserPrefs } = await import('../useUserPrefs')
+  it('uses the welcome GPS fix without requesting a second position', () => {
+    const getCurrentPosition = vi.fn()
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    const prefsHook = renderHook(() => useUserPrefs())
+    const { result } = renderHook(() => useLocationManager())
+    act(() => {
+      prefsHook.result.current.completeOnboarding('granted')
+      result.current.acceptPosition({ coords: { latitude: 41.1, longitude: 29.1 } } as GeolocationPosition)
+    })
+    expect(result.current.location).toEqual([41.1, 29.1])
+    expect(result.current.loading).toBe(false)
+    expect(getCurrentPosition).not.toHaveBeenCalled()
+  })
+
+  it.each(['denied', 'pending'])('ignores a late fix after a cross-tab change to %s', (gpsConsent) => {
+    localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'granted' }))
+    const getCurrentPosition = vi.fn<Geolocation['getCurrentPosition']>()
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+    const { result } = renderHook(() => useLocationManager())
+    expect(getCurrentPosition).toHaveBeenCalledOnce()
+
+    const mockLocation = [41.05, 29]
+    const newValue = JSON.stringify({ gpsConsent, mockLocation })
+    act(() => {
+      localStorage.setItem('iett-prefs', newValue)
+      window.dispatchEvent(new StorageEvent('storage', { key: 'iett-prefs', newValue }))
+    })
+    const expected = gpsConsent === 'denied' ? mockLocation : null
+    expect(result.current.location).toEqual(expected)
+    act(() => {
+      getCurrentPosition.mock.calls[0][0]({ coords: { latitude: 41.1, longitude: 29.1 } } as GeolocationPosition)
+      vi.advanceTimersByTime(12000)
+    })
+    expect(result.current.location).toEqual(expected)
+    expect(result.current.loading).toBe(gpsConsent === 'pending')
+    expect(localStorage.getItem('iett-prefs')).toBe(newValue)
+  })
+
+  it('transitions immediately to DEFAULT_MOCK_LOCATION when gpsConsent is set to denied', () => {
     const prefsHook = renderHook(() => useUserPrefs())
     const locHook = renderHook(() => useLocationManager())
 

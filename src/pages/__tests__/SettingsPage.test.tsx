@@ -1,9 +1,11 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import { render, screen, fireEvent, within, renderHook } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from '@/pages/SettingsPage'
 import AppBar from '@/components/AppBar'
+import { api } from '@/api/client'
+import { DEFAULT_MOCK_LOCATION, useLocationManager } from '@/hooks/useLocationManager'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
 
@@ -28,7 +30,62 @@ describe('SettingsPage', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('preserves consent when closing the welcome replay and saves an explicit GPS-free choice', () => {
+    vi.spyOn(api.fleet, 'meta').mockResolvedValue({ bus_count: 7000, updated_at: null })
+    const saved = JSON.stringify({ gpsConsent: 'granted', onboardingSeen: true })
+    localStorage.setItem('iett-prefs', saved)
+    renderSettings('/settings/advanced')
+    const replay = screen.getByTestId('replay-welcome-btn')
+    replay.focus()
+    fireEvent.click(replay)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(replay).toHaveFocus()
+    expect(localStorage.getItem('iett-prefs')).toBe(saved)
+    fireEvent.click(replay)
+    fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
+    fireEvent.click(screen.getByTestId('onboarding-close-btn'))
+    expect(localStorage.getItem('iett-prefs')).toBe(saved)
+    fireEvent.click(replay)
+    fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
+    fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+    expect(screen.queryByTestId('welcome-onboarding-modal')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('iett-prefs')!)).toMatchObject({
+      gpsConsent: 'denied', onboardingSeen: true,
+    })
+  })
+
+  it('warns and keeps GPS off across remounts if replay cannot overwrite a stored grant', () => {
+    vi.spyOn(api.fleet, 'meta').mockResolvedValue({ bus_count: 7000, updated_at: null })
+    const saved = JSON.stringify({ gpsConsent: 'granted', onboardingSeen: true })
+    localStorage.setItem('iett-prefs', saved)
+    const first = renderSettings('/settings/advanced')
+    function chooseGpsFree() {
+      fireEvent.click(screen.getByTestId('replay-welcome-btn'))
+      fireEvent.click(screen.getByTestId('onboarding-continue-btn'))
+      fireEvent.click(screen.getByTestId('onboarding-mock-btn'))
+    }
+
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+    chooseGpsFree()
+    expect(screen.getByRole('alert')).toHaveTextContent('tarayıcı depolamasına kaydedilemedi')
+    expect(localStorage.getItem('iett-prefs')).toBe(saved)
+    first.unmount()
+    const { result } = renderHook(() => useLocationManager())
+    expect(result.current.location).toEqual(DEFAULT_MOCK_LOCATION)
+    expect(result.current.loading).toBe(false)
+
+    write.mockRestore()
+    renderSettings('/settings/advanced')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    chooseGpsFree()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(JSON.parse(localStorage.getItem('iett-prefs')!).gpsConsent).toBe('denied')
   })
 
   it('renders the categorized settings hub and navigates cleanly into sub-menus', () => {

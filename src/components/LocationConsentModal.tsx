@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
-  onConfirm: () => void
+  onConfirm: () => boolean | void
   onDismiss: () => void
 }
 
@@ -14,6 +14,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
   const previouslyFocused = useRef<Element | null>(null)
   const isMountedRef = useRef(true)
   const [deniedState, setDeniedState] = useState(false)
+  const [saveFailed, setSaveFailed] = useState(false)
   const [isLocating, setIsLocating] = useState(false)
 
   useEffect(() => {
@@ -66,7 +67,7 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="consent-title"
-        className="bg-surface-card border border-surface-muted rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-xl"
+        className="bg-surface-card border border-surface-muted rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-xl max-h-full overflow-y-auto overscroll-contain [&>*]:shrink-0"
       >
         {!deniedState ? (
           <>
@@ -81,6 +82,9 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
               <p className="text-xs text-text-secondary leading-relaxed">
                 {t('nearby.locationPermissionDesc')}
               </p>
+              {saveFailed && (
+                <p role="alert" className="mt-2 text-sm text-text-primary">{t('settings.saveFailed')}</p>
+              )}
             </div>
             <div className="flex flex-col gap-2">
               <button
@@ -91,12 +95,13 @@ export default function LocationConsentModal({ onConfirm, onDismiss }: Props) {
                     setDeniedState(true)
                     return
                   }
+                  setSaveFailed(false)
                   setIsLocating(true)
                   navigator.geolocation.getCurrentPosition(
                     () => {
                       if (!isMountedRef.current) return
                       setIsLocating(false)
-                      onConfirm()
+                      if (onConfirm() === false) setSaveFailed(true)
                     },
                     () => {
                       if (!isMountedRef.current) return

@@ -8,6 +8,7 @@ import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncemen
 import { distanceLabel } from '@/utils/distance'
 import LocationConsentModal from '@/components/LocationConsentModal'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
+import { triggerHaptic } from '@/utils/haptics'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useHomeBundle } from '@/hooks/useHomeBundle'
 import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
@@ -210,7 +211,7 @@ export default function Home() {
   const navigate = useNavigate()
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const { prefs, setGpsConsent, setOnboardingSeen } = useUserPrefs()
+  const { prefs, completeOnboarding, gpsDenialUnsaved } = useUserPrefs()
   const {
     transition: versionTransition,
     isVisible: isUpdateBannerVisible,
@@ -232,7 +233,13 @@ export default function Home() {
   }, [])
 
   // ── Nearest stops & consolidated Home Bundle ──────────────────────────────
-  const { location, loading: gpsLoading, requestLocation } = useLocationManager()
+  const { location, loading: gpsLoading, acceptPosition } = useLocationManager()
+  const handleWelcomeComplete = (consent: 'granted' | 'denied') => {
+    const saved = completeOnboarding(consent)
+    if (!saved && consent === 'granted') return false
+    triggerHaptic('success', prefs.hapticFeedback)
+    return true
+  }
 
   const bundleStopCodes = useMemo(() => {
     const codes: string[] = []
@@ -345,6 +352,9 @@ export default function Home() {
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
       <div className="page-container pb-4">
+      {gpsDenialUnsaved && (
+        <p role="alert" className="p-3 text-sm text-text-primary">{t('settings.gpsRevokePersistFailed')}</p>
+      )}
 
       {/* ── Title bar ────────────────────────────────────────────────────────── */}
       <div className="safe-area-pt border-b border-surface-border">
@@ -834,25 +844,17 @@ export default function Home() {
 
       {!isKiosk && !prefs.onboardingSeen && favorites.length === 0 && recents.length === 0 && prefs.pinnedStops.length === 0 && prefs.gpsConsent === 'pending' ? (
         <WelcomeOnboardingModal
-          hapticFeedback={prefs.hapticFeedback}
-          onComplete={(choice) => {
-            setOnboardingSeen(true)
-            setGpsConsent(choice === 'gps' ? 'granted' : 'denied')
-            requestLocation()
+          onGrantGps={(position) => {
+            if (!handleWelcomeComplete('granted')) return false
+            acceptPosition(position)
+            return true
           }}
+          onUseMockLocation={() => handleWelcomeComplete('denied')}
         />
       ) : !isKiosk && prefs.gpsConsent === 'pending' && (
         <LocationConsentModal
-          onConfirm={() => {
-            setOnboardingSeen(true)
-            setGpsConsent('granted')
-            requestLocation()
-          }}
-          onDismiss={() => {
-            setOnboardingSeen(true)
-            setGpsConsent('denied')
-            requestLocation()
-          }}
+          onConfirm={() => completeOnboarding('granted')}
+          onDismiss={() => completeOnboarding('denied')}
         />
       )}
       </div>

@@ -215,20 +215,29 @@ export function coercePrefs(raw: unknown): UserPrefs {
   }
 }
 
+// A failed storage write must not revive an old GPS grant when another page mounts.
+let gpsDenialUnsaved = false
+
+function respectSessionDenial(p: UserPrefs): UserPrefs {
+  return gpsDenialUnsaved ? { ...p, gpsConsent: 'denied', onboardingSeen: true } : p
+}
+
 function load(): UserPrefs {
   try {
     const raw = localStorage.getItem(KEY)
-    if (!raw) return createDefaultPrefs()
-    return coercePrefs(JSON.parse(raw))
+    return respectSessionDenial(raw ? coercePrefs(JSON.parse(raw)) : createDefaultPrefs())
   } catch {
-    return createDefaultPrefs()
+    return respectSessionDenial(createDefaultPrefs())
   }
 }
 
-function persist(p: UserPrefs) {
+function persist(p: UserPrefs): boolean {
   try {
     localStorage.setItem(KEY, JSON.stringify(p))
-  } catch { /* quota / private mode */ }
+    return true
+  } catch {
+    return false
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +284,7 @@ export function useUserPrefs() {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === KEY && e.newValue) {
         try {
-          const loaded = coercePrefs(JSON.parse(e.newValue))
+          const loaded = respectSessionDenial(coercePrefs(JSON.parse(e.newValue)))
           prefsRef.current = loaded
           setPrefs(loaded)
         } catch { /* storage format mismatch */ }
@@ -294,12 +303,17 @@ export function useUserPrefs() {
     }
   }, [])
 
-  const patch = useCallback((fn: (p: UserPrefs) => UserPrefs) => {
-    const next = fn(prefsRef.current)
+  const patch = useCallback((fn: (p: UserPrefs) => UserPrefs, explicitConsent = false) => {
+    const updated = fn(prefsRef.current)
+    const next = explicitConsent ? updated : respectSessionDenial(updated)
+    const saved = persist(next)
+    if (explicitConsent && !saved && next.gpsConsent === 'granted') return false
+    if (saved && (next.gpsConsent === 'denied' || explicitConsent)) gpsDenialUnsaved = false
+    if (!saved && explicitConsent && next.gpsConsent === 'denied') gpsDenialUnsaved = true
     prefsRef.current = next
     setPrefs(next)
-    persist(next)
     broadcastPrefs(next)
+    return saved
   }, [])
 
   // ── Pinned stops ──────────────────────────────────────────────────────────
@@ -373,7 +387,7 @@ export function useUserPrefs() {
   }, [patch])
 
   const setGpsConsent = useCallback((status: 'pending' | 'granted' | 'denied') => {
-    patch((p) => ({ ...p, gpsConsent: status }))
+    return patch((p) => ({ ...p, gpsConsent: status }), true)
   }, [patch])
 
   const setTimestampMode = useCallback((mode: 'relative' | 'absolute' | 'both') => {
@@ -424,8 +438,8 @@ export function useUserPrefs() {
     patch((p) => ({ ...p, homeCompactRows: enabled }))
   }, [patch])
 
-  const setOnboardingSeen = useCallback((seen: boolean) => {
-    patch((p) => ({ ...p, onboardingSeen: seen }))
+  const completeOnboarding = useCallback((gpsConsent: 'granted' | 'denied') => {
+    return patch((p) => ({ ...p, onboardingSeen: true, gpsConsent }), true)
   }, [patch])
 
   const setPageTransitions = useCallback((enabled: boolean) => {
@@ -751,6 +765,7 @@ export function useUserPrefs() {
 
   return {
     prefs,
+    gpsDenialUnsaved,
     // pinned
     pinStop, unpinStop, isPinned, reorderPinnedStops,
     // nicknames
@@ -778,7 +793,7 @@ export function useUserPrefs() {
     setStopMapSplitMode,
     setArrivalListDensity,
     setHomeCompactRows,
-    setOnboardingSeen,
+    completeOnboarding,
     setPageTransitions,
     setMapColorFilter,
     resetConsent,

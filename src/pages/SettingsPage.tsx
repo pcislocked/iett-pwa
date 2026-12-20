@@ -7,7 +7,7 @@ import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
 import SettingsMenu from '@/components/SettingsMenu'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
-import WelcomeOnboardingModal, { type OnboardingLocationChoice } from '@/components/WelcomeOnboardingModal'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useTranslation } from 'react-i18next'
 import { selectLanguage } from '@/i18n'
 import { useTheme, type Theme } from '@/hooks/useTheme'
@@ -226,7 +226,8 @@ export default function SettingsPage() {
     setStopMapSplitMode,
     setArrivalListDensity,
     setHomeCompactRows,
-    setOnboardingSeen,
+    completeOnboarding,
+    gpsDenialUnsaved,
     setPageTransitions,
     setMapColorFilter,
   } = useUserPrefs()
@@ -241,14 +242,12 @@ export default function SettingsPage() {
     window.location.reload()
   }
 
-  const handleWelcomeComplete = (choice: OnboardingLocationChoice) => {
-    setOnboardingSeen(true)
+  const handleWelcomeComplete = (consent: 'granted' | 'denied') => {
+    const saved = completeOnboarding(consent)
+    if (!saved && consent === 'granted') return false
+    triggerHaptic('success', prefs.hapticFeedback)
     setShowWelcomeModal(false)
-    if (choice === 'gps') {
-      setGpsConsent('granted')
-    } else if (prefs.gpsConsent === 'pending') {
-      setGpsConsent('denied')
-    }
+    return true
   }
 
   const { satellite, setSatelliteMode } = useMapTiles()
@@ -727,6 +726,9 @@ export default function SettingsPage() {
                   )}
                 </p>
               )}
+              {gpsDenialUnsaved && (
+                <p role="alert" className="text-sm text-text-primary">{t('settings.gpsRevokePersistFailed')}</p>
+              )}
             </div>
 
             {prefs.gpsConsent !== 'granted' && (
@@ -750,10 +752,7 @@ export default function SettingsPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => {
-                  setGpsConsent('denied')
-                  setTimeout(() => window.location.reload(), 100)
-                }}
+                onClick={() => setGpsConsent('denied')}
                 className="mt-1 shrink-0 py-2.5 rounded-xl text-xs font-semibold bg-red-900/40 text-red-400 hover:bg-red-900/60 transition-colors w-full"
               >
                 {t('settings.revokeGpsModal', 'İzni İptal Et (Sahte Konuma Dön)')}
@@ -928,6 +927,9 @@ export default function SettingsPage() {
               >
                 {t('settings.replayWelcome', { defaultValue: 'Karşılama Ekranını Tekrar Göster' })}
               </button>
+              {gpsDenialUnsaved && (
+                <p role="alert" className="text-sm text-text-primary">{t('settings.gpsRevokePersistFailed')}</p>
+              )}
             </div>
 
             <div className="pt-3 border-t border-surface-muted flex flex-col gap-2">
@@ -956,9 +958,9 @@ export default function SettingsPage() {
       {showConsentModal && (
         <LocationConsentModal
           onConfirm={() => {
-            setGpsConsent('granted')
+            if (!setGpsConsent('granted')) return false
             setShowConsentModal(false)
-            setTimeout(() => window.location.reload(), 100)
+            return true
           }}
           onDismiss={() => {
             setGpsConsent('denied')
@@ -969,8 +971,10 @@ export default function SettingsPage() {
 
       {showWelcomeModal && (
         <WelcomeOnboardingModal
-          hapticFeedback={prefs.hapticFeedback}
-          onComplete={handleWelcomeComplete}
+          key={prefs.gpsConsent}
+          onDismiss={() => setShowWelcomeModal(false)}
+          onGrantGps={() => handleWelcomeComplete('granted')}
+          onUseMockLocation={() => handleWelcomeComplete('denied')}
         />
       )}
 
