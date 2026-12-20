@@ -66,13 +66,32 @@ const busIconUnknown = L.divIcon({
  * then performs the final fit once route stops resolve — unless the user has
  * deliberately panned or zoomed the map.
  */
+function hasValidMapCoord(
+  lat: number | null | undefined,
+  lon: number | null | undefined,
+): lat is number {
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    (lat !== 0 || lon !== 0)
+  )
+}
+
+type MappableRouteStop = RouteStop & { latitude: number; longitude: number }
+
+function isMappableRouteStop(stop: RouteStop): stop is MappableRouteStop {
+  return hasValidMapCoord(stop.latitude, stop.longitude)
+}
+
 function RouteMapAutoFit({
   hatKodu,
   stops,
   buses,
 }: {
   hatKodu: string
-  stops: RouteStop[]
+  stops: MappableRouteStop[]
   buses: { latitude: number; longitude: number }[]
 }) {
   const map = useMap()
@@ -106,7 +125,7 @@ function RouteMapAutoFit({
     if (userInteractedRef.current || fitPhaseRef.current === 'stops') return
 
     const stopPoints: [number, number][] = stops
-      .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude) && (s.latitude !== 0 || s.longitude !== 0))
+      .filter(isMappableRouteStop)
       .map((s) => [s.latitude, s.longitude])
 
     const applyPoints = (pts: [number, number][]) => {
@@ -701,43 +720,47 @@ export default function RoutePage() {
   }, [buses, isUk, ukTripFilter, metadata, stops, effectiveDir, effectiveVariant])
 
   const stopsForMap = stopsForDir
+  const mappableStopsForMap = useMemo(
+    () => stopsForMap.filter(isMappableRouteStop),
+    [stopsForMap],
+  )
+  const mappableBuses = useMemo(
+    () => filteredBuses.filter((b) => hasValidMapCoord(b.latitude, b.longitude)),
+    [filteredBuses],
+  )
 
   const routeDpadPins = useMemo<DpadMapPin[]>(() => {
     if (!isInteractive) return []
-    const busPins: DpadMapPin[] = filteredBuses
-      .filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
-      .map((b) => ({
-        id: `bus-${b.kapino}`,
-        label: b.kapino,
-        lat: b.latitude,
-        lon: b.longitude,
-        kind: 'bus' as const,
-        onSelect: () => {
-          const busPath = `/arac/bus/${encodeURIComponent(b.kapino)}`
-          if (isKiosk) {
-            openInTopLevelWindow(busPath)
-          } else {
-            navigate(busPath)
-          }
-        },
-      }))
-    const stopPins: DpadMapPin[] = stopsForMap
-      .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
-      .map((s, idx) => ({
-        id: `stop-${s.stop_code}-${idx}`,
-        label: s.stop_name,
-        lat: s.latitude,
-        lon: s.longitude,
-        kind: 'stop' as const,
-        onSelect: () =>
-          isKiosk
-            ? navigate(buildEmbedStopPath(s.stop_code, location.search), {
-                state: { embedInternal: true },
-              })
-            : navigate(`/stops/${s.stop_code}`),
-      }))
+    const busPins: DpadMapPin[] = mappableBuses.map((b) => ({
+      id: `bus-${b.kapino}`,
+      label: b.kapino,
+      lat: b.latitude,
+      lon: b.longitude,
+      kind: 'bus' as const,
+      onSelect: () => {
+        const busPath = `/arac/bus/${encodeURIComponent(b.kapino)}`
+        if (isKiosk) {
+          openInTopLevelWindow(busPath)
+        } else {
+          navigate(busPath)
+        }
+      },
+    }))
+    const stopPins: DpadMapPin[] = mappableStopsForMap.map((s, idx) => ({
+      id: `stop-${s.stop_code}-${idx}`,
+      label: s.stop_name,
+      lat: s.latitude,
+      lon: s.longitude,
+      kind: 'stop' as const,
+      onSelect: () =>
+        isKiosk
+          ? navigate(buildEmbedStopPath(s.stop_code, location.search), {
+              state: { embedInternal: true },
+            })
+          : navigate(`/stops/${s.stop_code}`),
+    }))
     return [...busPins, ...stopPins]
-  }, [filteredBuses, stopsForMap, navigate, isInteractive, isKiosk, location.search])
+  }, [mappableBuses, mappableStopsForMap, navigate, isInteractive, isKiosk, location.search])
 
   const { isFavorite, toggle } = useFavorites()
   const routeName = metadata?.[0]?.full_name ?? hatKodu ?? ''
@@ -792,10 +815,10 @@ export default function RoutePage() {
     .replace(/&amp;/gi, '&')
     .trim()} · Leaflet`
 
-  const center: [number, number] = stopsForMap[0]
-    ? [stopsForMap[0].latitude, stopsForMap[0].longitude]
-    : filteredBuses[0]
-      ? [filteredBuses[0].latitude, filteredBuses[0].longitude]
+  const center: [number, number] = mappableStopsForMap[0]
+    ? [mappableStopsForMap[0].latitude, mappableStopsForMap[0].longitude]
+    : mappableBuses[0]
+      ? [mappableBuses[0].latitude, mappableBuses[0].longitude]
       : [41.015, 28.98]
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
@@ -978,7 +1001,7 @@ export default function RoutePage() {
                 keyboard={isInteractive}
               >
                 <MapInstanceBridge mapRef={routeMapRef} />
-                <RouteMapAutoFit hatKodu={hatKodu} stops={stopsForMap} buses={filteredBuses} />
+                <RouteMapAutoFit hatKodu={hatKodu} stops={mappableStopsForMap} buses={mappableBuses} />
                 <TileLayer
                   key={currentUrl}
                   className={tileClassName}
@@ -991,7 +1014,7 @@ export default function RoutePage() {
                 />
                 
                 {/* BUG-23: navigate to stop on click instead of showing popup */}
-                {stopsForMap.map((s, idx) => (
+                {mappableStopsForMap.map((s, idx) => (
                   <CircleMarker
                     key={`${s.direction}-${s.stop_code}-${idx}`}
                     center={[s.latitude, s.longitude]}
@@ -1015,7 +1038,7 @@ export default function RoutePage() {
                     }
                   />
                 ))}
-                {filteredBuses.map((b) => (
+                {mappableBuses.map((b) => (
                   <Marker
                     key={b.kapino}
                     position={[b.latitude, b.longitude]}

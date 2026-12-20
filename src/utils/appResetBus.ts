@@ -16,6 +16,7 @@ const MAX_SEEN_RESET_IDS = 32
 let resetGeneration = 0
 let consentGeneration = 0
 let confirmedPrefsErasedGeneration = 0
+let failedPrefsResetFloorErasedGen: number | null = null
 let initialized = false
 let channel: BroadcastChannel | null = null
 
@@ -88,11 +89,17 @@ function stripUrlLocationParams(): void {
   }
 }
 
-function notifyReset(confirmedPrefsErased: boolean): void {
+function notifyReset(confirmedPrefsErased: boolean, explicitFailedPrefsReset = false): void {
   resetGeneration += 1
   consentGeneration += 1
   if (confirmedPrefsErased) {
     confirmedPrefsErasedGeneration += 1
+    failedPrefsResetFloorErasedGen = null
+  } else if (explicitFailedPrefsReset) {
+    // An explicit factory reset failed to erase iett-prefs: enforce an immediate
+    // in-memory GPS revocation floor across all tabs and hook mounts until either
+    // preferences are confirmed erased or the user explicitly re-grants consent.
+    failedPrefsResetFloorErasedGen = confirmedPrefsErasedGeneration
   }
   // Every receiving tab must clear its own tab-local app sessionStorage (e.g. arac-session-*)
   clearAppOwnedSessionStorage()
@@ -149,9 +156,9 @@ function handleWindowReset(e?: Event): void {
   if (typeof detailId === 'string' && detailId) {
     markLocalResetBroadcastId(detailId)
   }
-  const confirmedPrefsErased =
-    detail?.prefsErased === false ? false : isPersistedPrefsConfirmedMissing()
-  notifyReset(confirmedPrefsErased)
+  const explicitFailedPrefsReset = detail?.prefsErased === false
+  const confirmedPrefsErased = explicitFailedPrefsReset ? false : isPersistedPrefsConfirmedMissing()
+  notifyReset(confirmedPrefsErased, explicitFailedPrefsReset)
 }
 
 function ensureChannelAttached(): void {
@@ -167,7 +174,7 @@ function ensureChannelAttached(): void {
         }
         const prefsErasedFlag = ev.data?.prefsErased
         if (prefsErasedFlag === false) {
-          notifyReset(false)
+          notifyReset(false, true)
           return
         }
         // Only treat erasure as confirmed when explicitly verified by the sender (prefsErased === true)
@@ -215,6 +222,17 @@ export function getResetGeneration(): number {
 
 export function getConfirmedPrefsErasedGeneration(): number {
   return confirmedPrefsErasedGeneration
+}
+
+export function hasFailedPrefsResetRevocationFloor(): boolean {
+  return (
+    failedPrefsResetFloorErasedGen !== null &&
+    failedPrefsResetFloorErasedGen === confirmedPrefsErasedGeneration
+  )
+}
+
+export function clearFailedPrefsResetRevocationFloor(): void {
+  failedPrefsResetFloorErasedGen = null
 }
 
 export function getConsentGeneration(): number {

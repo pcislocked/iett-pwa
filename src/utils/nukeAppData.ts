@@ -305,7 +305,25 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<NukeApp
     for (const key of ownedLocalKeys) {
       keysToVerify.add(key)
     }
+
+    // Remove and verify `iett-prefs` FIRST before touching `iett_settings`.
+    // If preference erasure fails during a partial reset, preserve `iett_settings` so
+    // an un-erased GPS grant can never silently switch to a different build-configured endpoint.
+    let prefsRemovalBlocked = false
+    try {
+      ls.removeItem('iett-prefs')
+      if (ls.getItem('iett-prefs') !== null) {
+        failedKeys.add('iett-prefs')
+        prefsRemovalBlocked = true
+      }
+    } catch {
+      failedKeys.add('iett-prefs')
+      prefsRemovalBlocked = true
+    }
+
     for (const key of keysToVerify) {
+      if (key === 'iett-prefs') continue
+      if (prefsRemovalBlocked && key === 'iett_settings') continue
       try {
         ls.removeItem(key)
       } catch {

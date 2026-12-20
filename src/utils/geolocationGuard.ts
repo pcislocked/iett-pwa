@@ -6,6 +6,7 @@ import {
   type ConsentMutationGuard,
   type UserPrefs,
 } from '@/hooks/useUserPrefs'
+import { resolveStrictApiDestination } from '@/utils/settings'
 
 export interface GuardedGeolocationOptions {
   onSuccess: (pos: GeolocationPosition, guard: ConsentMutationGuard) => void
@@ -20,6 +21,7 @@ export interface GuardedGeolocationHandle {
   resetGen: number
   consentGen: number
   startPersistedConsent: UserPrefs['gpsConsent']
+  startOrigin: string | null
 }
 
 const DEFAULT_POSITION_OPTIONS: PositionOptions = {
@@ -30,9 +32,10 @@ const DEFAULT_POSITION_OPTIONS: PositionOptions = {
 
 /**
  * Starts a one-shot geolocation request bound to the current app reset & consent
- * generations AND live persisted GPS consent. Late success/error callbacks are
- * silently dropped (and subscribers reconciled) if cancelled, unmounted, dismissed,
- * or if another tab revoked consent or reset storage before delivering its StorageEvent.
+ * generations, effective API origin, AND live persisted GPS consent. Late success/error
+ * callbacks are silently dropped (and subscribers reconciled) if cancelled, unmounted,
+ * dismissed, or if another tab revoked consent, changed endpoint, or reset storage
+ * before delivering its StorageEvent.
  */
 export function startGuardedGeolocation(
   options: GuardedGeolocationOptions,
@@ -40,21 +43,24 @@ export function startGuardedGeolocation(
   const resetGen = getResetGeneration()
   const consentGen = getConsentGeneration()
   const startRead = readPersistedPrefsStrict()
+  const startDest = resolveStrictApiDestination()
   const startPersistedConsent: UserPrefs['gpsConsent'] =
     startRead.status === 'ok'
       ? startRead.prefs.gpsConsent
       : startRead.status === 'missing'
         ? 'pending'
         : 'denied'
+  const startOrigin = startDest.ok ? startDest.origin : null
   const startHadPersistedKey = hasActivePersistedPrefsKey()
   const guard: ConsentMutationGuard = {
     expectedResetGen: resetGen,
     expectedConsentGen: consentGen,
     expectedPersistedConsent: startPersistedConsent,
+    ...(startOrigin !== null ? { expectedOrigin: startOrigin } : {}),
   }
   let cancelled = false
 
-  if (startRead.status === 'error') {
+  if (startRead.status === 'error' || !startDest.ok) {
     queueMicrotask(() => {
       if (!cancelled) {
         options.onRejected?.()
@@ -67,6 +73,7 @@ export function startGuardedGeolocation(
       resetGen,
       consentGen,
       startPersistedConsent,
+      startOrigin,
     }
   }
 
@@ -78,7 +85,13 @@ export function startGuardedGeolocation(
     ) {
       return false
     }
-    if (!reconcileLiveConsentForGeolocation(startPersistedConsent, startHadPersistedKey)) {
+    if (
+      !reconcileLiveConsentForGeolocation(
+        startPersistedConsent,
+        startHadPersistedKey,
+        startDest.origin,
+      )
+    ) {
       return false
     }
     if (getResetGeneration() !== resetGen || getConsentGeneration() !== consentGen) {
@@ -103,6 +116,7 @@ export function startGuardedGeolocation(
       resetGen,
       consentGen,
       startPersistedConsent,
+      startOrigin,
     }
   }
 
@@ -133,5 +147,6 @@ export function startGuardedGeolocation(
     resetGen,
     consentGen,
     startPersistedConsent,
+    startOrigin,
   }
 }

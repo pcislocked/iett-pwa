@@ -61,6 +61,11 @@ export function loadSettingsStrict(): SettingsReadResult {
       return { status: 'error' }
     }
     const rec = parsed as Partial<Settings>
+    // Distinguish absent/empty apiBase from malformed explicit values so invalid persisted
+    // endpoints never silently fall back to build-time or same-origin GPS destinations.
+    if (rec.apiBase !== undefined && !isValidApiBaseInput(rec.apiBase)) {
+      return { status: 'error' }
+    }
     return {
       status: 'ok',
       settings: {
@@ -125,6 +130,12 @@ export function normalizeApiBaseForDispatch(base: string | null | undefined): st
   return sanitizeApiBase(base)
 }
 
+export function getPageOrigin(): string {
+  return typeof window !== 'undefined' && window.location?.origin
+    ? window.location.origin
+    : 'https://same-origin.invalid'
+}
+
 export function getBuildConfiguredApiBase(): string {
   return normalizeApiBaseForDispatch(import.meta.env.VITE_API_BASE_URL ?? '')
 }
@@ -142,11 +153,7 @@ export function resolveEffectiveApiOrigin(
   pageOrigin?: string,
 ): string {
   const effective = resolveEffectiveApiBase(runtimeApiBase, buildApiBase)
-  const fallbackOrigin =
-    pageOrigin ??
-    (typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'https://same-origin.invalid')
+  const fallbackOrigin = pageOrigin ?? getPageOrigin()
   if (!effective) {
     return fallbackOrigin
   }
@@ -155,6 +162,36 @@ export function resolveEffectiveApiOrigin(
   } catch {
     return effective
   }
+}
+
+export type StrictApiDestination =
+  | { ok: true; base: string; origin: string }
+  | { ok: false }
+
+/**
+ * Strictly resolve the effective API base and origin from persisted runtime settings
+ * and build defaults. Fails closed when `iett_settings` is unreadable or contains an
+ * explicit malformed `apiBase`, or when no runtime override exists and `VITE_API_BASE_URL`
+ * is explicitly set to an invalid value.
+ */
+export function resolveStrictApiDestination(pageOrigin?: string): StrictApiDestination {
+  const res = loadSettingsStrict()
+  if (res.status === 'error') {
+    return { ok: false }
+  }
+  const runtimeBase = res.settings.apiBase
+  const rawBuildBase = import.meta.env.VITE_API_BASE_URL
+  if (
+    !runtimeBase &&
+    typeof rawBuildBase === 'string' &&
+    rawBuildBase.trim() !== '' &&
+    !isValidApiBaseInput(rawBuildBase)
+  ) {
+    return { ok: false }
+  }
+  const base = resolveEffectiveApiBase(runtimeBase)
+  const origin = resolveEffectiveApiOrigin(runtimeBase, undefined, pageOrigin)
+  return { ok: true, base, origin }
 }
 
 export function saveSettings(settings: Settings): boolean {

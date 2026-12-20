@@ -659,7 +659,22 @@ export default function StopPage() {
     }
   }, [actionsMenuOpen])
 
+  const busSheetFocusTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (busSheetFocusTimerRef.current !== null) {
+        window.clearTimeout(busSheetFocusTimerRef.current)
+        busSheetFocusTimerRef.current = null
+      }
+    }
+  }, [])
+
   const handleCloseBusSheet = useCallback(() => {
+    if (busSheetFocusTimerRef.current !== null) {
+      window.clearTimeout(busSheetFocusTimerRef.current)
+      busSheetFocusTimerRef.current = null
+    }
     const opener = busSheetOpenerRef.current
     busSheetOpenerRef.current = null
     const target =
@@ -673,7 +688,8 @@ export default function StopPage() {
     }
     setSelectedArrival(null)
     if (target) {
-      window.setTimeout(() => {
+      busSheetFocusTimerRef.current = window.setTimeout(() => {
+        busSheetFocusTimerRef.current = null
         if (document.contains(target) && document.activeElement !== target) {
           target.focus()
         }

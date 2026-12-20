@@ -50,6 +50,8 @@ const KNOWN_PREF_KEYS = new Set<string>([
   'nearbyMax',
   'mockLocation',
   'gpsConsent',
+  'gpsConsentOrigin',
+  'gpsConsentRev',
   'timestampMode',
   'timebarFormat',
   'showTimebar',
@@ -308,11 +310,27 @@ function validateAndMergePrefsFields(
   if (rawPrefs.exportedAt !== undefined && typeof rawPrefs.exportedAt !== 'string') {
     return { ok: false }
   }
+  if (rawPrefs.gpsConsentOrigin !== undefined && typeof rawPrefs.gpsConsentOrigin !== 'string') {
+    return { ok: false }
+  }
+  if (
+    rawPrefs.gpsConsentRev !== undefined &&
+    (typeof rawPrefs.gpsConsentRev !== 'number' ||
+      !Number.isFinite(rawPrefs.gpsConsentRev) ||
+      rawPrefs.gpsConsentRev < 0)
+  ) {
+    return { ok: false }
+  }
 
   // Merge ONLY explicitly supplied preference fields onto currentPrefs so partial backups
   // never wipe omitted fields like pinnedStops or reverse explicit gpsConsent denial.
   const mergedRaw: Record<string, unknown> = { ...currentPrefs }
   for (const k of knownPresentKeys) {
+    if (k === 'gpsConsentOrigin' || k === 'gpsConsentRev') {
+      // Never accept untrusted authorization origin or revision counters from backup files;
+      // local origin binding and monotonic revision counters are derived authoritatively on commit.
+      continue
+    }
     if (k === 'favStops' && normalizedFavStops !== undefined) {
       mergedRaw.favStops = normalizedFavStops
     } else if (k === 'gpsConsent') {
@@ -542,6 +560,11 @@ export function validateV2BackupPayload(
 
   let nextSettings: Settings | null = null
   let apiOriginChanged = false
+  let existingApiBaseForOrigin = ''
+  const existingSettingsPre = loadSettingsStrict()
+  if (existingSettingsPre.status === 'ok') {
+    existingApiBaseForOrigin = existingSettingsPre.settings.apiBase
+  }
   if (parsed.settings !== undefined) {
     if (!isPlainObject(parsed.settings)) return { ok: false }
     const s = parsed.settings
@@ -645,12 +668,24 @@ export function validateV2BackupPayload(
       ? parsed.metadata.appVersion
       : null
 
-  // Never silently transfer existing or imported GPS authorization to a different API origin;
-  // require fresh explicit in-app consent after the API endpoint changes.
-  const finalCoerced: UserPrefs =
-    apiOriginChanged && coerced.gpsConsent === 'granted'
-      ? { ...coerced, gpsConsent: 'denied' }
-      : coerced
+  // Never silently transfer existing, imported, or legacy-pending GPS authorization to a
+  // different API origin; require fresh explicit in-app consent after the API endpoint changes.
+  const effectiveApiBaseAfterImport =
+    nextSettings !== null ? nextSettings.apiBase : existingApiBaseForOrigin
+  const resolvedImportOrigin = resolveEffectiveApiOrigin(effectiveApiBaseAfterImport)
+  const baseConsentRev =
+    typeof currentPrefs.gpsConsentRev === 'number' && Number.isFinite(currentPrefs.gpsConsentRev)
+      ? currentPrefs.gpsConsentRev
+      : 0
+  const finalGpsConsent: UserPrefs['gpsConsent'] =
+    apiOriginChanged && coerced.gpsConsent !== 'denied' ? 'denied' : coerced.gpsConsent
+  const consentTransitioned = finalGpsConsent !== currentPrefs.gpsConsent || apiOriginChanged
+  const finalCoerced: UserPrefs = {
+    ...coerced,
+    gpsConsent: finalGpsConsent,
+    gpsConsentOrigin: finalGpsConsent === 'granted' ? resolvedImportOrigin : undefined,
+    gpsConsentRev: consentTransitioned ? baseConsentRev + 1 : baseConsentRev,
+  }
 
   return {
     ok: true,

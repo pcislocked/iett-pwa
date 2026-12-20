@@ -10,6 +10,7 @@ import {
   REFRESH_INTERVAL_MIN,
   REFRESH_INTERVAL_MAX,
   clampRefreshInterval,
+  getBuildConfiguredApiBase,
   isValidApiBaseInput,
   loadSettings,
   loadSettingsStrict,
@@ -18,11 +19,13 @@ import {
   saveSettings,
 } from '@/utils/settings'
 import {
+  readRawPersistedPrefsStrict,
   reconcileRemoteResetState,
   useUserPrefs,
   type ConsentMutationGuard,
   type StopMapSplitMode,
 } from '@/hooks/useUserPrefs'
+import { clearAracSession } from '@/api/aracSession'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
@@ -548,6 +551,50 @@ export default function SettingsPage() {
         setSettings(next)
         return
       }
+      const originChanged =
+        resolveEffectiveApiOrigin(next.apiBase) !== resolveEffectiveApiOrigin(base.apiBase)
+      if (originChanged) {
+        // Check LIVE persisted preferences (not stale rendered state) BEFORE persisting the
+        // new endpoint. Switching API origin must durably revoke any granted or pending
+        // (legacy-migratable) GPS authorization first; if denial cannot be persisted, reject
+        // the endpoint change so GPS authorization is never silently transferred.
+        const livePrefsRes = readRawPersistedPrefsStrict()
+        if (livePrefsRes.status === 'error') {
+          if (savedBadgeTimer.current) {
+            clearTimeout(savedBadgeTimer.current)
+            savedBadgeTimer.current = null
+          }
+          setSaved(false)
+          setSettingsSaveError(
+            t('settings.saveFailed', {
+              defaultValue:
+                'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+            }),
+          )
+          return
+        }
+        const alreadyDurablyDenied =
+          livePrefsRes.status === 'ok' &&
+          livePrefsRes.prefs.gpsConsent === 'denied' &&
+          livePrefsRes.prefs.gpsConsentOrigin === undefined
+        if (!alreadyDurablyDenied) {
+          const deniedPersisted = setGpsConsent('denied')
+          if (!deniedPersisted) {
+            if (savedBadgeTimer.current) {
+              clearTimeout(savedBadgeTimer.current)
+              savedBadgeTimer.current = null
+            }
+            setSaved(false)
+            setSettingsSaveError(
+              t('settings.saveFailed', {
+                defaultValue:
+                  'Ayarlar tarayıcı depolamasına kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
+              }),
+            )
+            return
+          }
+        }
+      }
       const persisted = saveSettings(next)
       if (!persisted) {
         if (savedBadgeTimer.current) {
@@ -563,16 +610,13 @@ export default function SettingsPage() {
         )
         return
       }
-      const originChanged =
-        resolveEffectiveApiOrigin(next.apiBase) !== resolveEffectiveApiOrigin(base.apiBase)
+      if (originChanged) {
+        // Invalidate vehicle sessions bound to the previous API origin
+        clearAracSession()
+      }
       lastSavedRef.current = serialized
       setSettingsSaveError(null)
       setSettings(next)
-      if (originChanged && prefs.gpsConsent === 'granted') {
-        // Switching effective API origin (including clearing runtime apiBase when a cross-origin
-        // build-time VITE_API_BASE_URL is configured) must require renewed GPS authorization.
-        setGpsConsent('denied')
-      }
       setSaved(true)
       if (savedBadgeTimer.current) clearTimeout(savedBadgeTimer.current)
       savedBadgeTimer.current = setTimeout(() => {
@@ -580,7 +624,7 @@ export default function SettingsPage() {
         setSaved(false)
       }, 1500)
     },
-    [prefs.gpsConsent, setGpsConsent, syncFromStorageWithoutPersist, t],
+    [setGpsConsent, syncFromStorageWithoutPersist, t],
   )
 
   const commitApiBaseDraft = useCallback(() => {
@@ -1826,7 +1870,12 @@ export default function SettingsPage() {
                            focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
               <p id="settings-api-base-hint" className="text-xs text-text-muted mt-1">
-                {t('settings.apiBaseHint', { defaultValue: 'Boş bırakırsanız PWA ile aynı origin kullanılır' })}
+                {getBuildConfiguredApiBase()
+                  ? t('settings.apiBaseHintBuildDefault', {
+                      defaultValue: 'Boş bırakırsanız varsayılan sunucu kullanılır: {{origin}}',
+                      origin: resolveEffectiveApiOrigin(''),
+                    })
+                  : t('settings.apiBaseHint', { defaultValue: 'Boş bırakırsanız PWA ile aynı origin kullanılır' })}
               </p>
               {apiBaseError && (
                 <p

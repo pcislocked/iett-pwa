@@ -4,27 +4,29 @@
  * then same origin as a final fallback.
  */
 
-import { loadSettingsStrict, resolveEffectiveApiBase } from '@/utils/settings'
+import {
+  getPageOrigin,
+  resolveEffectiveApiBase,
+  resolveEffectiveApiOrigin,
+  resolveStrictApiDestination,
+} from '@/utils/settings'
 
 const REQUEST_TIMEOUT_MS = 30_000
 const NETWORK_ERROR_TEXT = 'Sunucuya baglanilamadi. Ayarlar > iett-middle Sunucu Adresi bolumunu kontrol edin.'
 const LOCATION_QUERY_PARAM_RE = /([?&](?:lat|lon|latitude|longitude)=)[^&]*/gi
+const COORD_NUMBER_PAIR_RE = /-?\d{1,3}\.\d{3,}/g
 
 function sanitizeDiagnosticPath(path: string): string {
   return path.replace(LOCATION_QUERY_PARAM_RE, '$1[redacted]')
 }
 
+export function sanitizeDiagnosticMessage(message: string): string {
+  return sanitizeDiagnosticPath(message).replace(COORD_NUMBER_PAIR_RE, '[redacted]')
+}
+
 function isLocationBearingPath(path: string): boolean {
   LOCATION_QUERY_PARAM_RE.lastIndex = 0
   return LOCATION_QUERY_PARAM_RE.test(path)
-}
-
-function resolveConfiguredBaseStrict(): { ok: true; base: string } | { ok: false } {
-  const res = loadSettingsStrict()
-  if (res.status === 'error') {
-    return { ok: false }
-  }
-  return { ok: true, base: resolveEffectiveApiBase(res.settings.apiBase) }
 }
 
 function createDispatchGuardError(message = 'Dispatch cancelled by guard'): Error {
@@ -145,25 +147,54 @@ function combineSignals(
 export interface ApiRequestInit extends RequestInit {
   /**
    * Optional synchronous pre-dispatch guard checked immediately before every network
-   * attempt (including same-origin fallback retries). Returning false aborts with AbortError.
+   * attempt with the resolved destination origin. Returning false aborts with AbortError.
    */
-  beforeDispatch?: () => boolean
+  beforeDispatch?: (destinationOrigin: string) => boolean
+  /**
+   * Prohibit fallback retries to the page origin when the configured destination fails.
+   * Always enforced for GPS-guarded and credential-bearing requests across origins.
+   */
+  skipOriginFallback?: boolean
+  /**
+   * Require the resolved destination origin to match this expected origin prior to dispatch.
+   */
+  expectedOrigin?: string
 }
 
 async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ data: T; headers: Headers }> {
-  const baseRes = resolveConfiguredBaseStrict()
-  // Fail closed for GPS-guarded requests when runtime endpoint configuration cannot be read reliably
-  // so coordinates are never silently redirected to a different build-time or same-origin server.
-  if (!baseRes.ok && init?.beforeDispatch) {
-    throw createDispatchGuardError('Dispatch blocked: unreadable endpoint configuration')
+  const dest = resolveStrictApiDestination()
+  const hasCredentialHeader = Boolean(
+    init?.headers && new Headers(init.headers).has('X-Arac-Session-Key'),
+  )
+  const requiresStrictOrigin = Boolean(
+    init?.beforeDispatch || init?.skipOriginFallback || init?.expectedOrigin || hasCredentialHeader,
+  )
+  // Fail closed for GPS-guarded and credential-bearing requests when runtime endpoint
+  // configuration is unreadable or contains an invalid explicit apiBase.
+  if (!dest.ok && requiresStrictOrigin) {
+    throw createDispatchGuardError('Dispatch blocked: invalid or unreadable endpoint configuration')
   }
-  const configuredBase = baseRes.ok ? baseRes.base : resolveEffectiveApiBase('')
+  const configuredBase = dest.ok ? dest.base : resolveEffectiveApiBase('')
+  const configuredOrigin = dest.ok ? dest.origin : resolveEffectiveApiOrigin('')
+  const pageOrigin = getPageOrigin()
 
-  const execute = async (url: string): Promise<{ data: T; headers: Headers }> => {
-    if (init?.beforeDispatch && !init.beforeDispatch()) {
+  if (init?.expectedOrigin && configuredOrigin !== init.expectedOrigin) {
+    throw createDispatchGuardError('Dispatch blocked: destination origin mismatch')
+  }
+
+  const execute = async (url: string, targetOrigin: string): Promise<{ data: T; headers: Headers }> => {
+    if (init?.expectedOrigin && targetOrigin !== init.expectedOrigin) {
+      throw createDispatchGuardError('Dispatch blocked: destination origin mismatch')
+    }
+    if (init?.beforeDispatch && !init.beforeDispatch(targetOrigin)) {
       throw createDispatchGuardError()
     }
-    const { beforeDispatch: _ignoredGuard, ...fetchInit } = init ?? {}
+    const {
+      beforeDispatch: _ignoredGuard,
+      skipOriginFallback: _ignoredFallback,
+      expectedOrigin: _ignoredExpectedOrigin,
+      ...fetchInit
+    } = init ?? {}
     const userSignal = fetchInit.signal ?? undefined
     const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, REQUEST_TIMEOUT_MS)
     try {
@@ -181,7 +212,14 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
         }
         throw new ApiHttpError(path, res.status, text)
       }
-      return { data: await res.json() as T, headers: res.headers }
+      try {
+        return { data: await res.json() as T, headers: res.headers }
+      } catch (parseErr) {
+        if (isLocationBearingPath(path)) {
+          throw new Error(`Invalid JSON response from ${sanitizeDiagnosticPath(path)}`)
+        }
+        throw parseErr
+      }
     } catch (error) {
       if (isAbortError(error) && didTimeout()) {
         throw typeof DOMException !== 'undefined'
@@ -196,13 +234,22 @@ async function requestFull<T>(path: string, init?: ApiRequestInit): Promise<{ da
 
   try {
     try {
-      return await execute(`${configuredBase}${path}`)
+      return await execute(`${configuredBase}${path}`, configuredOrigin)
     } catch (error) {
       if (isAbortError(error)) {
         throw error
       }
       if (configuredBase && isNetworkError(error)) {
-        return await execute(path)
+        // Re-check live dispatch guard first so in-flight consent revocation surfaces AbortError cleanly.
+        if (init?.beforeDispatch && !init.beforeDispatch(pageOrigin)) {
+          throw createDispatchGuardError()
+        }
+        // Never redirect GPS-guarded or credential-bearing requests to a different page origin
+        // when the authorized cross-origin API endpoint experiences a network failure.
+        if (requiresStrictOrigin && configuredOrigin !== pageOrigin) {
+          throw error
+        }
+        return await execute(path, pageOrigin)
       }
       throw error
     }
@@ -385,8 +432,8 @@ export interface RouteStop {
   sequence: number
   stop_code: string
   stop_name: string
-  latitude: number
-  longitude: number
+  latitude: number | null
+  longitude: number | null
   district: string | null
 }
 
@@ -451,6 +498,7 @@ export type FleetRefreshResponse =
 export interface AracSessionCredentials {
   sessionId: string
   sessionKey: string
+  apiOrigin?: string
 }
 
 export interface AracCaptchaResponse {
@@ -537,11 +585,17 @@ export const api = {
   arac: {
     suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string; source?: 'arac' | 'cache' }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
     captcha: (init?: RequestInit) => post<AracCaptchaResponse>('/v1/arac/session/captcha', undefined, init),
-    createSession: (payload: AracSessionCreateRequest, init?: RequestInit) =>
-      post<AracSessionCreateResponse>('/v1/arac/session/create', payload, init),
-    detail: (kapino: string, session: AracSessionCredentials, init?: RequestInit) =>
+    createSession: (payload: AracSessionCreateRequest, init?: ApiRequestInit) =>
+      post<AracSessionCreateResponse>('/v1/arac/session/create', payload, {
+        ...init,
+        skipOriginFallback: true,
+      }),
+    detail: (kapino: string, session: AracSessionCredentials, init?: ApiRequestInit) =>
       get<{ profile: BusPosition; missions: AracMissionsResponse; server_time?: string; cached?: boolean }>(`/v1/arac/fleet/${encodeURIComponent(kapino)}/detail`, {
-        ...init, headers: { ...init?.headers, 'X-Arac-Session-Key': session.sessionKey },
+        ...init,
+        skipOriginFallback: true,
+        ...(session.apiOrigin ? { expectedOrigin: session.apiOrigin } : {}),
+        headers: { ...init?.headers, 'X-Arac-Session-Key': session.sessionKey },
       }),
     autoDetail: (kapino: string, init?: RequestInit) =>
       get<{ profile: BusPosition; missions: AracMissionsResponse; server_time?: string; cached?: boolean }>(`/v1/arac/fleet/${encodeURIComponent(kapino)}/auto-detail`, init),

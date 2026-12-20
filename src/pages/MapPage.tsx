@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
 
-import { api, type BusDetail, type BusPosition, type NearbyStop, type RouteMetadata } from '@/api/client'
+import { api, sanitizeDiagnosticMessage, type BusDetail, type BusPosition, type NearbyStop, type RouteMetadata } from '@/api/client'
 import { useFleet } from '@/hooks/useFleet'
 import { DEFAULT_MOCK_LOCATION, useLocationManager } from '@/hooks/useLocationManager'
 
@@ -113,7 +113,7 @@ function GpsMarker({
 }: {
   location: [number, number] | null
   isGps: boolean
-  onRecenter?: (coords: [number, number], isGps: boolean) => void
+  onRecenter?: (coords: [number, number], isGps: boolean, map: L.Map) => boolean | void
 }) {
   const map = useMap()
   const { t } = useTranslation()
@@ -123,7 +123,8 @@ function GpsMarker({
   }, [onRecenter])
   useEffect(() => {
     if (!location) return
-    onRecenterRef.current?.(location, isGps)
+    const handledSynchronously = onRecenterRef.current?.(location, isGps, map)
+    if (handledSynchronously) return
     const reduced = prefersReducedMotionFromBrowser()
     map.flyTo(location, 15, { animate: !reduced, duration: reduced ? 0 : 1.5 })
   }, [location, isGps, map])
@@ -277,9 +278,23 @@ export default function MapPage() {
   const [selectedStops, setSelectedStops] = useState<{ dcode: string; name: string }[]>([])
 
   const [selectedKapino, setSelectedKapino] = useState<string | null>(null)
-  const [selectedStop, setSelectedStop] = useState<NearbyStop | null>(null)
-  const [pickerEntities, setPickerEntities] = useState<{ buses: BusPosition[]; stops: NearbyStop[] } | null>(null)
-  const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
+  const [selectedStopState, setSelectedStopState] = useState<{
+    stop: NearbyStop
+    source: 'gps' | 'manual'
+  } | null>(null)
+  const selectedStop = selectedStopState?.stop ?? null
+  const [pickerEntities, setPickerEntities] = useState<{
+    buses: BusPosition[]
+    stops: NearbyStop[]
+    hasGpsStops: boolean
+  } | null>(null)
+  const [nearbyStopsState, setNearbyStopsState] = useState<{
+    stops: NearbyStop[]
+    source: 'gps' | 'mock' | null
+  }>({ stops: [], source: null })
+  const nearbyStops = nearbyStopsState.stops
+  const nearbyStopsStateRef = useRef(nearbyStopsState)
+  nearbyStopsStateRef.current = nearbyStopsState
   const [stopPins, setStopPins] = useState<Record<string, { lat: number; lon: number }>>({})
   const [mapZoom, setMapZoom] = useState(11)
   const [mapCenter, setMapCenter] = useState<L.LatLng | null>(null)
@@ -304,15 +319,27 @@ export default function MapPage() {
   const latestGpsLocationRef = useRef<[number, number] | null>(null)
   const latestGpsConsentRef = useRef(prefs.gpsConsent)
   const latestIsGpsLocationRef = useRef(false)
+  const latestLocationOriginRef = useRef<string | null>(null)
   const viewportGpsOriginRef = useRef<{
     lat: number
     lon: number
     resetGen: number
     consentGen: number
+    origin?: string
   } | null>(null)
   const programmaticGpsFlightRef = useRef<{ lat: number; lon: number } | null>(null)
   const cancelViewportTimerRef = useRef<(() => void) | null>(null)
   const activeAreaSourceRef = useRef<'gps' | 'manual' | null>(null)
+  const focusRestoreTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (focusRestoreTimerRef.current !== null) {
+        window.clearTimeout(focusRestoreTimerRef.current)
+        focusRestoreTimerRef.current = null
+      }
+    }
+  }, [])
 
   const resetViewportToSafeCenter = useCallback((coords: [number, number] = DEFAULT_MAP_CENTER, zoom: number = DEFAULT_MAP_ZOOM) => {
     cancelViewportTimerRef.current?.()
@@ -357,6 +384,7 @@ export default function MapPage() {
         Math.abs(center.lng - gpsLoc[1]) < 0.002)
 
     const startedWithStoredKey = hasActivePersistedPrefsKey()
+    const expectedOrigin = origin?.origin ?? latestLocationOriginRef.current ?? undefined
     if (isGpsCentered) {
       const originStillAuthorized =
         !matchesGpsOrigin ||
@@ -365,7 +393,7 @@ export default function MapPage() {
       if (
         (!latestIsGpsLocationRef.current && latestGpsConsentRef.current !== 'granted') ||
         !originStillAuthorized ||
-        !authorizeGpsDispatch(startedWithStoredKey)
+        !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin)
       ) {
         areaAbortRef.current?.abort()
         areaAbortRef.current = null
@@ -389,7 +417,10 @@ export default function MapPage() {
       const stops = await api.stops.nearby(center.lat, center.lng, 1000, radius, {
         signal: controller.signal,
         ...(isGpsCentered
-          ? { beforeDispatch: () => authorizeGpsDispatch(startedWithStoredKey) }
+          ? {
+              beforeDispatch: (targetOrigin) =>
+                authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+            }
           : {}),
       })
       if (!controller.signal.aborted) {
@@ -404,7 +435,10 @@ export default function MapPage() {
       }
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') return
-      console.error('Failed to fetch area stops:', err instanceof Error ? err.message : 'Request failed')
+      console.error(
+        'Failed to fetch area stops:',
+        err instanceof Error ? sanitizeDiagnosticMessage(err.message) : 'Request failed',
+      )
     } finally {
       if (areaAbortRef.current === controller) {
         areaAbortRef.current = null
@@ -499,9 +533,9 @@ export default function MapPage() {
       gpsNearbyAbortRef.current = null
       setAreaStopsLoading(false)
       setShowLocationConsent(false)
-      setNearbyStops([])
+      setNearbyStopsState({ stops: [], source: null })
       setAreaSearch({ stops: [], center: null })
-      setSelectedStop(null)
+      setSelectedStopState(null)
       setSelectedKapino(null)
       setPickerEntities(null)
       if (viewportGpsOriginRef.current !== null) {
@@ -535,6 +569,7 @@ export default function MapPage() {
   const {
     location,
     isGpsLocation,
+    locationOrigin,
     locationResetGen,
     locationConsentGen,
     loading: gpsLoading,
@@ -546,7 +581,8 @@ export default function MapPage() {
     latestGpsLocationRef.current = isGpsLocation ? location : null
     latestGpsConsentRef.current = prefs.gpsConsent
     latestIsGpsLocationRef.current = isGpsLocation
-  }, [location, isGpsLocation, prefs.gpsConsent])
+    latestLocationOriginRef.current = locationOrigin
+  }, [location, isGpsLocation, locationOrigin, prefs.gpsConsent])
 
   // Compute Display Buses
   const displayBuses = useMemo(() => {
@@ -587,38 +623,67 @@ export default function MapPage() {
     return Array.from(stopMap.values())
   }, [nearbyStops, areaStops, selectedStops, stopPins])
 
+  const isStopFromGpsOnly = useCallback(
+    (stopCode: string): boolean => {
+      if (selectedStops.some((s) => s.dcode === stopCode)) {
+        return false
+      }
+      const inGpsNearby =
+        nearbyStopsStateRef.current.source === 'gps' &&
+        nearbyStopsStateRef.current.stops.some((s) => s.stop_code === stopCode)
+      const inGpsArea =
+        areaSearchRef.current.center?.source === 'gps' &&
+        areaSearchRef.current.stops.some((s) => s.stop_code === stopCode)
+      const inManualArea =
+        areaSearchRef.current.center?.source === 'manual' &&
+        areaSearchRef.current.stops.some((s) => s.stop_code === stopCode)
+      const inMockNearby =
+        nearbyStopsStateRef.current.source === 'mock' &&
+        nearbyStopsStateRef.current.stops.some((s) => s.stop_code === stopCode)
+      return (inGpsNearby || inGpsArea) && !inManualArea && !inMockNearby
+    },
+    [selectedStops],
+  )
+
   // Unified Hit-Test Callback for 24px Radius Touch Conflicts
   const handleEntityHit = useCallback((result: { buses: BusPosition[]; stops: NearbyStop[] }) => {
     const total = result.buses.length + result.stops.length
     if (total === 0) {
       setSelectedKapino(null)
-      setSelectedStop(null)
+      setSelectedStopState(null)
       setPickerEntities(null)
     } else if (result.stops.length === 1 && result.buses.length === 0) {
       setSelectedKapino(null)
       setPickerEntities(null)
-      setSelectedStop(result.stops[0])
+      const stop = result.stops[0]
+      setSelectedStopState({
+        stop,
+        source: isStopFromGpsOnly(stop.stop_code) ? 'gps' : 'manual',
+      })
     } else if (result.buses.length === 1 && result.stops.length === 0) {
-      setSelectedStop(null)
+      setSelectedStopState(null)
       setPickerEntities(null)
       setSelectedKapino(result.buses[0].kapino)
     } else {
       setSelectedKapino(null)
-      setSelectedStop(null)
-      setPickerEntities(result)
+      setSelectedStopState(null)
+      setPickerEntities({
+        ...result,
+        hasGpsStops: result.stops.some((s) => isStopFromGpsOnly(s.stop_code)),
+      })
     }
-  }, [])
+  }, [isStopFromGpsOnly])
 
   const handleBusClick = useCallback((kapino: string) => {
-    setSelectedStop(null)
+    setSelectedStopState(null)
     setPickerEntities(null)
     setSelectedKapino(kapino)
   }, [])
 
   const handleMultiBusClick = useCallback((bs: BusPosition[]) => {
-    setSelectedStop(null)
+    setSelectedStopState(null)
     setSelectedKapino(null)
-    setPickerEntities({ buses: bs, stops: [] })
+    setPickerEntities({ buses: bs, stops: [], hasGpsStops: false })
   }, [])
 
   const handleUserMapInteract = useCallback(() => {
@@ -741,28 +806,46 @@ export default function MapPage() {
   const [mockNearbyRetrySeq, setMockNearbyRetrySeq] = useState(0)
 
   const handleGpsRecenter = useCallback(
-    (coords: [number, number], coordsAreGps: boolean) => {
+    (coords: [number, number], coordsAreGps: boolean, map: L.Map): boolean => {
       cancelViewportTimerRef.current?.()
       if (!coordsAreGps) {
-        // Explicit mock recenter clears obsolete GPS provenance so subsequent mock-area searches work.
-        viewportGpsOriginRef.current = null
-        programmaticGpsFlightRef.current = null
-        return
+        // When transitioning from a GPS-derived viewport to mock location (e.g. after consent
+        // revocation), stop any running animation and synchronously reposition BEFORE releasing
+        // GPS provenance so an immediate area search can never dispatch the old GPS center.
+        if (viewportGpsOriginRef.current !== null || programmaticGpsFlightRef.current !== null) {
+          if (typeof map.stop === 'function') {
+            map.stop()
+          }
+          if (typeof map.setView === 'function') {
+            map.setView(coords, 15, { animate: false })
+          } else if (typeof map.flyTo === 'function') {
+            map.flyTo(coords, 15, { animate: false, duration: 0 })
+          }
+          viewportGpsOriginRef.current = null
+          programmaticGpsFlightRef.current = null
+          setMapZoom(15)
+          setMapCenter(null)
+          return true
+        }
+        return false
       }
       viewportGpsOriginRef.current = {
         lat: coords[0],
         lon: coords[1],
         resetGen: locationResetGen,
         consentGen: locationConsentGen,
+        origin: locationOrigin ?? undefined,
       }
       programmaticGpsFlightRef.current = { lat: coords[0], lon: coords[1] }
+      return false
     },
-    [locationResetGen, locationConsentGen],
+    [locationResetGen, locationConsentGen, locationOrigin],
   )
 
   // Track GPS viewport provenance whenever GPS centers the map (including repeated
   // identical-coordinate refreshes after manual pan) and atomically invalidate
-  // GPS-derived area requests, completed results, selected GPS stop cards, and viewport on revocation.
+  // GPS-derived area & automatic nearby requests, results, selected GPS stop cards,
+  // pulse markers, pickers, and viewport on revocation.
   useEffect(() => {
     if (isGpsLocation && location !== null) {
       viewportGpsOriginRef.current = {
@@ -770,24 +853,26 @@ export default function MapPage() {
         lon: location[1],
         resetGen: locationResetGen,
         consentGen: locationConsentGen,
+        origin: locationOrigin ?? undefined,
       }
       return
     }
     if (!isGpsLocation && prefs.gpsConsent !== 'granted') {
+      gpsNearbyAbortRef.current?.abort()
       if (activeAreaSourceRef.current === 'gps') {
         areaAbortRef.current?.abort()
         areaAbortRef.current = null
         activeAreaSourceRef.current = null
         setAreaStopsLoading(false)
       }
-      if (areaSearchRef.current.center?.source === 'gps') {
-        const gpsStopCodes = new Set(areaSearchRef.current.stops.map((s) => s.stop_code))
-        setAreaSearch({ stops: [], center: null })
-        setSelectedStop((sel) => (sel && gpsStopCodes.has(sel.stop_code) ? null : sel))
-        setPickerEntities((ent) =>
-          ent && ent.stops.some((s) => gpsStopCodes.has(s.stop_code)) ? null : ent,
-        )
+      if (nearbyStopsStateRef.current.source === 'gps') {
+        setNearbyStopsState({ stops: [], source: null })
       }
+      if (areaSearchRef.current.center?.source === 'gps') {
+        setAreaSearch({ stops: [], center: null })
+      }
+      setSelectedStopState((sel) => (sel?.source === 'gps' ? null : sel))
+      setPickerEntities((ent) => (ent?.hasGpsStops ? null : ent))
       if (viewportGpsOriginRef.current !== null) {
         const safeCenter =
           prefs.gpsConsent === 'denied'
@@ -801,6 +886,7 @@ export default function MapPage() {
     }
   }, [
     isGpsLocation,
+    locationOrigin,
     locationResetGen,
     locationConsentGen,
     prefs.gpsConsent,
@@ -826,32 +912,40 @@ export default function MapPage() {
   useEffect(() => {
     gpsNearbyAbortRef.current?.abort()
     if (locLat == null || locLon == null) {
-      setNearbyStops([])
+      setNearbyStopsState({ stops: [], source: null })
       return
     }
     const startedWithStoredKey = hasActivePersistedPrefsKey()
     // Use authoritative provenance from useLocationManager so a divergent page preference read
     // can NEVER strip GPS dispatch guards from a real fix.
     const isGpsDerived = isGpsLocation
-    if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey)) {
-      setNearbyStops([])
+    const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
+    if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey, expectedOrigin)) {
+      setNearbyStopsState({ stops: [], source: null })
       return
     }
-    setNearbyStops([])
+    setNearbyStopsState({ stops: [], source: null })
     const controller = new AbortController()
     gpsNearbyAbortRef.current = controller
     api.stops.nearby(locLat, locLon, 15, 500, {
       signal: controller.signal,
-      ...(isGpsDerived ? { beforeDispatch: () => authorizeGpsDispatch(startedWithStoredKey) } : {}),
+      ...(isGpsDerived
+        ? {
+            beforeDispatch: (targetOrigin) =>
+              authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+          }
+        : {}),
     })
       .then((stops) => {
-        if (!controller.signal.aborted) setNearbyStops(stops)
+        if (!controller.signal.aborted) {
+          setNearbyStopsState({ stops, source: isGpsDerived ? 'gps' : 'mock' })
+        }
       })
       .catch(() => {})
     return () => {
       controller.abort()
     }
-  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq, isGpsLocation])
+  }, [locLat, locLon, fixRevision, mockNearbyRetrySeq, isGpsLocation, locationOrigin])
 
   const dpadTriggerRef = useRef<HTMLButtonElement | null>(null)
   const selectedBusCloseRef = useRef<HTMLButtonElement | null>(null)
@@ -860,6 +954,10 @@ export default function MapPage() {
   const selectedStopOpenerRef = useRef<HTMLElement | null>(null)
 
   const restoreFocusToOpener = useCallback((opener: HTMLElement | null) => {
+    if (focusRestoreTimerRef.current !== null) {
+      window.clearTimeout(focusRestoreTimerRef.current)
+      focusRestoreTimerRef.current = null
+    }
     const target =
       opener && document.contains(opener) && opener !== document.body
         ? opener
@@ -868,7 +966,8 @@ export default function MapPage() {
           : null
     if (!target) return
     target.focus()
-    window.setTimeout(() => {
+    focusRestoreTimerRef.current = window.setTimeout(() => {
+      focusRestoreTimerRef.current = null
       if (document.contains(target) && document.activeElement !== target) {
         target.focus()
       }
@@ -885,7 +984,7 @@ export default function MapPage() {
   const dismissSelectedStopCard = useCallback(() => {
     const opener = selectedStopOpenerRef.current
     selectedStopOpenerRef.current = null
-    setSelectedStop(null)
+    setSelectedStopState(null)
     restoreFocusToOpener(opener)
   }, [restoreFocusToOpener])
 
@@ -986,7 +1085,10 @@ export default function MapPage() {
           onSelect: (triggerEl) => {
             selectedStopOpenerRef.current = triggerEl ?? dpadTriggerRef.current
             setSelectedKapino(null)
-            setSelectedStop(s)
+            setSelectedStopState({
+              stop: s,
+              source: isStopFromGpsOnly(s.stop_code) ? 'gps' : 'manual',
+            })
           },
         })),
         ...visibleBuses.map((b): DpadMapPin => ({
@@ -997,13 +1099,13 @@ export default function MapPage() {
           kind: 'bus',
           onSelect: (triggerEl) => {
             selectedBusOpenerRef.current = triggerEl ?? dpadTriggerRef.current
-            setSelectedStop(null)
+            setSelectedStopState(null)
             setSelectedKapino(b.kapino)
           },
         })),
       ]
     },
-    [unifiedStops, displayBuses],
+    [unifiedStops, displayBuses, isStopFromGpsOnly],
   )
 
   const mergedDetail = useMemo(() => {
@@ -1264,13 +1366,16 @@ export default function MapPage() {
           stops={pickerEntities.stops}
           onSelectBus={(kapino) => {
             setPickerEntities(null)
-            setSelectedStop(null)
+            setSelectedStopState(null)
             setSelectedKapino(kapino)
           }}
           onSelectStop={(stop) => {
             setPickerEntities(null)
             setSelectedKapino(null)
-            setSelectedStop(stop)
+            setSelectedStopState({
+              stop,
+              source: isStopFromGpsOnly(stop.stop_code) ? 'gps' : 'manual',
+            })
           }}
           onClose={() => setPickerEntities(null)}
         />
@@ -1348,7 +1453,7 @@ export default function MapPage() {
               <button
                 onClick={() => {
                   setAreaSearch({ stops: [], center: null })
-                  setSelectedStop(null)
+                  setSelectedStopState(null)
                   setPickerEntities(null)
                 }}
                 title={t('map.clearAreaStops', 'Bölge duraklarını temizle')}

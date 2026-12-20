@@ -251,9 +251,9 @@ describe('v0.5.1 Round 11 hardening regressions', () => {
     expect(nearbySpy).not.toHaveBeenCalled()
     unmount()
 
-    // M1: Revoking grant -> deny aligns map to mock location (without configured mock -> DEFAULT_MOCK_LOCATION)
-    // and allows subsequent mock-location area searches cleanly.
-    mapState.animated = false
+    // M1: Revoking grant -> deny aligns map synchronously to mock location EVEN when animation is enabled
+    // and allows subsequent mock-location area searches cleanly without leaking previous GPS coords.
+    mapState.animated = true
     localStorage.setItem(
       'iett-prefs',
       JSON.stringify({ onboardingCompleted: true, gpsConsent: 'granted' }),

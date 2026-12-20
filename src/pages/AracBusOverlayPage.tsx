@@ -24,6 +24,7 @@ import TimestampInfoModal from '@/components/TimestampInfoModal'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { formatPlate } from '@/utils/plateUtils'
 import { getResetGeneration, subscribeAppReset } from '@/utils/appResetBus'
+import { resolveStrictApiDestination } from '@/utils/settings'
 
 type ViewState =
   | 'booting'
@@ -260,16 +261,41 @@ export default function AracBusOverlayPage() {
       setFatalError(t('arac.doorCodeMissing', { defaultValue: 'Kapı kodu bulunamadı.' }))
       return
     }
+    const startDest = resolveStrictApiDestination()
+    if (!startDest.ok) {
+      setViewState('error')
+      setFatalError(
+        t('arac.invalidApiEndpoint', {
+          defaultValue: 'Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.',
+        }),
+      )
+      return
+    }
+    const startOrigin = startDest.origin
+    const isOriginCurrent = () => {
+      const cur = resolveStrictApiDestination()
+      return cur.ok && cur.origin === startOrigin
+    }
+
     setFatalError(null)
     setViewState('booting')
     setInlineWarning(null)
     if (forceReconnect) {
       clearAracSession(kapino)
     }
-    const existing = forceReconnect ? null : loadAracSession(kapino)
-    if (existing && existing.sessionId === kapino) {
+    const existing = forceReconnect ? null : loadAracSession(kapino, startOrigin)
+    if (
+      existing &&
+      existing.sessionId === kapino &&
+      (!existing.apiOrigin || existing.apiOrigin === startOrigin)
+    ) {
       try {
-        await fetchBusData(existing, signal, myFlowGen, startResetGen)
+        await fetchBusData(
+          { ...existing, apiOrigin: existing.apiOrigin || startOrigin },
+          signal,
+          myFlowGen,
+          startResetGen,
+        )
         return
       } catch (error) {
         if (isStale()) return
@@ -287,7 +313,7 @@ export default function AracBusOverlayPage() {
     // Fallback if no valid session: fetch captcha and auto-submit if possible
     try {
       const challenge = await fetchCaptcha(signal, myFlowGen, startResetGen)
-      if (isStale()) return
+      if (isStale() || !isOriginCurrent()) return
       
       if (challenge.suggestedAnswer) {
         setViewState('manual-submitting') // Show loading while auto-submitting
@@ -298,7 +324,7 @@ export default function AracBusOverlayPage() {
               ? challenge
               : await fetchCaptcha(signal, myFlowGen, startResetGen) // 2. denemede yeni captcha al
       
-            if (isStale()) return
+            if (isStale() || !isOriginCurrent()) return
             const answer = currentChallenge.suggestedAnswer
             if (!answer) break // OCR başarısız, manual'e düş
       
@@ -306,18 +332,28 @@ export default function AracBusOverlayPage() {
               captchaId: currentChallenge.captchaId,
               captchaAnswer: answer,
               kapino,
-            }, { signal })
-            // Verify mount, cancellation, flow ownership, and reset generation BEFORE writing sessionStorage
-            if (isStale()) return
-            const credentials = saveAracSession({
-              sessionId: created.sessionId,
-              sessionKey: created.sessionKey,
-            }, kapino)
-            if (isStale()) {
+            }, { signal, expectedOrigin: startOrigin })
+            // Verify mount, cancellation, flow ownership, origin, and reset generation BEFORE writing sessionStorage
+            if (isStale() || !isOriginCurrent()) return
+            const credentials = saveAracSession(
+              {
+                sessionId: created.sessionId,
+                sessionKey: created.sessionKey,
+                apiOrigin: startOrigin,
+              },
+              kapino,
+              startOrigin,
+            )
+            if (isStale() || !isOriginCurrent()) {
               clearAracSession(kapino)
               return
             }
-            await fetchBusData(credentials, signal, myFlowGen, startResetGen)
+            await fetchBusData(
+              { ...credentials, apiOrigin: credentials.apiOrigin || startOrigin },
+              signal,
+              myFlowGen,
+              startResetGen,
+            )
             return // Başarılı, çık
           } catch (err) {
             if (isStale() || (err instanceof Error && err.name === 'AbortError')) return
@@ -377,6 +413,22 @@ export default function AracBusOverlayPage() {
       flowGenRef.current !== myFlowGen ||
       getResetGeneration() !== startResetGen
 
+    const startDest = resolveStrictApiDestination()
+    if (!startDest.ok) {
+      setViewState('error')
+      setFatalError(
+        t('arac.invalidApiEndpoint', {
+          defaultValue: 'Geçersiz veya okunamayan sunucu ayarı. Ayarlar bölümünü kontrol edin.',
+        }),
+      )
+      return
+    }
+    const startOrigin = startDest.origin
+    const isOriginCurrent = () => {
+      const cur = resolveStrictApiDestination()
+      return cur.ok && cur.origin === startOrigin
+    }
+
     setFatalError(null)
     setViewState('manual-submitting')
     setInlineWarning(null)
@@ -385,18 +437,28 @@ export default function AracBusOverlayPage() {
         captchaId,
         captchaAnswer: answer,
         kapino: kapino!,
-      }, { signal })
-      // Verify mount, cancellation, flow ownership, and reset generation BEFORE writing sessionStorage
-      if (isStale()) return
-      const credentials = saveAracSession({
-        sessionId: created.sessionId,
-        sessionKey: created.sessionKey,
-      }, kapino!)
-      if (isStale()) {
+      }, { signal, expectedOrigin: startOrigin })
+      // Verify mount, cancellation, flow ownership, origin, and reset generation BEFORE writing sessionStorage
+      if (isStale() || !isOriginCurrent()) return
+      const credentials = saveAracSession(
+        {
+          sessionId: created.sessionId,
+          sessionKey: created.sessionKey,
+          apiOrigin: startOrigin,
+        },
+        kapino!,
+        startOrigin,
+      )
+      if (isStale() || !isOriginCurrent()) {
         clearAracSession(kapino!)
         return
       }
-      await fetchBusData(credentials, signal, myFlowGen, startResetGen)
+      await fetchBusData(
+        { ...credentials, apiOrigin: credentials.apiOrigin || startOrigin },
+        signal,
+        myFlowGen,
+        startResetGen,
+      )
     } catch (error) {
       if (isStale() || (error instanceof Error && error.name === 'AbortError')) return
       setViewState('manual-required')

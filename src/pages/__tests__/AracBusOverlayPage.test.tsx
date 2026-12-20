@@ -228,7 +228,10 @@ describe('AracBusOverlayPage', () => {
         captchaAnswer: 'ABCD',
         kapino: 'C-1753',
       },
-      { signal: expect.any(AbortSignal) },
+      expect.objectContaining({
+        signal: expect.any(AbortSignal),
+        expectedOrigin: window.location.origin,
+      }),
     )
     expect(mocks.saveAracSession).toHaveBeenCalledOnce()
     expect(mocks.detail).toHaveBeenCalledOnce()

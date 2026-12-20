@@ -5,11 +5,12 @@ import {
   PINNED_STOPS_MAX,
   authorizeGpsDispatch,
   hasActivePersistedPrefsKey,
+  reconcileLiveConsentStatus,
   useUserPrefs,
   type PinnedStop,
 } from '@/hooks/useUserPrefs'
 import { useRecentSearches } from '@/hooks/useRecentSearches'
-import { api, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
+import { api, sanitizeDiagnosticMessage, type NearbyStop, type ScheduledDeparture, type OfficialAnnouncementItem, type OfficialAnnouncementsResponse } from '@/api/client'
 import { distanceLabel } from '@/utils/distance'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { useLocationManager } from '@/hooks/useLocationManager'
@@ -235,7 +236,7 @@ export default function Home() {
   const [recents] = useRecentSearches()
 
   // ── Nearest stops (via LocationManager) ───────────────────────────────────
-  const { location, isGpsLocation, loading: gpsLoading, requestLocation } = useLocationManager()
+  const { location, isGpsLocation, locationOrigin, loading: gpsLoading, requestLocation } = useLocationManager()
   const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
   const [apiLoading, setApiLoading] = useState(false)
   const [apiError, setApiError] = useState<string | null>(null)
@@ -253,14 +254,25 @@ export default function Home() {
     // Rely on authoritative coordinate provenance from useLocationManager so a divergent
     // page-level preference read failure can NEVER strip GPS dispatch guards from a real fix.
     const isGpsDerived = isGpsLocation
+    const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
     // Reconcile live persisted consent before dispatching GPS-derived coordinates so an
-    // unnotified cross-tab revocation or factory reset never resends old real GPS coordinates.
-    if (isGpsDerived && !authorizeGpsDispatch(startedWithStoredKey)) {
-      nearbyAbortRef.current?.abort()
-      setNearbyStops([])
-      setApiLoading(false)
-      setApiError(null)
-      return
+    // unnotified cross-tab revocation, origin change, or factory reset never resends old GPS.
+    if (isGpsDerived) {
+      const liveStatus = reconcileLiveConsentStatus('granted', startedWithStoredKey, expectedOrigin)
+      if (liveStatus === 'storage_error') {
+        nearbyAbortRef.current?.abort()
+        setNearbyStops([])
+        setApiLoading(false)
+        setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
+        return
+      }
+      if (liveStatus !== 'authorized') {
+        nearbyAbortRef.current?.abort()
+        setNearbyStops([])
+        setApiLoading(false)
+        setApiError(null)
+        return
+      }
     }
     nearbyAbortRef.current?.abort()
     const abort = new AbortController()
@@ -269,7 +281,12 @@ export default function Home() {
     setApiError(null)
     api.stops.nearby(location[0], location[1], 15, 500, {
       signal: abort.signal,
-      ...(isGpsDerived ? { beforeDispatch: () => authorizeGpsDispatch(startedWithStoredKey) } : {}),
+      ...(isGpsDerived
+        ? {
+            beforeDispatch: (targetOrigin) =>
+              authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin),
+          }
+        : {}),
     })
       .then(stops => {
         if (abort.signal.aborted) return
@@ -286,7 +303,11 @@ export default function Home() {
         )
         if (!isGuardRejected && err instanceof Error && err.name === 'AbortError') return
         if (!isGuardRejected) {
-          console.error(err instanceof Error ? err.message : 'Nearby stops request failed')
+          console.error(
+            err instanceof Error
+              ? sanitizeDiagnosticMessage(err.message)
+              : 'Nearby stops request failed',
+          )
         }
         setApiError(t('home.stopsLoadError', { defaultValue: 'Duraklar yüklenemedi.' }))
       })
@@ -296,7 +317,7 @@ export default function Home() {
         }
       })
     return abort
-  }, [location, isGpsLocation, t])
+  }, [location, isGpsLocation, locationOrigin, t])
 
   useEffect(() => {
     fetchNearby()
@@ -513,8 +534,8 @@ export default function Home() {
         ) : apiLoading ? (
           <LoadingDots text={t('common.loadingStops', { defaultValue: 'Duraklar yükleniyor' })} />
         ) : apiError ? (
-          <div className="mx-4 py-5 flex flex-col items-center gap-2" style={{ border: '1px solid #222', borderRadius: '12px' }}>
-            <span className="text-sm text-red-400">{apiError}</span>
+          <div role="alert" className="mx-4 py-5 px-4 flex flex-col items-center gap-2 rounded-xl border border-red-200 bg-red-50 dark:border-red-800/60 dark:bg-red-950/50">
+            <span className="text-sm font-medium text-red-800 dark:text-red-200">{apiError}</span>
             <button
               onClick={() => fetchNearby()}
               className="px-4 py-1.5 bg-surface-muted hover:bg-slate-700 text-text-primary rounded-lg text-xs font-semibold transition-colors"

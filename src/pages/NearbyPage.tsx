@@ -313,6 +313,7 @@ export default function NearbyPage() {
   const {
     location,
     isGpsLocation,
+    locationOrigin,
     locationResetGen,
     locationConsentGen,
     loading: gpsLoading,
@@ -474,8 +475,9 @@ export default function NearbyPage() {
     setPhase('loading')
     setSelectedCode(null)
     const startedWithStoredKey = hasActivePersistedPrefsKey()
+    const expectedOrigin = isGpsDerived ? (locationOrigin ?? undefined) : undefined
     const beforeDispatch = isGpsDerived
-      ? () => authorizeGpsDispatch(startedWithStoredKey)
+      ? (targetOrigin: string) => authorizeGpsDispatch(startedWithStoredKey, expectedOrigin ?? targetOrigin)
       : undefined
     try {
       const nearby = await api.stops.nearby(lat, lon, prefs.nearbyMax, prefs.nearbyRadius, {
@@ -525,7 +527,7 @@ export default function NearbyPage() {
       setPhase('error')
       setErrorMsg(t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' }))
     }
-  }, [prefs.nearbyMax, prefs.nearbyRadius, t])
+  }, [prefs.nearbyMax, prefs.nearbyRadius, locationOrigin, t])
 
   const nearbyAbortRef = useRef<AbortController | null>(null)
 
@@ -594,7 +596,11 @@ export default function NearbyPage() {
       return
     }
     if (isUsingGpsDerivedCoords) {
-      const authStatus = reconcileLiveConsentStatus('granted', hasActivePersistedPrefsKey())
+      const authStatus = reconcileLiveConsentStatus(
+        'granted',
+        hasActivePersistedPrefsKey(),
+        locationOrigin ?? undefined,
+      )
       if (authStatus !== 'authorized') {
         nearbyAbortRef.current?.abort()
         if (authStatus === 'storage_error') {
@@ -613,12 +619,16 @@ export default function NearbyPage() {
     return () => {
       controller.abort()
     }
-  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, t])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, locationOrigin, fetchNearby, t])
 
   const refetchWithCurrentLocation = useCallback(async () => {
     if (effectiveLat != null && effectiveLon != null) {
       if (isUsingGpsDerivedCoords) {
-        const authStatus = reconcileLiveConsentStatus('granted', hasActivePersistedPrefsKey())
+        const authStatus = reconcileLiveConsentStatus(
+          'granted',
+          hasActivePersistedPrefsKey(),
+          locationOrigin ?? undefined,
+        )
         if (authStatus !== 'authorized') {
           nearbyAbortRef.current?.abort()
           if (authStatus === 'storage_error') {
@@ -639,7 +649,7 @@ export default function NearbyPage() {
       return
     }
     requestLocation?.()
-  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, fetchNearby, requestLocation, t])
+  }, [effectiveLat, effectiveLon, isUsingGpsDerivedCoords, locationOrigin, fetchNearby, requestLocation, t])
 
 
   // ── Shared header ────────────────────────────────────────────────────────────
@@ -939,7 +949,7 @@ export default function NearbyPage() {
           <div className="flex flex-col items-center py-16 gap-4">
             <div
               role="alert"
-              className="bg-red-900/30 border border-red-700 rounded-xl px-5 py-4 text-red-300 text-sm w-full text-center"
+              className="bg-red-50 border border-red-200 text-red-800 dark:bg-red-950/60 dark:border-red-800/60 dark:text-red-200 rounded-xl px-5 py-4 text-sm font-medium w-full text-center"
             >
               {errorMsg || t('nearby.stopsFailed', { defaultValue: 'Duraklar yüklenemedi. Lütfen tekrar deneyin.' })}
             </div>
