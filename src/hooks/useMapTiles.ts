@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 export const TILE_URLS = {
@@ -66,14 +66,18 @@ export function applySatelliteMode(enabled: boolean): void {
 export function useMapTiles() {
   const { theme } = useTheme()
   const [satellite, setSatellite] = useState<boolean>(readStoredSatellite)
+  const satelliteRef = useRef(satellite)
+  const syncListener = useCallback((next: boolean) => {
+    satelliteRef.current = next
+    setSatellite(next)
+  }, [])
 
   useEffect(() => {
-    const syncListener = (next: boolean) => setSatellite(next)
     satelliteListeners.add(syncListener)
 
     const onStorage = (e: StorageEvent) => {
       if (e.key === SATELLITE_STORAGE_KEY || e.key === LEGACY_SATELLITE_KEY) {
-        setSatellite(readStoredSatellite())
+        syncListener(readStoredSatellite())
       }
     }
     window.addEventListener('storage', onStorage)
@@ -82,19 +86,15 @@ export function useMapTiles() {
       satelliteListeners.delete(syncListener)
       window.removeEventListener('storage', onStorage)
     }
-  }, [])
+  }, [syncListener])
 
   const setSatelliteMode = useCallback((enabled: boolean) => {
-    setSatellite(enabled)
     applySatelliteMode(enabled)
   }, [])
 
   const toggleSatellite = useCallback(() => {
-    setSatellite((prev) => {
-      const next = !prev
-      applySatelliteMode(next)
-      return next
-    })
+    // Broadcast outside React's state updater, which can run during render.
+    applySatelliteMode(!satelliteRef.current)
   }, [])
 
   const cartoKey = getCartoApiKey()

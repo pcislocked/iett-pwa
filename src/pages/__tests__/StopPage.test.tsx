@@ -49,6 +49,10 @@ const createMockArrival = (overrides: Partial<Arrival> = {}): Arrival => ({
 describe('StopPage Announcements', () => {
   afterEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.stops.routes).mockResolvedValue([])
+    vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
+    localStorage.removeItem('iett-prefs')
   })
 
   function renderPage(dcode = '1234') {
@@ -186,7 +190,7 @@ describe('StopPage Announcements', () => {
     expect(screen.queryByText(/Yenile/i)).not.toBeInTheDocument()
 
     // Arrival route 500T should be rendered as a non-link div
-    const routeCode = screen.getByText('500T')
+    const routeCode = await screen.findByText('500T')
     expect(routeCode.closest('a')).toBeNull()
   })
 
@@ -251,6 +255,8 @@ describe('StopPage Announcements', () => {
 
     renderPage('1234')
 
+    // The menu can mount before the initial arrivals query completes.
+    await screen.findByText('5 dk')
     // Normal refresh inside actions menu must NOT send { force: true }
     fireEvent.click(await screen.findByTestId('stop-actions-menu-btn'))
     const refreshBtn = await screen.findByRole('menuitem', { name: /Yenile/i })
