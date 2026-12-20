@@ -957,7 +957,7 @@ export default function StopPage() {
       },
       active: activeTab === 'hatlar',
     }] : []),
-    {
+    ...(!isKiosk ? [{
       label: t('stops.info'),
       icon: (
         <svg viewBox="0 0 24 24" fill={activeTab === 'bilgi' ? 'currentColor' : 'none'}
@@ -971,7 +971,7 @@ export default function StopPage() {
         setActiveTab('bilgi')
       },
       active: activeTab === 'bilgi',
-    },
+    }] : []),
   ], [activeTab, isKiosk, t, prefs.hapticFeedback])
 
   useBottomBar(bottomBarTabs)
@@ -1496,7 +1496,7 @@ export default function StopPage() {
       )}
 
       {/* ── Hatlar tab ────────────────────────────────────────────────────── */}
-      {activeTab === 'hatlar' && (
+      {!isKiosk && activeTab === 'hatlar' && (
         <div className="flex-1 overflow-y-auto px-4 py-3">
           {routes === null || routes === undefined ? (
             <p className="text-center text-text-muted mt-10 text-sm">{t('common.loading')}</p>
@@ -1530,7 +1530,7 @@ export default function StopPage() {
       )}
 
       {/* ── Bilgi tab ────────────────────────────────────────────────────── */}
-      {activeTab === 'bilgi' && (
+      {!isKiosk && activeTab === 'bilgi' && (
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
           <div className="rounded-2xl border border-surface-border bg-surface-card divide-y divide-surface-border overflow-hidden">
             <div className="px-4 py-3 flex items-center justify-between">
@@ -1920,7 +1920,7 @@ export default function StopPage() {
                   className={`${isCompactList ? 'mb-1' : 'mb-2'} shrink-0 card flex items-stretch gap-0 py-0 overflow-hidden hover:border-slate-500 transition-colors`}
                 >
                   {/* LEFT half — navigate to route page */}
-                  {kioskLocked ? (
+                  {isKiosk ? (
                     <div className="flex items-center gap-3 flex-1 min-w-0 py-2 px-3">
                       <div
                         style={{ backgroundColor: routeColor }}

@@ -194,7 +194,7 @@ describe('StopPage Announcements', () => {
     expect(routeCode.closest('a')).toBeNull()
   })
 
-  it('keeps interactive arrival links in the frame and respects the split height', async () => {
+  it('keeps interactive arrival cards in the frame and respects the split height', async () => {
     const query = '?kiosk=1&interactive=1&map=split&mapHeight=55&header=0&announcements=0'
     vi.mocked(api.stops.detail).mockResolvedValue({ dcode: '1234', name: 'TEST', latitude: 41, longitude: 29 })
     vi.mocked(api.stops.arrivals).mockResolvedValue({
@@ -202,7 +202,7 @@ describe('StopPage Announcements', () => {
     })
     renderPage('1234' + query)
     const route = await screen.findByText('500T')
-    expect(route.closest('a')).toHaveAttribute('href', '/embed/routes/500T' + query)
+    expect(route.closest('a')).toBeNull()
     expect(screen.getByTestId('stop-map-pane')).toHaveStyle({ height: '55%' })
     expect(screen.queryByRole('heading', { name: 'TEST' })).toBeNull()
     expect(api.stops.announcements).not.toHaveBeenCalled()

@@ -272,6 +272,9 @@ export default function Home() {
     bundleActive,
     bundleLoading,
     bundleError,
+    unsupported: bundleUnsupported,
+    requestedStopCodes: bundleRequestedStops,
+    requestedRouteCodes: bundleRequestedRoutes,
     refetch: refetchBundle,
   } = useHomeBundle({
     stopCodes: bundleStopCodes,
@@ -349,7 +352,14 @@ export default function Home() {
 
   const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
   const nearbyError = bundleActive ? (bundleError && !bundle ? t('common.error') : null) : apiError
-  const shouldUseBundle = (entry: unknown) => bundleActive && !!bundle && !!entry
+  const bundleStopScope = useMemo(() => new Set(bundleRequestedStops), [bundleRequestedStops])
+  const bundleRouteScope = useMemo(() => new Set(bundleRequestedRoutes), [bundleRequestedRoutes])
+  const shouldUseBundle = (kind: 'stop' | 'route', code: string, entry: unknown) => {
+    const inScope = kind === 'stop' ? bundleStopScope.has(code) : bundleRouteScope.has(code)
+    if (!bundleActive || !inScope) return false
+    if (bundleLoading || (!!bundleError && !bundleUnsupported)) return true
+    return !!entry
+  }
   const compactRows = prefs.homeCompactRows
 
   return (
@@ -528,7 +538,7 @@ export default function Home() {
           <div>
             {pinnedStops.map((p: PinnedStop) => {
               const entry = bundle?.stops?.[p.dcode]
-              const useBundled = shouldUseBundle(entry)
+              const useBundled = shouldUseBundle('stop', p.dcode, entry)
               return (
                 <PinnedStopRow
                   key={p.dcode}
@@ -589,7 +599,7 @@ export default function Home() {
         ) : nearbyStops.length > 0 ? (
           nearbyStops.map((s) => {
             const entry = bundle?.stops?.[s.stop_code]
-            const useBundled = shouldUseBundle(entry)
+            const useBundled = shouldUseBundle('stop', s.stop_code, entry)
             return (
               <PinnedStopRow
                 key={s.stop_code}
@@ -628,7 +638,7 @@ export default function Home() {
             {favorites.slice(0, 25).map((f) => {
               if (f.kind === 'stop') {
                 const entry = bundle?.stops?.[f.dcode]
-                const useBundled = shouldUseBundle(entry)
+                const useBundled = shouldUseBundle('stop', f.dcode, entry)
                 return (
                   <PinnedStopRow
                     key={`fav-stop-${f.dcode}`}
@@ -644,7 +654,7 @@ export default function Home() {
                 )
               }
               const routeEntry = f.hat_kodu ? bundle?.routes?.[f.hat_kodu.toUpperCase()] : undefined
-              const useBundledRoute = shouldUseBundle(routeEntry)
+              const useBundledRoute = shouldUseBundle('route', f.hat_kodu.toUpperCase(), routeEntry)
               return (
                 <RouteTickerRow
                   key={`fav-route-${f.hat_kodu}`}
@@ -677,7 +687,7 @@ export default function Home() {
             {recents.slice(0, 5).map((r) => {
               if (r.kind === 'stop') {
                 const entry = bundle?.stops?.[r.code]
-                const useBundled = shouldUseBundle(entry)
+                const useBundled = shouldUseBundle('stop', r.code, entry)
                 return (
                   <PinnedStopRow
                     key={`${r.kind}-${r.code}`}
@@ -693,7 +703,9 @@ export default function Home() {
                 )
               }
               const routeEntry = r.code ? bundle?.routes?.[r.code.toUpperCase()] : undefined
-              const useBundledRoute = shouldUseBundle(routeEntry)
+              const useBundledRoute = r.code
+                ? shouldUseBundle('route', r.code.toUpperCase(), routeEntry)
+                : false
               return (
                 <RouteTickerRow
                   key={`${r.kind}-${r.code}`}

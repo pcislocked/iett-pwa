@@ -69,7 +69,7 @@ export function useHomeBundle({
         if (!signal.aborted) recordBundleTime(result.server_time?.timestamp_ms, sent, Date.now())
         return result
       } catch (err) {
-        if (err instanceof ApiHttpError && (err.status === 404 || err.status === 405)) {
+        if (err instanceof ApiHttpError && (err.status === 404 || err.status === 405 || err.status === 501)) {
           setUnsupported(true)
         }
         throw err
@@ -87,6 +87,8 @@ export function useHomeBundle({
     bundleLoading: active && query.isLoading,
     bundleError: query.error,
     unsupported,
+    requestedStopCodes: dedupedStops,
+    requestedRouteCodes: dedupedRoutes,
     refetch: query.refetch,
   }
 }
