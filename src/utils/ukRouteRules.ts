@@ -92,8 +92,9 @@ export function classifyUkTrip(params: {
   }
 
   // 2. Parse metadata direction_name or arrival destination text
-  const combinedText = foldTr(directionName || destination)
-  if (combinedText) {
+  for (const rawText of [directionName, destination]) {
+    const combinedText = foldTr(rawText)
+    if (!combinedText) continue
     // Explicit ring phrasing or 3-part Kadıköy - Uzunçayır - Kadıköy
     if (combinedText.includes('RING')) {
       return 'full_ring'
@@ -135,7 +136,7 @@ export function classifyUkTrip(params: {
   if (vc.includes('_D_') || dirUpper === 'D') {
     return 'uzuncayir_to_kadikoy'
   }
-  if (vc && !vc.endsWith('_D0') && !vc.endsWith('_G0')) {
+  if (vc.includes('_') && !vc.endsWith('_D0') && !vc.endsWith('_G0')) {
     return 'kadikoy_to_uzuncayir'
   }
 
@@ -261,7 +262,7 @@ export function classifyUkBus(
 
   return classifyUkTrip({
     direction: bus.direction_letter,
-    variantCode,
+    variantCode: hasExplicitVariant ? variantCode : undefined,
     directionName: meta?.direction_name ?? bus.route_name,
     destination: bus.direction,
     stops: variantStops && variantStops.length >= 2 ? variantStops : undefined,

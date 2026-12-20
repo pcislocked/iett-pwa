@@ -180,6 +180,7 @@ export default function MockLocationPicker({
         <button
           ref={toggleBtnRef}
           type="button"
+          aria-pressed={dpadActive}
           data-testid="mock-picker-dpad-toggle"
           onClick={() => setDpadActive((prev) => !prev)}
           className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${

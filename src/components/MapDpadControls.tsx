@@ -13,6 +13,7 @@ export interface DpadMapPin {
 }
 
 const PAN_STEP_PX = 64
+const EMPTY_PINS: DpadMapPin[] = []
 
 /**
  * Tiny child mounted inside <MapContainer> to expose the Leaflet map instance
@@ -66,7 +67,7 @@ function getSafeBounds(map: L.Map | null): L.LatLngBounds | null {
  */
 export default function MapDpadControls({
   mapRef,
-  pins = [],
+  pins = EMPTY_PINS,
   resolvePins,
   className = '',
   compact = false,
@@ -83,21 +84,36 @@ export default function MapDpadControls({
     if (resolvePins) {
       return resolvePins(bounds)
     }
-    if (pins.length === 0) return []
+    if (pins.length === 0) return EMPTY_PINS
     if (!bounds) return pins
     // Strictly keep only pins currently inside the map viewport (never select off-screen pins)
     return pins.filter((p) => bounds.contains([p.lat, p.lon]))
   }, [mapRef, pins, resolvePins])
 
-  // Re-sync the focused pin by stable ID in an effect when pins/polling data updates
+  // Re-sync the focused pin by stable ID in an effect when pins/polling data updates.
+  // Bail out if displayed pin metadata is unchanged so fresh resolver objects never loop.
   useEffect(() => {
     if (!focusedPinId) {
-      setCurrentPin(null)
+      setCurrentPin((prev) => (prev === null ? prev : null))
       return
     }
     const visible = getVisiblePins()
     const match = visible.find((p) => p.id === focusedPinId) ?? null
-    setCurrentPin(match)
+    setCurrentPin((prev) => {
+      if (prev === match) return prev
+      if (
+        prev &&
+        match &&
+        prev.id === match.id &&
+        prev.label === match.label &&
+        prev.lat === match.lat &&
+        prev.lon === match.lon &&
+        prev.kind === match.kind
+      ) {
+        return prev
+      }
+      return match
+    })
     if (!match) {
       setFocusedPinId(null)
     }
@@ -138,12 +154,14 @@ export default function MapDpadControls({
   }, [])
 
   const selectCurrentPin = useCallback(() => {
-    if (!currentPin) return
-    const target = currentPin
+    if (!focusedPinId && !currentPin) return
+    const latest =
+      (focusedPinId ? getVisiblePins().find((p) => p.id === focusedPinId) : null) ?? currentPin
+    if (!latest) return
     // Do not steal focus back to trigger button when activating a pin that may open a card/sheet
     exitMode(false)
-    target.onSelect()
-  }, [currentPin, exitMode])
+    latest.onSelect()
+  }, [currentPin, exitMode, focusedPinId, getVisiblePins])
 
   useEffect(() => {
     if (active) {
@@ -226,7 +244,17 @@ export default function MapDpadControls({
   }
 
   return (
-    <div className={`flex flex-wrap items-center gap-1.5 ${className}`} data-testid="map-dpad-controls">
+    <div
+      className={`flex flex-wrap items-center gap-1.5 ${className}`}
+      data-testid="map-dpad-controls"
+      onKeyDown={(e) => {
+        if (active && (e.key === 'Escape' || e.key === 'Backspace')) {
+          e.preventDefault()
+          e.stopPropagation()
+          exitMode(true)
+        }
+      }}
+    >
       <button
         ref={triggerBtnRef}
         type="button"

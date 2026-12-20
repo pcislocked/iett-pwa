@@ -197,9 +197,13 @@ function BusDetailSheet({
   const navigate = useNavigate()
   const { t } = useTranslation()
   const { prefs } = useUserPrefs()
+  const embedConfig = useEmbedConfig()
   const [mapReady, setMapReady] = useState(false)
-  
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+
+  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+    sessionOnly: embedConfig.enabled,
+    overrideSatellite: embedConfig.enabled ? embedConfig.satellite : undefined,
+  })
 
   const dialogRef = useRef<HTMLDivElement>(null)
   const previouslyFocused = useRef<Element | null>(null)

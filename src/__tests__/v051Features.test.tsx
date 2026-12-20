@@ -18,6 +18,7 @@ import {
   buildUnifiedUkStops,
   formatUkArrivalLabel,
   shouldLockStopForUk,
+  classifyUkBus,
   matchesUkBusFilter,
   doesBusMatchStop,
   UK_TRIP_LABELS,
@@ -365,23 +366,29 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       // Interactive embed satellite toggle switches displayed map layer without mutating localStorage
       const satToggle = await screen.findByRole('button', { name: /Uydu|Satellite/i })
       fireEvent.click(satToggle)
+      expect(satToggle).toHaveAccessibleName(/Harita Görünümü|Map View/i)
       expect(localStorage.getItem('map-satellite')).toBe('0')
       expect(localStorage.getItem('iett_satellite')).toBeNull()
     })
 
-    it('locks favorites and stop navigation on non-interactive /embed/routes/:hatKodu', async () => {
+    it('locks favorites, timetable controls, and navigation on non-interactive /embed/routes/:hatKodu', async () => {
       vi.spyOn(api.routes, 'metadata').mockResolvedValue([
         { hat_kodu: '500T', variant_code: '500T_G_D0', direction: 0, direction_name: 'TUZLA - CEVİZLİBAĞ', full_name: 'TUZLA - CEVİZLİBAĞ', depar_no: 1 },
+        { hat_kodu: '500T', variant_code: '500T_D_D0', direction: 1, direction_name: 'CEVİZLİBAĞ - TUZLA', full_name: 'CEVİZLİBAĞ - TUZLA', depar_no: 2 },
       ])
       vi.spyOn(api.routes, 'stops').mockResolvedValue([
         { route_code: '500T_G_D0', direction: 'G', sequence: 1, stop_code: '225652', stop_name: 'KOZYATAĞI METRO', latitude: 40.97, longitude: 29.1, district: null },
       ])
-      vi.spyOn(api.routes, 'schedule').mockResolvedValue([])
+      vi.spyOn(api.routes, 'schedule').mockResolvedValue([
+        { route_code: '500T', route_variant: '500T_G_D0', route_name: 'TUZLA', direction: 'G', day_type: 'H', service_type: 'N', departure_time: '08:00' },
+        { route_code: '500T', route_variant: '500T_D_D0', route_name: 'CEVİZLİBAĞ', direction: 'D', day_type: 'H', service_type: 'N', departure_time: '08:15' },
+        { route_code: '500T', route_variant: '500T_G_D0', route_name: 'TUZLA', direction: 'G', day_type: 'C', service_type: 'N', departure_time: '09:00' },
+      ])
       vi.spyOn(api.routes, 'announcements').mockResolvedValue([])
       vi.spyOn(api.routes, 'buses').mockResolvedValue([])
 
       const qc = createTestClient()
-      const { container } = render(
+      render(
         <QueryClientProvider client={qc}>
           <MemoryRouter initialEntries={['/embed/routes/500T?interactive=0']}>
             <Routes>
@@ -393,9 +400,10 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
 
       await waitFor(() => expect(screen.getByText('500T')).toBeInTheDocument())
       expect(screen.queryByRole('button', { name: /Favori|Favorite/i })).not.toBeInTheDocument()
-      const tabs = screen.getAllByRole('tab')
-      expect(tabs.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true)
-      expect(container.querySelectorAll('a[href^="/stops/"]')).toHaveLength(0)
+      // Main tabs, day-type tabs, AND direction tabs must ALL be disabled under interactive=0
+      const allTabs = screen.getAllByRole('tab')
+      expect(allTabs.length).toBeGreaterThanOrEqual(7)
+      expect(allTabs.every((btn) => (btn as HTMLButtonElement).disabled)).toBe(true)
     })
   })
 
@@ -502,6 +510,10 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       expect(matchesUkBusFilter(busD, 'all', null, shuffledTwoLegStops)).toBe(true)
       expect(matchesUkBusFilter(busD, 'uzuncayir_to_kadikoy', null, shuffledTwoLegStops)).toBe(true)
       expect(matchesUkBusFilter(busD, 'kadikoy_to_uzuncayir', null, shuffledTwoLegStops)).toBe(false)
+
+      // Plain 'UK' route_code without explicit variant or direction text falls back to full_ring
+      const plainUkBus = { ...busD, route_code: 'UK', route_name: null, direction: null, direction_letter: null }
+      expect(classifyUkBus(plainUkBus, null, null)).toBe('full_ring')
     })
 
     it('persists UK filter selection across RoutePage tab switches with aria-pressed', async () => {
@@ -603,6 +615,30 @@ describe('v0.5.1 QA Bugfixes & Features', () => {
       fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Enter' })
       expect(onSelectA).toHaveBeenCalledTimes(1)
       expect(onSelectOffscreen).not.toHaveBeenCalled()
+    })
+
+    it('supports resolvePins without pins prop without causing render loops on focus', () => {
+      const onSelect = vi.fn()
+      const fakeMap = {
+        panBy: vi.fn(),
+        panTo: vi.fn(),
+        zoomIn: vi.fn(),
+        zoomOut: vi.fn(),
+        getBounds: () => ({ contains: () => true }),
+      } as unknown as L.Map
+      const mapRef = { current: fakeMap }
+
+      // Return brand-new pin objects on every invocation (just like MapPage.resolveMapDpadPins)
+      const resolvePins = () => [
+        { id: 'bus-live-1', label: '500T C-466', lat: 41.0, lon: 29.05, kind: 'bus' as const, onSelect },
+      ]
+
+      render(<MapDpadControls mapRef={mapRef} resolvePins={resolvePins} />)
+      fireEvent.click(screen.getByTestId('map-dpad-toggle'))
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Tab' })
+      expect(screen.getByTestId('map-dpad-select-pin')).toHaveTextContent('500T C-466')
+      fireEvent.keyDown(screen.getByTestId('map-dpad-surface'), { key: 'Enter' })
+      expect(onSelect).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -57,15 +57,17 @@ const DAY_TYPES = [
   { key: 'P', label: 'Pazar' },
 ]
 
-function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ErrorRetry({ message, onRetry, interactive = true }: { message: string; onRetry: () => void; interactive?: boolean }) {
   const { t } = useTranslation()
   return (
     <div className="flex flex-col items-center py-16 gap-4 text-text-muted">
       <p className="text-sm text-red-400">{message}</p>
-      <button type="button" onClick={onRetry}
-              className="px-4 py-2 bg-surface-muted rounded-xl text-sm text-text-secondary hover:bg-slate-600 transition-colors">
-        {t('common.retry')}
-      </button>
+      {interactive && (
+        <button type="button" onClick={onRetry}
+                className="px-4 py-2 bg-surface-muted rounded-xl text-sm text-text-secondary hover:bg-slate-600 transition-colors">
+          {t('common.retry')}
+        </button>
+      )}
     </div>
   )
 }
@@ -324,8 +326,8 @@ function TimetableView({
       <div className="-mx-4 px-4">
         <div role="tablist" aria-label={t('routes.daySelect', 'Gün seçimi')} className="flex border-b border-surface-border">
           {DAY_TYPES.map(({ key, label }) => (
-            <button role="tab" aria-selected={dayType === key} key={key} onClick={() => { setDayType(key); setDirection('') }}
-              disabled={!availableDays.has(key)}
+            <button role="tab" aria-selected={dayType === key} key={key} onClick={() => { if (!interactive) return; setDayType(key); setDirection('') }}
+              disabled={!interactive || !availableDays.has(key)}
               className={`flex-1 text-sm py-2.5 font-medium transition-colors disabled:opacity-25 border-b-2 -mb-px ${
                 dayType === key ? 'border-text-primary text-text-primary' : 'border-transparent text-text-muted hover:text-text-secondary'
               }`}
@@ -347,8 +349,8 @@ function TimetableView({
         ) : availableDirections.length > 1 && (
           <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-0">
             {availableDirections.map((dir) => (
-              <button role="tab" aria-selected={effectiveDirection === dir} key={dir} onClick={() => setDirection(dir)}
-                className={`flex-1 text-xs py-2 px-2 font-medium transition-colors truncate border-b-2 -mb-px ${
+              <button role="tab" aria-selected={effectiveDirection === dir} disabled={!interactive} key={dir} onClick={() => { if (!interactive) return; setDirection(dir) }}
+                className={`flex-1 text-xs py-2 px-2 font-medium transition-colors truncate border-b-2 -mb-px disabled:opacity-60 ${
                   effectiveDirection === dir ? 'border-brand-primary text-brand-primary' : 'border-transparent text-text-muted hover:text-text-secondary'
                 }`}
               >
@@ -363,8 +365,9 @@ function TimetableView({
         <div className="p-3 bg-amber-950/20 border border-amber-800/40 rounded-xl text-xs text-amber-300">
           <button
             type="button"
-            onClick={() => setShowNightNotice(!showNightNotice)}
-            className="flex items-center justify-between w-full font-semibold text-left focus:outline-none"
+            disabled={!interactive}
+            onClick={() => { if (!interactive) return; setShowNightNotice(!showNightNotice) }}
+            className="flex items-center justify-between w-full font-semibold text-left focus:outline-none disabled:opacity-70"
           >
             <span className="flex items-center gap-1.5">🌙 {t('routes.nightNoticeTitle', { defaultValue: 'Gece Seferleri Hk.' })}</span>
             <span className="text-[10px]">{showNightNotice ? '▲' : '▼'}</span>
@@ -385,7 +388,7 @@ function TimetableView({
         </div>
       )}
 
-      {!schedule && scheduleError && <ErrorRetry message={t('routes.failedToLoadSchedule', 'Sefer saatleri yüklenemedi')} onRetry={onRetry} />}
+      {!schedule && scheduleError && <ErrorRetry message={t('routes.failedToLoadSchedule', 'Sefer saatleri yüklenemedi')} onRetry={onRetry} interactive={interactive} />}
 
       {schedule && hours.length === 0 && (
         <div className="text-center text-text-muted py-12 text-sm">{t('routes.noSchedule')}</div>
