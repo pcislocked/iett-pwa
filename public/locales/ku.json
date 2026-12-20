@@ -231,6 +231,8 @@
     "dpadNextPin": "⠀",
     "dpadSelectPin": "⠀",
     "dpadHint": "⠀",
+    "dpadToolbarMode": "⠀",
+    "dpadPanMode": "⠀",
     "dpadPickMode": "⠀",
     "dpadConfirmCenter": "⠀",
     "dpadPickHint": "⠀",
@@ -377,7 +379,10 @@
     "importV1Migrated": "⠀",
     "importUnknownFormat": "⠀",
     "importInvalidJson": "⠀",
-    "importFailed": "⠀"
+    "importFailed": "⠀",
+    "apiBaseInvalid": "⠀",
+    "nearbyRadiusRange": "⠀",
+    "nearbyMaxRange": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",

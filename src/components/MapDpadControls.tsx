@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { useMap } from 'react-leaflet'
 import type L from 'leaflet'
 import { useTranslation } from 'react-i18next'
+import { prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 
 export interface DpadMapPin {
   id: string
@@ -13,6 +14,7 @@ export interface DpadMapPin {
 }
 
 const PAN_STEP_PX = 64
+const VIEWPORT_SYNC_DEBOUNCE_MS = 120
 const EMPTY_PINS: DpadMapPin[] = []
 
 /**
@@ -62,8 +64,9 @@ function getSafeBounds(map: L.Map | null): L.LatLngBounds | null {
 
 /**
  * D-pad / keyboard map navigation shell rendered OUTSIDE `.leaflet-container`
- * so `useDpadNavigation` can reach it, enter map mode cleanly, pan/zoom the map,
- * cycle through visible bus/stop pins, activate them with Enter, and exit with Escape.
+ * so `useDpadNavigation` can reach it, enter pan mode or arrow-accessible command
+ * toolbar mode, pan/zoom the map, cycle strictly through visible bus/stop pins,
+ * activate them with Enter, and exit cleanly with Escape.
  */
 export default function MapDpadControls({
   mapRef,
@@ -73,11 +76,16 @@ export default function MapDpadControls({
   compact = false,
 }: MapDpadControlsProps) {
   const { t } = useTranslation()
-  const [active, setActive] = useState(false)
+  const [mode, setMode] = useState<'idle' | 'pan' | 'toolbar'>('idle')
   const [focusedPinId, setFocusedPinId] = useState<string | null>(null)
   const [currentPin, setCurrentPin] = useState<DpadMapPin | null>(null)
+  const [surfaceFocused, setSurfaceFocused] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
   const captureRef = useRef<HTMLDivElement>(null)
   const triggerBtnRef = useRef<HTMLButtonElement>(null)
+  const zoomInBtnRef = useRef<HTMLButtonElement>(null)
+
+  const active = mode !== 'idle'
 
   const getVisiblePins = useCallback((): DpadMapPin[] => {
     const bounds = getSafeBounds(mapRef.current)
@@ -90,9 +98,7 @@ export default function MapDpadControls({
     return pins.filter((p) => bounds.contains([p.lat, p.lon]))
   }, [mapRef, pins, resolvePins])
 
-  // Re-sync the focused pin by stable ID in an effect when pins/polling data updates.
-  // Bail out if displayed pin metadata is unchanged so fresh resolver objects never loop.
-  useEffect(() => {
+  const syncFocusedPinToViewport = useCallback(() => {
     if (!focusedPinId) {
       setCurrentPin((prev) => (prev === null ? prev : null))
       return
@@ -119,6 +125,35 @@ export default function MapDpadControls({
     }
   }, [focusedPinId, getVisiblePins])
 
+  // Re-sync the focused pin by stable ID in an effect when pins/polling data updates.
+  // Bail out if displayed pin metadata is unchanged so fresh resolver objects never loop.
+  useEffect(() => {
+    syncFocusedPinToViewport()
+  }, [syncFocusedPinToViewport])
+
+  // Subscribe to debounced Leaflet viewport changes (moveend / zoomend) while active
+  // so pins that pan/zoom out of the viewport are invalidated automatically.
+  useEffect(() => {
+    if (!active) return
+    const map = mapRef.current
+    if (!map || typeof map.on !== 'function' || typeof map.off !== 'function') return
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const handleViewportChange = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(() => {
+        timer = null
+        syncFocusedPinToViewport()
+      }, VIEWPORT_SYNC_DEBOUNCE_MS)
+    }
+    map.on('moveend', handleViewportChange)
+    map.on('zoomend', handleViewportChange)
+    return () => {
+      if (timer) clearTimeout(timer)
+      map.off('moveend', handleViewportChange)
+      map.off('zoomend', handleViewportChange)
+    }
+  }, [active, mapRef, syncFocusedPinToViewport])
+
   const hasPinSource = Boolean(resolvePins) || pins.length > 0
 
   const cyclePin = useCallback(
@@ -139,99 +174,137 @@ export default function MapDpadControls({
       const nextPin = visible[nextVisibleIdx]
       setFocusedPinId(nextPin.id)
       setCurrentPin(nextPin)
-      mapRef.current?.panTo([nextPin.lat, nextPin.lon], { animate: true })
+      mapRef.current?.panTo([nextPin.lat, nextPin.lon], {
+        animate: !prefersReducedMotionFromBrowser(),
+      })
     },
     [focusedPinId, getVisiblePins, mapRef],
   )
 
   const exitMode = useCallback((restoreFocus = true) => {
-    setActive(false)
+    setMode('idle')
     setFocusedPinId(null)
     setCurrentPin(null)
+    setSurfaceFocused(false)
     if (restoreFocus) {
       requestAnimationFrame(() => triggerBtnRef.current?.focus())
     }
   }, [])
 
   const selectCurrentPin = useCallback(() => {
-    if (!focusedPinId && !currentPin) return
-    const latest =
-      (focusedPinId ? getVisiblePins().find((p) => p.id === focusedPinId) : null) ?? currentPin
-    if (!latest) return
+    if (!focusedPinId) return
+    // Strictly resolve against currently visible pins; never invoke an off-screen/stale pin callback
+    const latest = getVisiblePins().find((p) => p.id === focusedPinId) ?? null
+    if (!latest) {
+      setFocusedPinId(null)
+      setCurrentPin(null)
+      return
+    }
     // Do not steal focus back to trigger button when activating a pin that may open a card/sheet
     exitMode(false)
     latest.onSelect()
-  }, [currentPin, exitMode, focusedPinId, getVisiblePins])
+  }, [exitMode, focusedPinId, getVisiblePins])
 
   useEffect(() => {
-    if (active) {
+    if (mode === 'pan') {
       captureRef.current?.focus()
+    } else if (mode === 'toolbar') {
+      zoomInBtnRef.current?.focus()
     }
-  }, [active])
+  }, [mode])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!active) return
+    if (mode !== 'pan') return
     const map = mapRef.current
     switch (e.key) {
       case 'ArrowUp':
         e.preventDefault()
         e.stopPropagation()
         map?.panBy([0, -PAN_STEP_PX], { animate: false })
+        syncFocusedPinToViewport()
         break
       case 'ArrowDown':
         e.preventDefault()
         e.stopPropagation()
         map?.panBy([0, PAN_STEP_PX], { animate: false })
+        syncFocusedPinToViewport()
         break
       case 'ArrowLeft':
         e.preventDefault()
         e.stopPropagation()
         map?.panBy([-PAN_STEP_PX, 0], { animate: false })
+        syncFocusedPinToViewport()
         break
       case 'ArrowRight':
         e.preventDefault()
         e.stopPropagation()
         map?.panBy([PAN_STEP_PX, 0], { animate: false })
+        syncFocusedPinToViewport()
         break
       case '+':
       case '=':
         e.preventDefault()
         e.stopPropagation()
         map?.zoomIn()
+        syncFocusedPinToViewport()
         break
       case '-':
       case '_':
         e.preventDefault()
         e.stopPropagation()
         map?.zoomOut()
+        syncFocusedPinToViewport()
         break
       case 'Tab':
       case ']':
         if (hasPinSource) {
-          e.preventDefault()
-          e.stopPropagation()
-          cyclePin(e.shiftKey ? -1 : 1)
+          const visible = getVisiblePins()
+          // Only consume Tab when visible pins actually exist; otherwise let keyboard focus escape naturally
+          if (visible.length > 0) {
+            e.preventDefault()
+            e.stopPropagation()
+            cyclePin(e.shiftKey ? -1 : 1)
+          }
         }
         break
       case '[':
         if (hasPinSource) {
-          e.preventDefault()
-          e.stopPropagation()
-          cyclePin(-1)
+          const visible = getVisiblePins()
+          if (visible.length > 0) {
+            e.preventDefault()
+            e.stopPropagation()
+            cyclePin(-1)
+          }
         }
+        break
+      case '0':
+      case 'm':
+      case 'M':
+        e.preventDefault()
+        e.stopPropagation()
+        setMode('toolbar')
         break
       case 'Enter':
-      case ' ':
-        if (currentPin) {
-          e.preventDefault()
-          e.stopPropagation()
-          selectCurrentPin()
-        } else if (hasPinSource) {
-          e.preventDefault()
-          e.stopPropagation()
+      case ' ': {
+        e.preventDefault()
+        e.stopPropagation()
+        if (focusedPinId) {
+          const visibleMatch = getVisiblePins().find((p) => p.id === focusedPinId) ?? null
+          if (visibleMatch) {
+            selectCurrentPin()
+          } else {
+            // Focused pin moved off-screen: clear stale focus instead of invoking its callback
+            setFocusedPinId(null)
+            setCurrentPin(null)
+          }
+        } else if (hasPinSource && getVisiblePins().length > 0) {
           cyclePin(1)
+        } else {
+          // Arrow/OK-only fallback: switch into D-pad-navigable command toolbar
+          setMode('toolbar')
         }
         break
+      }
       case 'Escape':
       case 'Backspace':
         e.preventDefault()
@@ -245,8 +318,14 @@ export default function MapDpadControls({
 
   return (
     <div
+      ref={containerRef}
       className={`flex flex-wrap items-center gap-1.5 ${className}`}
       data-testid="map-dpad-controls"
+      onBlur={(e) => {
+        if (active && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
+          setSurfaceFocused(false)
+        }
+      }}
       onKeyDown={(e) => {
         if (active && (e.key === 'Escape' || e.key === 'Backspace')) {
           e.preventDefault()
@@ -259,7 +338,7 @@ export default function MapDpadControls({
         ref={triggerBtnRef}
         type="button"
         data-testid="map-dpad-toggle"
-        onClick={() => (active ? exitMode(true) : setActive(true))}
+        onClick={() => (active ? exitMode(true) : setMode('pan'))}
         aria-pressed={active}
         className={`rounded-lg font-semibold shadow-sm border transition-colors ${
           compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
@@ -272,13 +351,41 @@ export default function MapDpadControls({
         {active ? `✕ ${t('map.dpadExitMap')}` : `🧭 ${t('map.dpadEnterMap')}`}
       </button>
 
+      {!active && (
+        <button
+          type="button"
+          data-testid="map-dpad-toolbar-toggle"
+          aria-label={t('map.dpadToolbarMode', { defaultValue: 'Harita araçları' })}
+          onClick={() => setMode('toolbar')}
+          className={`rounded-lg font-semibold shadow-sm border bg-surface-card/95 text-text-primary border-surface-border hover:bg-surface-muted transition-colors ${
+            compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'
+          }`}
+        >
+          🎛️
+        </button>
+      )}
+
       {active && (
         <>
+          {mode === 'toolbar' && (
+            <button
+              type="button"
+              data-testid="map-dpad-enter-pan"
+              onClick={() => setMode('pan')}
+              className="px-2 py-1 rounded-lg bg-surface-card/95 border border-surface-border text-text-primary text-[10px] font-semibold"
+            >
+              ✋ {t('map.dpadPanMode', { defaultValue: 'Kaydır' })}
+            </button>
+          )}
           <button
+            ref={zoomInBtnRef}
             type="button"
             aria-label={t('map.dpadZoomIn')}
             data-testid="map-dpad-zoom-in"
-            onClick={() => mapRef.current?.zoomIn()}
+            onClick={() => {
+              mapRef.current?.zoomIn()
+              syncFocusedPinToViewport()
+            }}
             className="w-7 h-7 rounded-lg bg-surface-card/95 border border-surface-border text-text-primary text-xs font-bold flex items-center justify-center"
           >
             +
@@ -287,7 +394,10 @@ export default function MapDpadControls({
             type="button"
             aria-label={t('map.dpadZoomOut')}
             data-testid="map-dpad-zoom-out"
-            onClick={() => mapRef.current?.zoomOut()}
+            onClick={() => {
+              mapRef.current?.zoomOut()
+              syncFocusedPinToViewport()
+            }}
             className="w-7 h-7 rounded-lg bg-surface-card/95 border border-surface-border text-text-primary text-xs font-bold flex items-center justify-center"
           >
             −
@@ -312,21 +422,25 @@ export default function MapDpadControls({
               {currentPin.kind === 'bus' ? '🚌' : '🚏'} {currentPin.label}
             </button>
           )}
-          <div
-            ref={captureRef}
-            tabIndex={0}
-            role="application"
-            aria-label={t('map.dpadHint')}
-            data-dpad-ignore="true"
-            data-dpad-escape-trap="true"
-            data-testid="map-dpad-surface"
-            onKeyDown={handleKeyDown}
-            className="w-full px-2 py-1 rounded-lg bg-brand-600/90 text-white text-[10px] font-medium shadow focus:outline-none focus:ring-2 focus:ring-white"
-          >
-            {currentPin
-              ? `${currentPin.kind === 'bus' ? '🚌' : '🚏'} ${currentPin.label} · ${t('map.dpadHint')}`
-              : t('map.dpadHint')}
-          </div>
+          {mode === 'pan' && (
+            <div
+              ref={captureRef}
+              tabIndex={0}
+              role="application"
+              aria-label={t('map.dpadHint')}
+              data-dpad-ignore="true"
+              data-dpad-escape-trap={surfaceFocused ? 'true' : undefined}
+              data-testid="map-dpad-surface"
+              onFocus={() => setSurfaceFocused(true)}
+              onBlur={() => setSurfaceFocused(false)}
+              onKeyDown={handleKeyDown}
+              className="w-full px-2 py-1 rounded-lg bg-brand-600/90 text-white text-[10px] font-medium shadow focus:outline-none focus:ring-2 focus:ring-white"
+            >
+              {currentPin
+                ? `${currentPin.kind === 'bus' ? '🚌' : '🚏'} ${currentPin.label} · ${t('map.dpadHint')}`
+                : t('map.dpadHint')}
+            </div>
+          )}
         </>
       )}
     </div>

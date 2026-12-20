@@ -552,20 +552,26 @@ export default function MapPage() {
     }
   }, [selectedKapino])
 
-  // Scoped Escape listener so Escape always dismisses open vehicle/stop overlays
-  // even when focus stayed on the map or D-pad trigger instead of inside the card.
+  // Scoped Escape listener (bubble phase) so active map D-pad surfaces or modals
+  // receive Escape first without prematurely dismissing underlying vehicle/stop cards.
   useEffect(() => {
     if (!selectedKapino && !selectedStop) return
     const onEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        setSelectedKapino(null)
-        setSelectedStop(null)
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      const activeEl = document.activeElement
+      if (
+        activeEl instanceof Element &&
+        activeEl.closest('[data-dpad-escape-trap="true"], [role="dialog"][aria-modal="true"]')
+      ) {
+        return
       }
+      e.preventDefault()
+      e.stopPropagation()
+      setSelectedKapino(null)
+      setSelectedStop(null)
     }
-    window.addEventListener('keydown', onEscape, true)
-    return () => window.removeEventListener('keydown', onEscape, true)
+    window.addEventListener('keydown', onEscape, false)
+    return () => window.removeEventListener('keydown', onEscape, false)
   }, [selectedKapino, selectedStop])
 
   const resolveMapDpadPins = useCallback(

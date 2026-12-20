@@ -224,6 +224,8 @@
     "dpadNextPin": "Next Pin",
     "dpadSelectPin": "Select",
     "dpadHint": "Arrows: pan · +/-: zoom · Enter: select · Esc: exit",
+    "dpadToolbarMode": "Map controls",
+    "dpadPanMode": "Pan",
     "dpadPickMode": "Pick Location with Arrows",
     "dpadConfirmCenter": "Select Center Point",
     "dpadPickHint": "Pan map with arrow keys and press Enter to pick the center point (Esc: exit)",
@@ -377,7 +379,10 @@
     "importV1Migrated": "Legacy (v1) backup imported successfully. Search history and theme preferences were preserved.",
     "importUnknownFormat": "Unknown or unsupported backup format.",
     "importInvalidJson": "File contents are not valid JSON.",
-    "importFailed": "Import failed"
+    "importFailed": "Import failed",
+    "apiBaseInvalid": "Enter a valid http(s) URL or relative path starting with / (empty = same origin).",
+    "nearbyRadiusRange": "Enter a value between 100 and 3000 meters.",
+    "nearbyMaxRange": "Enter a value between 5 and 50."
   },
   "embed": {
     "poweredBy": "iett-pwa",

@@ -78,6 +78,8 @@ export default function MockLocationPicker({
   const [pos, setPos] = useState<[number, number]>([initialLat, initialLon])
   const [centerPos, setCenterPos] = useState<[number, number]>([initialLat, initialLon])
   const [dpadActive, setDpadActive] = useState(false)
+  const [surfaceFocused, setSurfaceFocused] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const padCaptureRef = useRef<HTMLDivElement>(null)
   const toggleBtnRef = useRef<HTMLButtonElement>(null)
@@ -174,7 +176,17 @@ export default function MockLocationPicker({
   }
 
   return (
-    <div className="flex flex-col gap-2" data-testid="mock-location-picker">
+    <div
+      ref={containerRef}
+      className="flex flex-col gap-2"
+      data-testid="mock-location-picker"
+      onBlur={(e) => {
+        if (dpadActive && !containerRef.current?.contains(e.relatedTarget as Node | null)) {
+          setSurfaceFocused(false)
+          setDpadActive(false)
+        }
+      }}
+    >
       {/* D-pad / Keyboard control bar (rendered outside .leaflet-container so D-pad can reach it) */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <button
@@ -227,8 +239,10 @@ export default function MockLocationPicker({
           role="application"
           aria-label={t('map.dpadPickHint')}
           data-dpad-ignore="true"
-          data-dpad-escape-trap="true"
+          data-dpad-escape-trap={surfaceFocused ? 'true' : undefined}
           data-testid="mock-picker-dpad-surface"
+          onFocus={() => setSurfaceFocused(true)}
+          onBlur={() => setSurfaceFocused(false)}
           onKeyDown={handleKeyDown}
           className="px-2.5 py-1.5 rounded-lg bg-brand-600/15 border border-brand-500/40 text-[11px] text-brand-300 focus:outline-none focus:ring-2 focus:ring-brand-500"
         >

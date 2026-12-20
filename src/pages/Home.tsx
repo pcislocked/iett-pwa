@@ -271,36 +271,6 @@ export default function Home() {
     }
   }, [fetchNearby])
 
-  // Silently resolve legacy pending GPS consent for returning/upgrading users
-  // whose onboardingCompleted was inferred from existing storage footprints.
-  useEffect(() => {
-    if (isKiosk || !prefs.onboardingCompleted || prefs.gpsConsent !== 'pending') return
-    let cancelled = false
-    const resolveLegacyConsent = async () => {
-      try {
-        if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
-          const status = await navigator.permissions.query({
-            name: 'geolocation' as PermissionName,
-          })
-          if (cancelled) return
-          if (status.state === 'granted') {
-            setGpsConsent('granted')
-            return
-          }
-        }
-      } catch {
-        // Permissions API unsupported (e.g. Safari)
-      }
-      if (!cancelled) {
-        setGpsConsent('denied')
-      }
-    }
-    void resolveLegacyConsent()
-    return () => {
-      cancelled = true
-    }
-  }, [isKiosk, prefs.onboardingCompleted, prefs.gpsConsent, setGpsConsent])
-
   return (
     <PullToRefresh onRefresh={async () => { window.location.reload(); await new Promise(r => setTimeout(r, 600)); }}>
       <div className="page-container pb-4">

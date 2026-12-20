@@ -2,12 +2,17 @@ import { BrowserRouter, Routes, Route, useNavigate, useLocation, useNavigationTy
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { applySessionLanguageOverride } from '@/i18n'
+import { applySessionThemeOverride } from '@/hooks/useTheme'
 import OrientationGuard from '@/components/OrientationGuard'
 import AppBar from '@/components/AppBar'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import InstallBanner from '@/components/InstallBanner'
 import { useInstallBanner } from '@/hooks/useInstallBanner'
-import { useEmbedConfig } from '@/hooks/useKioskMode'
+import { hasEmbedInternalBack, useEmbedConfig } from '@/hooks/useKioskMode'
+import {
+  isSettingsSubmenuLocation,
+  navigateBackFromSettingsSubmenu,
+} from '@/utils/settingsNav'
 import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import { useDpadNavigation } from '@/hooks/useDpadNavigation'
 import { useViewportLock } from '@/hooks/useViewportLock'
@@ -205,35 +210,37 @@ function InstallBannerWrapper() {
 function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
-  useViewportLock()
-  useDpadNavigation({
-    onBack:
-      location.pathname !== '/'
-        ? () => {
-            const idx = (window.history.state as { idx?: number } | null)?.idx
-            if (typeof idx === 'number' && idx > 0) {
-              navigate(-1)
-            } else {
-              navigate('/')
-            }
-          }
-        : undefined,
-  })
   const embedConfig = useEmbedConfig()
   const isKiosk = embedConfig.enabled
+
+  useViewportLock()
+  useDpadNavigation({
+    onBack: (() => {
+      // Never allow locked embeds/kiosks to navigate away via Escape/Back/Backspace
+      if (isKiosk && !embedConfig.interactive) return undefined
+      // Interactive embeds may only navigate back along internal embed transitions, never to '/'
+      if (isKiosk) {
+        return hasEmbedInternalBack(location.state) ? () => navigate(-1) : undefined
+      }
+      if (location.pathname === '/') return undefined
+      if (isSettingsSubmenuLocation(location.pathname, location.search)) {
+        return () => navigateBackFromSettingsSubmenu(navigate, location)
+      }
+      return () => {
+        const idx = (window.history.state as { idx?: number } | null)?.idx
+        if (typeof idx === 'number' && idx > 0) {
+          navigate(-1)
+        } else {
+          navigate('/')
+        }
+      }
+    })(),
+  })
 
   // Apply session-only embed URL overrides (?theme=... & ?lang=...) without modifying saved prefs
   useEffect(() => {
     if (!embedConfig.enabled || !embedConfig.theme) return
-    const prevTheme = document.documentElement.getAttribute('data-theme')
-    document.documentElement.setAttribute('data-theme', embedConfig.theme)
-    return () => {
-      if (prevTheme) {
-        document.documentElement.setAttribute('data-theme', prevTheme)
-      } else {
-        document.documentElement.removeAttribute('data-theme')
-      }
-    }
+    return applySessionThemeOverride(embedConfig.theme)
   }, [embedConfig.enabled, embedConfig.theme])
 
   useEffect(() => {

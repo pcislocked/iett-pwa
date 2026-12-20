@@ -1,6 +1,6 @@
-import { useState, useMemo, useCallback, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import { MapContainer, TileLayer, Marker, Popup, CircleMarker } from 'react-leaflet'
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
+import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMap } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
 import { useRouteBuses } from '@/hooks/useFleet'
@@ -14,7 +14,12 @@ import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
-import { useEmbedConfig } from '@/hooks/useKioskMode'
+import {
+  buildEmbedStopPath,
+  hasEmbedInternalBack,
+  openInTopLevelWindow,
+  useEmbedConfig,
+} from '@/hooks/useKioskMode'
 import { useWakeLock } from '@/hooks/useWakeLock'
 import MapTileToggle from '@/components/MapTileToggle'
 import MapDpadControls, { MapInstanceBridge, type DpadMapPin } from '@/components/MapDpadControls'
@@ -50,6 +55,44 @@ const busIconUnknown = L.divIcon({
   iconSize: [14, 14],
   iconAnchor: [7, 7],
 })
+
+/**
+ * Fits the route map once per route when the first valid stop or bus coordinates arrive
+ * so cold `map=only` / delayed data loads do not stay stuck at generic Istanbul center.
+ */
+function RouteMapAutoFit({
+  hatKodu,
+  stops,
+  buses,
+}: {
+  hatKodu: string
+  stops: RouteStop[]
+  buses: { latitude: number; longitude: number }[]
+}) {
+  const map = useMap()
+  const fittedRouteRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (fittedRouteRef.current === hatKodu) return
+    const stopPoints: [number, number][] = stops
+      .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude) && (s.latitude !== 0 || s.longitude !== 0))
+      .map((s) => [s.latitude, s.longitude])
+    const busPoints: [number, number][] = buses
+      .filter((b) => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0))
+      .map((b) => [b.latitude, b.longitude])
+    const pts = stopPoints.length > 0 ? stopPoints : busPoints
+    if (pts.length === 0) return
+
+    fittedRouteRef.current = hatKodu
+    if (pts.length === 1) {
+      map.setView(pts[0], 14, { animate: false })
+    } else {
+      map.fitBounds(pts, { padding: [24, 24], maxZoom: 15, animate: false })
+    }
+  }, [hatKodu, stops, buses, map])
+
+  return null
+}
 
 const DAY_TYPES = [
   { key: 'H', label: 'Hafta İçi' },
@@ -485,6 +528,7 @@ export default function RoutePage() {
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const [tab, setTab] = useState<Tab>(() =>
     embedConfig.enabled && embedConfig.mapMode === 'only' ? 'map' : 'schedule',
   )
@@ -591,7 +635,14 @@ export default function RoutePage() {
         lat: b.latitude,
         lon: b.longitude,
         kind: 'bus' as const,
-        onSelect: () => navigate(`/arac/bus/${encodeURIComponent(b.kapino)}`),
+        onSelect: () => {
+          const busPath = `/arac/bus/${encodeURIComponent(b.kapino)}`
+          if (isKiosk) {
+            openInTopLevelWindow(busPath)
+          } else {
+            navigate(busPath)
+          }
+        },
       }))
     const stopPins: DpadMapPin[] = stopsForMap
       .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
@@ -601,10 +652,15 @@ export default function RoutePage() {
         lat: s.latitude,
         lon: s.longitude,
         kind: 'stop' as const,
-        onSelect: () => navigate(`/stops/${s.stop_code}`),
+        onSelect: () =>
+          isKiosk
+            ? navigate(buildEmbedStopPath(s.stop_code, location.search), {
+                state: { embedInternal: true },
+              })
+            : navigate(`/stops/${s.stop_code}`),
       }))
     return [...busPins, ...stopPins]
-  }, [filteredBuses, stopsForMap, navigate, isInteractive])
+  }, [filteredBuses, stopsForMap, navigate, isInteractive, isKiosk, location.search])
 
   const { isFavorite, toggle } = useFavorites()
   const routeName = metadata?.[0]?.full_name ?? hatKodu ?? ''
@@ -620,9 +676,10 @@ export default function RoutePage() {
 
   const isNotFound = (!metaLoading && metadata && metadata.length === 0) || ((metaError as unknown as { status?: number })?.status === 404)
   if (isNotFound) {
+    const canGoBackOnNotFound = !isKiosk || (isInteractive && hasEmbedInternalBack(location.state))
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
-        {isInteractive && (
+        {canGoBackOnNotFound && (
           <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
             <div className="flex items-center justify-between px-4 h-14">
               <div className="flex items-center gap-3">
@@ -639,7 +696,7 @@ export default function RoutePage() {
           <span className="text-6xl mb-2 grayscale opacity-80">🔍</span>
           <h2 className="text-xl font-bold text-text-primary">{t('routes.notFound', { defaultValue: 'Hat Bulunamadı' })}</h2>
           <p className="text-sm text-text-secondary">{t('routes.notFoundDesc', { defaultValue: 'Aradığınız hat mevcut değil veya sistemde bulunamıyor.' })}</p>
-          {isInteractive && (
+          {!isKiosk && (
             <button onClick={() => navigate('/')} className="mt-4 px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-colors">
               {t('common.goHome', { defaultValue: 'Ana Sayfaya Dön' })}
             </button>
@@ -649,9 +706,13 @@ export default function RoutePage() {
     )
   }
 
+  const headerActiveBusCount = isUk && ukTripFilter !== 'all' ? filteredBuses.length : (buses?.length ?? 0)
+
   const center: [number, number] = buses?.[0]
     ? [buses[0].latitude, buses[0].longitude]
-    : [41.015, 28.98]
+    : stopsForMap[0]
+      ? [stopsForMap[0].latitude, stopsForMap[0].longitude]
+      : [41.015, 28.98]
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'schedule', label: t('routes.timetable') },
@@ -675,7 +736,7 @@ export default function RoutePage() {
               {stale && <span className="text-xs text-amber-400 shrink-0">⚠️</span>}
             </div>
             <p className="text-[11px] text-text-muted">
-              {t('routes.activeBuses', { defaultValue: '{{count}} aktif araç', count: filteredBuses.length })}
+              {t('routes.activeBuses', { defaultValue: '{{count}} aktif araç', count: headerActiveBusCount })}
             </p>
           </div>
 
@@ -822,6 +883,7 @@ export default function RoutePage() {
                 keyboard={isInteractive}
               >
                 <MapInstanceBridge mapRef={routeMapRef} />
+                <RouteMapAutoFit hatKodu={hatKodu} stops={stopsForMap} buses={buses ?? []} />
                 <TileLayer
                   key={currentUrl}
                   className={tileClassName}
@@ -841,7 +903,21 @@ export default function RoutePage() {
                     radius={5}
                     interactive={isInteractive}
                     pathOptions={{ color: '#94a3b8', fillColor: '#94a3b8', fillOpacity: 1, weight: 2 }}
-                    eventHandlers={isInteractive ? { click: () => { navigate(`/stops/${s.stop_code}`) } } : undefined}
+                    eventHandlers={
+                      isInteractive
+                        ? {
+                            click: () => {
+                              if (isKiosk) {
+                                navigate(buildEmbedStopPath(s.stop_code, location.search), {
+                                  state: { embedInternal: true },
+                                })
+                              } else {
+                                navigate(`/stops/${s.stop_code}`)
+                              }
+                            },
+                          }
+                        : undefined
+                    }
                   />
                 ))}
                 {filteredBuses.map((b) => (
@@ -849,6 +925,7 @@ export default function RoutePage() {
                     key={b.kapino}
                     position={[b.latitude, b.longitude]}
                     interactive={isInteractive}
+                    keyboard={isInteractive}
                     icon={b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown}
                   >
                     {isInteractive && (
@@ -965,7 +1042,12 @@ export default function RoutePage() {
               return (
                 <Link
                   key={`${s.direction}-${s.stop_code}-${idx}`}
-                  to={`/stops/${s.stop_code}`}
+                  to={
+                    isKiosk
+                      ? buildEmbedStopPath(s.stop_code, location.search)
+                      : `/stops/${s.stop_code}`
+                  }
+                  state={isKiosk ? { embedInternal: true } : undefined}
                   className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
                 >
                   {rowContent}

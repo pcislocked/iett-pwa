@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom'
 import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-leaflet'
 import * as L from 'leaflet'
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion'
@@ -25,7 +25,12 @@ import { StopTimebar } from '@/components/StopTimebar'
 import { formatPlate } from '@/utils/plateUtils'
 import { useWakeLock } from '@/hooks/useWakeLock'
 import { triggerHaptic } from '@/utils/haptics'
-import { useEmbedConfig } from '@/hooks/useKioskMode'
+import {
+  buildEmbedRoutePath,
+  hasEmbedInternalBack,
+  openInTopLevelWindow,
+  useEmbedConfig,
+} from '@/hooks/useKioskMode'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { isUkRoute, formatUkArrivalLabel, shouldLockStopForUk, UK_TRIP_LABELS } from '@/utils/ukRouteRules'
@@ -198,6 +203,7 @@ function BusDetailSheet({
   const { t } = useTranslation()
   const { prefs } = useUserPrefs()
   const embedConfig = useEmbedConfig()
+  const location = useLocation()
   const [mapReady, setMapReady] = useState(false)
 
   const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
@@ -499,7 +505,12 @@ function BusDetailSheet({
         <div className="px-4 pt-2 pb-6-safe">
           <div className="grid grid-cols-2 gap-2">
             <Link
-              to={`/routes/${arrival.route_code}`}
+              to={
+                embedConfig.enabled
+                  ? buildEmbedRoutePath(arrival.route_code, location.search)
+                  : `/routes/${arrival.route_code}`
+              }
+              state={embedConfig.enabled ? { embedInternal: true } : undefined}
               onClick={onClose}
               className="block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors"
             >
@@ -510,7 +521,12 @@ function BusDetailSheet({
               onClick={() => {
                 if (!arrival.kapino) return
                 onClose()
-                navigate(`/arac/bus/${encodeURIComponent(arrival.kapino)}`)
+                const busPath = `/arac/bus/${encodeURIComponent(arrival.kapino)}`
+                if (embedConfig.enabled) {
+                  openInTopLevelWindow(busPath)
+                } else {
+                  navigate(busPath)
+                }
               }}
               disabled={!arrival.kapino}
               className="w-full text-center border border-surface-border text-brand-primary font-semibold
@@ -608,6 +624,7 @@ export default function StopPage() {
     embedConfig.enabled && embedConfig.routes.length > 0 ? new Set(embedConfig.routes) : new Set(),
   )
   const stopMapRef = useRef<L.Map | null>(null)
+  const location = useLocation()
   const [showAnnouncements, setShowAnnouncements] = useState(false)
   const [announcementIndex, setAnnouncementIndex] = useState(0)
   const [selectedArrival, setSelectedArrival] = useState<Arrival | null>(null)
@@ -1203,26 +1220,31 @@ export default function StopPage() {
   }, [filteredRouteBuses, arrivalByKapino])
 
   if (isNotFound) {
+    const canGoBackOnNotFound = !isKiosk || (isInteractive && hasEmbedInternalBack(location.state))
     return (
       <div className="flex flex-col min-h-screen bg-surface-bg">
-        <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
-          <div className="flex items-center justify-between px-4 h-14">
-            <div className="flex items-center gap-3">
-              <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
+        {canGoBackOnNotFound && (
+          <div className="sticky top-0 z-[10000] bg-surface-card border-b border-surface-muted safe-area-pt">
+            <div className="flex items-center justify-between px-4 h-14">
+              <div className="flex items-center gap-3">
+                <button type="button" aria-label={t('common.back', { defaultValue: 'Geri' })} onClick={() => navigate(-1)} className="p-2 -ml-2 text-text-muted hover:text-text-primary rounded-full hover:bg-surface-muted transition-colors">
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )}
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4">
           <span className="text-6xl mb-2 grayscale opacity-80">🔍</span>
           <h2 className="text-xl font-bold text-text-primary">{t('stops.notFound', { defaultValue: 'Durak Bulunamadı' })}</h2>
           <p className="text-sm text-text-secondary">{t('stops.notFoundDesc', { defaultValue: 'Aradığınız durak mevcut değil veya sistemde bulunamıyor.' })}</p>
-          <button onClick={() => navigate('/')} className="mt-4 px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-colors">
-            {t('common.goHome', { defaultValue: 'Ana Sayfaya Dön' })}
-          </button>
+          {!isKiosk && (
+            <button onClick={() => navigate('/')} className="mt-4 px-6 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl transition-colors">
+              {t('common.goHome', { defaultValue: 'Ana Sayfaya Dön' })}
+            </button>
+          )}
         </div>
       </div>
     )
@@ -1498,7 +1520,13 @@ export default function StopPage() {
               {(routes ?? []).map((r) => (
                 <button
                   key={r}
-                  onClick={() => navigate(`/routes/${r}`)}
+                  onClick={() =>
+                    isKiosk
+                      ? navigate(buildEmbedRoutePath(r, location.search), {
+                          state: { embedInternal: true },
+                        })
+                      : navigate(`/routes/${r}`)
+                  }
                   className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-surface-muted
                              active:bg-surface-muted transition-colors text-left"
                 >
@@ -1608,6 +1636,7 @@ export default function StopPage() {
                 position={[stopDetail.latitude, stopDetail.longitude]}
                 icon={stopSignIcon}
                 interactive={isInteractive}
+                keyboard={isInteractive}
                 zIndexOffset={500}
               >
                 {isInteractive && (
@@ -1631,6 +1660,7 @@ export default function StopPage() {
                     position={[b.latitude, b.longitude]}
                     icon={icon}
                     interactive={isInteractive}
+                    keyboard={isInteractive}
                     eventHandlers={!isInteractive ? undefined : {
                       click: () => {
                         const matched = arrivalByKapino.get(b.kapino) ?? null
@@ -1940,7 +1970,12 @@ export default function StopPage() {
                     </div>
                   ) : (
                     <Link
-                      to={`/routes/${a.route_code}`}
+                      to={
+                        isKiosk
+                          ? buildEmbedRoutePath(a.route_code, location.search)
+                          : `/routes/${a.route_code}`
+                      }
+                      state={isKiosk ? { embedInternal: true } : undefined}
                       className={`flex items-center flex-1 min-w-0 ${
                         isCompactList ? 'gap-2 py-1.5 px-2' : 'gap-3 py-2 px-3'
                       }`}

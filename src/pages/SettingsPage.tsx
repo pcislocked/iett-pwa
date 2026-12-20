@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { QueryClientContext } from '@tanstack/react-query'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
-import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
+import { type Settings, clampRefreshInterval, loadSettings, sanitizeApiBase, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
@@ -18,20 +18,33 @@ import AppLogo from '@/components/AppLogo'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { triggerHaptic } from '@/utils/haptics'
 import { nukeAllAppData } from '@/utils/nukeAppData'
+import {
+  SETTINGS_RETURN_SECTION_KEY,
+  SETTINGS_SCROLL_Y_KEY,
+  navigateBackFromSettingsSubmenu,
+  parseSettingsSection,
+  rememberSettingsReturnContext,
+  type SettingsSection,
+} from '@/utils/settingsNav'
 
-type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
+const NEARBY_RADIUS_MIN = 100
+const NEARBY_RADIUS_MAX = 3000
+const NEARBY_MAX_MIN = 5
+const NEARBY_MAX_MAX = 50
 
-const VALID_SECTIONS: readonly SettingsSection[] = [
-  'language',
-  'appearance',
-  'stop',
-  'map',
-  'advanced',
-]
+function isValidApiBaseDraft(raw: string): boolean {
+  if (raw.trim() === '') return true
+  return sanitizeApiBase(raw) !== ''
+}
 
-function parseSection(raw: string | null): SettingsSection | null {
-  if (!raw) return null
-  return (VALID_SECTIONS as readonly string[]).includes(raw) ? (raw as SettingsSection) : null
+function findScrollContainer(el: HTMLElement | null): HTMLElement | null {
+  let node = el?.parentElement ?? null
+  while (node && node !== document.body && node !== document.documentElement) {
+    const oy = window.getComputedStyle(node).overflowY
+    if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return node
+    node = node.parentElement
+  }
+  return null
 }
 
 function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) {
@@ -127,7 +140,7 @@ function NukeConfirmModal({
         aria-modal="true"
         aria-labelledby="nuke-confirm-title"
         data-testid="nuke-confirm-modal"
-        className="bg-surface-card border border-red-500/40 rounded-2xl w-full max-w-sm p-5 flex flex-col gap-4 shadow-2xl"
+        className="bg-surface-card border border-red-500/40 rounded-2xl w-full max-w-sm max-h-[90vh] overflow-y-auto p-5 flex flex-col gap-4 shadow-2xl"
       >
         <div className="flex items-center gap-2.5 text-red-400">
           <span className="text-xl" aria-hidden="true">⚠️</span>
@@ -227,11 +240,13 @@ export default function SettingsPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams] = useSearchParams()
-  const activeSection = parseSection(searchParams.get('section'))
+  const activeSection = parseSettingsSection(searchParams.get('section'))
   const queryClient = useContext(QueryClientContext)
   const { theme } = useTheme()
 
   const [settings, setSettings] = useState<Settings>(loadSettings)
+  const [apiBaseDraft, setApiBaseDraft] = useState<string>(() => settings.apiBase)
+  const [apiBaseError, setApiBaseError] = useState(false)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
   const {
@@ -257,8 +272,16 @@ export default function SettingsPage() {
     setPageTransitions,
     setMapColorFilter,
   } = useUserPrefs()
+  const [nearbyRadiusDraft, setNearbyRadiusDraft] = useState<string>(() => String(prefs.nearbyRadius))
+  const [nearbyRadiusError, setNearbyRadiusError] = useState(false)
+  const [nearbyMaxDraft, setNearbyMaxDraft] = useState<string>(() => String(prefs.nearbyMax))
+  const [nearbyMaxError, setNearbyMaxError] = useState(false)
   const { satellite, setSatelliteMode } = useMapTiles()
+  const pageRef = useRef<HTMLDivElement>(null)
+  const subHeadingRef = useRef<HTMLHeadingElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const importAbortRef = useRef<AbortController | null>(null)
+  const busyOpRef = useRef<'idle' | 'import' | 'nuke'>('idle')
   const [importStatus, setImportStatus] = useState<'idle' | 'ok' | 'err'>('idle')
   const [importNotice, setImportNotice] = useState<string | null>(null)
   const [showConsentModal, setShowConsentModal] = useState(false)
@@ -268,6 +291,51 @@ export default function SettingsPage() {
   const resetAnnouncementsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    setNearbyRadiusDraft((prev) => {
+      const parsed = Number(prev)
+      return Number.isFinite(parsed) && parsed === prefs.nearbyRadius ? prev : String(prefs.nearbyRadius)
+    })
+  }, [prefs.nearbyRadius])
+
+  useEffect(() => {
+    setNearbyMaxDraft((prev) => {
+      const parsed = Number(prev)
+      return Number.isFinite(parsed) && parsed === prefs.nearbyMax ? prev : String(prefs.nearbyMax)
+    })
+  }, [prefs.nearbyMax])
+
+  // Manage focus & scroll position when entering/leaving Settings sub-menus
+  useEffect(() => {
+    if (activeSection) {
+      subHeadingRef.current?.focus()
+      return
+    }
+    try {
+      const returnSection = sessionStorage.getItem(SETTINGS_RETURN_SECTION_KEY)
+      if (returnSection) {
+        sessionStorage.removeItem(SETTINGS_RETURN_SECTION_KEY)
+        const target = pageRef.current?.querySelector<HTMLButtonElement>(
+          `[data-testid="settings-nav-${returnSection}"]`,
+        )
+        target?.focus()
+      }
+      const savedScroll = sessionStorage.getItem(SETTINGS_SCROLL_Y_KEY)
+      if (savedScroll !== null) {
+        sessionStorage.removeItem(SETTINGS_SCROLL_Y_KEY)
+        const y = Number(savedScroll)
+        if (Number.isFinite(y) && y >= 0) {
+          const scroller = findScrollContainer(pageRef.current)
+          if (scroller) {
+            scroller.scrollTop = y
+          }
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeSection])
 
   useEffect(() => {
     return () => {
@@ -286,6 +354,18 @@ export default function SettingsPage() {
   }
 
   const handleNukeEverything = async () => {
+    if (busyOpRef.current === 'nuke') return
+    busyOpRef.current = 'nuke'
+    importAbortRef.current?.abort()
+    importAbortRef.current = null
+    if (reloadTimer.current) {
+      clearTimeout(reloadTimer.current)
+      reloadTimer.current = null
+    }
+    if (statusTimer.current) {
+      clearTimeout(statusTimer.current)
+      statusTimer.current = null
+    }
     setShowNukeConfirm(false)
     await nukeAllAppData(queryClient)
     window.location.replace('/')
@@ -297,12 +377,14 @@ export default function SettingsPage() {
   const isMounted = useRef(true)
   const lastSavedRef = useRef<string>(JSON.stringify(settings))
 
-  // Clean up timers on unmount so stale updates don't fire after navigation
+  // Clean up timers & abort pending imports on unmount so stale updates never fire after navigation
   useEffect(() => {
     ensureCurrentVersionStored()
     isMounted.current = true
     return () => {
       isMounted.current = false
+      importAbortRef.current?.abort()
+      importAbortRef.current = null
       if (reloadTimer.current) clearTimeout(reloadTimer.current)
       if (statusTimer.current) clearTimeout(statusTimer.current)
     }
@@ -321,10 +403,24 @@ export default function SettingsPage() {
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (!file || busyOpRef.current !== 'idle') return
+
+    busyOpRef.current = 'import'
+    importAbortRef.current?.abort()
+    const controller = new AbortController()
+    importAbortRef.current = controller
+
     try {
-      const res = await importAllData(file)
-      if (!isMounted.current) return
+      const res = await importAllData(file, { signal: controller.signal })
+      if (controller.signal.aborted || !isMounted.current || res.cancelled) return
+      if (reloadTimer.current) {
+        clearTimeout(reloadTimer.current)
+        reloadTimer.current = null
+      }
+      if (statusTimer.current) {
+        clearTimeout(statusTimer.current)
+        statusTimer.current = null
+      }
       if (res.success) {
         triggerHaptic('success', prefs.hapticFeedback)
         setImportStatus('ok')
@@ -337,26 +433,34 @@ export default function SettingsPage() {
         statusTimer.current = setTimeout(() => { setImportStatus('idle'); setImportNotice(null) }, 3000)
       }
     } catch {
-      if (!isMounted.current) return
+      if (controller.signal.aborted || !isMounted.current) return
+      if (statusTimer.current) {
+        clearTimeout(statusTimer.current)
+        statusTimer.current = null
+      }
       triggerHaptic('warning', prefs.hapticFeedback)
       setImportStatus('err')
       statusTimer.current = setTimeout(() => { setImportStatus('idle'); setImportNotice(null) }, 3000)
+    } finally {
+      if (importAbortRef.current === controller) {
+        importAbortRef.current = null
+      }
+      if (busyOpRef.current === 'import') {
+        busyOpRef.current = 'idle'
+      }
     }
   }
 
   const openSection = (section: SettingsSection) => {
     triggerHaptic('selection', prefs.hapticFeedback)
+    const scroller = findScrollContainer(pageRef.current)
+    rememberSettingsReturnContext(section, scroller?.scrollTop ?? 0)
     navigate(`/settings?section=${section}`, { state: { fromSettingsRoot: true } })
   }
 
   const handleSubBack = () => {
     triggerHaptic('selection', prefs.hapticFeedback)
-    const fromRoot = Boolean((location.state as { fromSettingsRoot?: boolean } | null)?.fromSettingsRoot)
-    if (fromRoot) {
-      navigate(-1)
-    } else {
-      navigate('/settings', { replace: true })
-    }
+    navigateBackFromSettingsSubmenu(navigate, location)
   }
 
   const activeLangCode = (i18n.language || 'tr').split('-')[0]
@@ -384,7 +488,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="page-container px-4 py-6 pb-8 flex flex-col gap-5">
+    <div ref={pageRef} className="page-container px-4 py-6 pb-8 flex flex-col gap-5">
       {/* ── Header ───────────────────────────────────────────────────────── */}
       {activeSection ? (
         <div className="flex items-center gap-2">
@@ -406,7 +510,14 @@ export default function SettingsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
             </svg>
           </button>
-          <h1 className="text-xl font-bold truncate">{sectionTitleMap[activeSection]}</h1>
+          <h1
+            ref={subHeadingRef}
+            tabIndex={-1}
+            data-testid="settings-sub-heading"
+            className="text-xl font-bold truncate focus:outline-none"
+          >
+            {sectionTitleMap[activeSection]}
+          </h1>
         </div>
       ) : (
         <div className="flex items-center gap-3">
@@ -564,26 +675,34 @@ export default function SettingsPage() {
 
       {/* ── Sub-menu 1: Language ─────────────────────────────────────────── */}
       {activeSection === 'language' && (
-        <section
+        <fieldset
+          role="radiogroup"
           aria-label={t('settings.language', { defaultValue: 'Dil / Language' })}
           className="bg-surface-card border border-surface-border rounded-2xl overflow-hidden divide-y divide-surface-border"
         >
+          <legend className="sr-only">
+            {t('settings.language', { defaultValue: 'Dil / Language' })}
+          </legend>
           {LANGUAGES.map((lang) => {
             const active = activeLangCode === lang.code
             return (
-              <button
+              <label
                 key={lang.code}
-                type="button"
-                role="radio"
-                aria-checked={active}
                 data-testid={`lang-option-${lang.code}`}
-                onClick={() => {
-                  triggerHaptic('selection', prefs.hapticFeedback)
-                  void i18n.changeLanguage(lang.code)
-                  document.documentElement.lang = lang.code
-                }}
-                className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-surface-muted/50 transition-colors"
+                className="w-full flex items-center justify-between px-4 py-3.5 text-left hover:bg-surface-muted/50 transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-inset focus-within:ring-amber-400"
               >
+                <input
+                  type="radio"
+                  name="iett-app-language"
+                  value={lang.code}
+                  checked={active}
+                  onChange={() => {
+                    triggerHaptic('selection', prefs.hapticFeedback)
+                    void i18n.changeLanguage(lang.code)
+                    document.documentElement.lang = lang.code
+                  }}
+                  className="sr-only"
+                />
                 <span className={`text-sm ${active ? 'font-semibold text-brand-400' : 'text-text-primary'}`}>
                   {lang.native}
                 </span>
@@ -599,10 +718,10 @@ export default function SettingsPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                   </svg>
                 )}
-              </button>
+              </label>
             )
           })}
-        </section>
+        </fieldset>
       )}
 
       {/* ── Sub-menu 2: Appearance & Interaction ─────────────────────────── */}
@@ -1152,13 +1271,63 @@ export default function SettingsPage() {
               <input
                 id="settings-nearby-radius"
                 type="number"
-                min={100}
-                max={3000}
+                min={NEARBY_RADIUS_MIN}
+                max={NEARBY_RADIUS_MAX}
                 step={100}
-                value={prefs.nearbyRadius}
-                onChange={(e) => setNearbySettings(Number(e.target.value), prefs.nearbyMax)}
+                value={nearbyRadiusDraft}
+                aria-invalid={nearbyRadiusError || undefined}
+                aria-describedby={nearbyRadiusError ? 'settings-nearby-radius-error' : undefined}
+                onChange={(e) => {
+                  const raw = e.target.value
+                  setNearbyRadiusDraft(raw)
+                  if (raw.trim() === '') {
+                    setNearbyRadiusError(true)
+                    return
+                  }
+                  const parsed = Number(raw)
+                  if (
+                    Number.isFinite(parsed) &&
+                    parsed >= NEARBY_RADIUS_MIN &&
+                    parsed <= NEARBY_RADIUS_MAX
+                  ) {
+                    setNearbyRadiusError(false)
+                    setNearbySettings(Math.round(parsed), prefs.nearbyMax)
+                  } else {
+                    setNearbyRadiusError(true)
+                  }
+                }}
+                onBlur={() => {
+                  const raw = nearbyRadiusDraft.trim()
+                  if (raw === '') {
+                    setNearbyRadiusDraft(String(prefs.nearbyRadius))
+                    setNearbyRadiusError(false)
+                    return
+                  }
+                  const parsed = Number(raw)
+                  if (!Number.isFinite(parsed)) {
+                    setNearbyRadiusDraft(String(prefs.nearbyRadius))
+                    setNearbyRadiusError(false)
+                    return
+                  }
+                  const clamped = Math.min(
+                    NEARBY_RADIUS_MAX,
+                    Math.max(NEARBY_RADIUS_MIN, Math.round(parsed)),
+                  )
+                  setNearbyRadiusDraft(String(clamped))
+                  setNearbyRadiusError(false)
+                  setNearbySettings(clamped, prefs.nearbyMax)
+                }}
                 className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
+              {nearbyRadiusError && (
+                <p
+                  id="settings-nearby-radius-error"
+                  role="alert"
+                  className="text-xs text-red-400 mt-1"
+                >
+                  {t('settings.nearbyRadiusRange')}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1168,13 +1337,63 @@ export default function SettingsPage() {
               <input
                 id="settings-nearby-max-stops"
                 type="number"
-                min={5}
-                max={50}
+                min={NEARBY_MAX_MIN}
+                max={NEARBY_MAX_MAX}
                 step={1}
-                value={prefs.nearbyMax}
-                onChange={(e) => setNearbySettings(prefs.nearbyRadius, Number(e.target.value))}
+                value={nearbyMaxDraft}
+                aria-invalid={nearbyMaxError || undefined}
+                aria-describedby={nearbyMaxError ? 'settings-nearby-max-error' : undefined}
+                onChange={(e) => {
+                  const raw = e.target.value
+                  setNearbyMaxDraft(raw)
+                  if (raw.trim() === '') {
+                    setNearbyMaxError(true)
+                    return
+                  }
+                  const parsed = Number(raw)
+                  if (
+                    Number.isFinite(parsed) &&
+                    parsed >= NEARBY_MAX_MIN &&
+                    parsed <= NEARBY_MAX_MAX
+                  ) {
+                    setNearbyMaxError(false)
+                    setNearbySettings(prefs.nearbyRadius, Math.round(parsed))
+                  } else {
+                    setNearbyMaxError(true)
+                  }
+                }}
+                onBlur={() => {
+                  const raw = nearbyMaxDraft.trim()
+                  if (raw === '') {
+                    setNearbyMaxDraft(String(prefs.nearbyMax))
+                    setNearbyMaxError(false)
+                    return
+                  }
+                  const parsed = Number(raw)
+                  if (!Number.isFinite(parsed)) {
+                    setNearbyMaxDraft(String(prefs.nearbyMax))
+                    setNearbyMaxError(false)
+                    return
+                  }
+                  const clamped = Math.min(
+                    NEARBY_MAX_MAX,
+                    Math.max(NEARBY_MAX_MIN, Math.round(parsed)),
+                  )
+                  setNearbyMaxDraft(String(clamped))
+                  setNearbyMaxError(false)
+                  setNearbySettings(prefs.nearbyRadius, clamped)
+                }}
                 className="w-32 bg-surface border border-surface-muted rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
+              {nearbyMaxError && (
+                <p
+                  id="settings-nearby-max-error"
+                  role="alert"
+                  className="text-xs text-red-400 mt-1"
+                >
+                  {t('settings.nearbyMaxRange')}
+                </p>
+              )}
             </div>
           </section>
 
@@ -1247,16 +1466,41 @@ export default function SettingsPage() {
               <input
                 id="settings-api-base"
                 type="url"
-                value={settings.apiBase}
-                onChange={(e) => setSettings((s) => ({ ...s, apiBase: e.target.value }))}
+                value={apiBaseDraft}
+                aria-invalid={apiBaseError || undefined}
+                aria-describedby={
+                  apiBaseError
+                    ? 'settings-api-base-hint settings-api-base-error'
+                    : 'settings-api-base-hint'
+                }
+                onChange={(e) => {
+                  const raw = e.target.value
+                  setApiBaseDraft(raw)
+                  if (isValidApiBaseDraft(raw)) {
+                    setApiBaseError(false)
+                    setSettings((s) => ({ ...s, apiBase: sanitizeApiBase(raw) }))
+                  } else {
+                    setApiBaseError(true)
+                  }
+                }}
                 placeholder={t('settings.apiBasePlaceholder', { defaultValue: 'https://iett-middle.yourdomain.com (boş = aynı origin)' })}
                 className="w-full bg-surface border border-surface-muted rounded-lg
                            px-3 py-2 text-sm text-text-primary placeholder-slate-500
                            focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
-              <p className="text-xs text-text-muted mt-1">
+              <p id="settings-api-base-hint" className="text-xs text-text-muted mt-1">
                 {t('settings.apiBaseHint', { defaultValue: 'Boş bırakırsanız PWA ile aynı origin kullanılır' })}
               </p>
+              {apiBaseError && (
+                <p
+                  id="settings-api-base-error"
+                  role="alert"
+                  data-testid="settings-api-base-error"
+                  className="text-xs text-red-400 mt-1"
+                >
+                  {t('settings.apiBaseInvalid')}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1274,7 +1518,7 @@ export default function SettingsPage() {
                   setRefreshDraft(raw)
                   if (raw.trim() === '') return
                   const parsed = Number(raw)
-                  if (Number.isFinite(parsed)) {
+                  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 300) {
                     setSettings((s) => ({ ...s, refreshInterval: clampRefreshInterval(parsed) }))
                   }
                 }}
@@ -1291,11 +1535,13 @@ export default function SettingsPage() {
               />
             </div>
 
-            {saved && (
-              <p className="text-xs font-medium text-emerald-400">
-                {t('settings.saved', { defaultValue: '✓ Ayarlar kaydedildi' })}
-              </p>
-            )}
+            <div role="status" aria-live="polite" className="min-h-[1rem]">
+              {saved && (
+                <p className="text-xs font-medium text-emerald-400">
+                  {t('settings.saved', { defaultValue: '✓ Ayarlar kaydedildi' })}
+                </p>
+              )}
+            </div>
           </section>
 
           <section className="card rounded-2xl flex flex-col gap-3" aria-labelledby="sub-advanced-backup">

@@ -16,6 +16,8 @@ import CompactBackButton from '@/components/CompactBackButton'
 import { useTranslation } from 'react-i18next'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useLocationManager } from '@/hooks/useLocationManager'
+import { useKioskMode } from '@/hooks/useKioskMode'
+import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
@@ -251,7 +253,8 @@ function NearbyLocationModal({
 // ─── Main page ─────────────────────────────────────────────────────────────────
 export default function NearbyPage() {
   const { t } = useTranslation()
-  const { prefs } = useUserPrefs()
+  const { prefs, setGpsConsent, setOnboardingCompleted } = useUserPrefs()
+  const isKiosk = useKioskMode()
   const { location, loading: gpsLoading, requestLocation } = useLocationManager()
 
   const [searchParams] = useSearchParams()
@@ -471,6 +474,9 @@ export default function NearbyPage() {
   )
 
   // ── Loading phase ────────────────────────────────────────────────────────
+  const showOnboardingForPending =
+    !isKiosk && !overrideLocation && !prefs.onboardingCompleted && prefs.gpsConsent === 'pending'
+
   if ((gpsLoading && !overrideLocation) || phase === 'loading' || !effectiveLocation) {
     return (
       <div className="flex flex-col flex-1 min-h-0">
@@ -483,6 +489,18 @@ export default function NearbyPage() {
             {gpsLoading && !overrideLocation ? t('common.locating', { defaultValue: 'Konum alınıyor...' }) : t('common.loading', { defaultValue: 'Yükleniyor...' })}
           </p>
         </div>
+        {showOnboardingForPending && (
+          <WelcomeOnboardingModal
+            onGrantGps={() => {
+              setOnboardingCompleted(true)
+              setGpsConsent('granted')
+            }}
+            onUseMockLocation={() => {
+              setOnboardingCompleted(true)
+              setGpsConsent('denied')
+            }}
+          />
+        )}
         {showLocationModal && (
           <NearbyLocationModal
             currentLat={effectiveLocation ? effectiveLocation[0] : 41.015}

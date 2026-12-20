@@ -138,9 +138,15 @@ export function usePwaAnnouncements(options?: UsePwaAnnouncementsOptions) {
     })
   }, [data, dismissedIds, initialSeenSingleIds, currentTimestamp, includeAll])
 
-  // Automatically record single-show announcements into localStorage so next session they won't appear
+  // Automatically record single-show announcements into localStorage so next session they won't appear.
+  // Skip while initial onboarding is pending so an active single-show notice cannot look like a returning user.
   useEffect(() => {
     if (includeAll || activeAnnouncements.length === 0) return
+    try {
+      if (localStorage.getItem('iett-onboarding-pending') === '1') return
+    } catch {
+      // ignore
+    }
 
     const singleShowItems = activeAnnouncements.filter((a) => a.isSingleShow)
     if (singleShowItems.length === 0) return

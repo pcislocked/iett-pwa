@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useContext, useMemo } from 'react'
+import { UNSAFE_LocationContext } from 'react-router-dom'
 import type { Theme } from '@/hooks/useTheme'
 import type { ArrivalListDensity } from '@/hooks/useUserPrefs'
 
@@ -119,22 +119,38 @@ export function parseEmbedConfig(search: string, pathname = ''): EmbedConfig {
   }
 }
 
+/** Build an embed-scoped stop route preserving active embed query parameters. */
+export function buildEmbedStopPath(dcode: string, search: string): string {
+  return `/embed/stops/${encodeURIComponent(dcode)}${search}`
+}
+
+/** Build an embed-scoped route detail path preserving active embed query parameters. */
+export function buildEmbedRoutePath(hatKodu: string, search: string): string {
+  return `/embed/routes/${encodeURIComponent(hatKodu)}${search}`
+}
+
+/**
+ * Open ordinary (non-embed) application routes in a new top-level tab/window so
+ * interactive iframes never expose ordinary app screens inside permissive framing.
+ */
+export function openInTopLevelWindow(path: string): void {
+  if (typeof window === 'undefined') return
+  window.open(path, '_blank', 'noopener,noreferrer')
+}
+
+export function hasEmbedInternalBack(state: unknown): boolean {
+  return Boolean((state as { embedInternal?: boolean } | null)?.embedInternal)
+}
+
 /**
  * Full headless / embedded / kiosk URL configuration hook.
+ * Reads Router LocationContext unconditionally when inside a Router and falls back
+ * to `window.location` for isolated non-router consumers (no try/catch around hooks).
  */
 export function useEmbedConfig(): EmbedConfig {
-  let search = ''
-  let pathname = ''
-  try {
-    const location = useLocation()
-    search = location.search
-    pathname = location.pathname
-  } catch {
-    if (typeof window !== 'undefined') {
-      search = window.location.search
-      pathname = window.location.pathname
-    }
-  }
+  const routerCtx = useContext(UNSAFE_LocationContext)
+  const search = routerCtx?.location?.search ?? (typeof window !== 'undefined' ? window.location.search : '')
+  const pathname = routerCtx?.location?.pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '')
   return useMemo(() => parseEmbedConfig(search, pathname), [search, pathname])
 }
 

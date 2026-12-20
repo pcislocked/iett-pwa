@@ -2,6 +2,10 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { MAIN_PATHS } from '@/routes'
 import { useTranslation } from 'react-i18next'
+import {
+  isSettingsSubmenuLocation,
+  navigateBackFromSettingsSubmenu,
+} from '@/utils/settingsNav'
 
 /* ── SVG icons ─────────────────────────────────────────────────────────────── */
 function IconBack() {
@@ -102,6 +106,7 @@ export default function AppBar() {
   const isHome     = (MAIN_PATHS as readonly string[]).includes(location.pathname)
   const isSearch   = location.pathname === '/search'
   const isSettings = location.pathname === '/settings'
+  const inSettingsSubmenu = isSettingsSubmenuLocation(location.pathname, location.search)
 
   return (
     <div
@@ -109,10 +114,32 @@ export default function AppBar() {
       data-dpad-bar=""
     >
       <div className="flex items-end justify-around gap-1 px-1 py-2.5 min-[360px]:justify-center min-[360px]:gap-8 min-[360px]:px-6">
-        <AppBtn icon={<IconBack />}     label={t('nav.back', { defaultValue: 'Geri' })}    dim={isHome}      onPress={() => navigate(-1)} />
+        <AppBtn
+          icon={<IconBack />}
+          label={t('nav.back', { defaultValue: 'Geri' })}
+          dim={isHome}
+          onPress={() => {
+            if (inSettingsSubmenu) {
+              navigateBackFromSettingsSubmenu(navigate, location)
+            } else {
+              navigate(-1)
+            }
+          }}
+        />
         <AppBtn icon={<IconHome />}     label={t('nav.home', { defaultValue: 'Ana' })}     active={isHome}   onPress={() => { if (location.pathname !== '/') navigate('/') }} />
         <AppBtn icon={<IconSearch />}   label={t('nav.search', { defaultValue: 'Ara' })}     active={isSearch} onPress={() => { if (!isSearch) navigate('/search', { state: { transition: 'fade' } }) }} />
-        <AppBtn icon={<IconSettings />} label={t('nav.settings', { defaultValue: 'Ayarlar' })} active={isSettings} onPress={() => { if (!isSettings || location.search) navigate('/settings') }} />
+        <AppBtn
+          icon={<IconSettings />}
+          label={t('nav.settings', { defaultValue: 'Ayarlar' })}
+          active={isSettings}
+          onPress={() => {
+            if (!isSettings) {
+              navigate('/settings')
+            } else if (inSettingsSubmenu || location.search) {
+              navigate('/settings', { replace: true })
+            }
+          }}
+        />
       </div>
     </div>
   )

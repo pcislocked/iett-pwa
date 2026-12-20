@@ -5,6 +5,12 @@ import { loadSettings, saveSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
+import { APP_RESET_CHANNEL, APP_RESET_EVENT } from '@/utils/nukeAppData'
+import {
+  hadPreBootstrapThemeOrLang,
+  isOnboardingPendingFlagSet,
+  setOnboardingPendingFlag,
+} from '@/utils/startupFootprint'
 import type { Favorite } from '@/hooks/useFavorites'
 
 // ---------------------------------------------------------------------------
@@ -119,6 +125,7 @@ export interface BackupDataV2 {
 
 export interface ImportResult {
   success: boolean
+  cancelled?: boolean
   versionNotice?: string
   error?: string
   counts?: {
@@ -127,6 +134,10 @@ export interface ImportResult {
     favRoutes: number
     recents: number
   }
+}
+
+export interface ImportOptions {
+  signal?: AbortSignal
 }
 
 function createDefaultPrefs(): UserPrefs {
@@ -138,12 +149,13 @@ function createDefaultPrefs(): UserPrefs {
 
 const KEY = 'iett-prefs'
 
+// Deliberately excludes `iett_seen_single_pwa_announcements` (auto-written silently on mount)
+// and runtime-bootstrapped `iett-pwa-theme`/`iett-pwa-lang` (captured pre-bootstrap instead).
 const EXISTING_USER_STORAGE_KEYS = [
   'iett_favorites',
   'iett_recent',
   'iett_settings',
   'iett_dismissed_pwa_announcements',
-  'iett_seen_single_pwa_announcements',
   'iett-install-dismissed',
   'map-satellite',
   'iett_satellite',
@@ -154,11 +166,13 @@ const EXISTING_USER_STORAGE_KEYS = [
 /**
  * Detect returning/upgrading users who already have saved app data before v0.5.1,
  * even if they never wrote `iett-prefs` or answered `gpsConsent`.
- * Deliberately excludes keys auto-written on first boot (`iett-pwa-theme`, `iett-pwa-lang`).
+ * Respects `iett-onboarding-pending` so interrupted first-run onboarding is never skipped.
  */
 export function hasExistingUserFootprint(): boolean {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return false
+    if (isOnboardingPendingFlagSet()) return false
+    if (hadPreBootstrapThemeOrLang()) return true
     for (const k of EXISTING_USER_STORAGE_KEYS) {
       if (localStorage.getItem(k) !== null) return true
     }
@@ -275,6 +289,11 @@ function persist(p: UserPrefs) {
 
 // Active listeners for cross-hook synchronization within the same window
 const prefsListeners = new Set<(p: UserPrefs) => void>()
+let prefsResetGeneration = 0
+
+export function getPrefsResetGeneration(): number {
+  return prefsResetGeneration
+}
 
 function broadcastPrefs(p: UserPrefs) {
   prefsListeners.forEach((listener) => {
@@ -289,6 +308,14 @@ function broadcastPrefs(p: UserPrefs) {
 export function useUserPrefs() {
   const [prefs, setPrefs] = useState<UserPrefs>(load)
   const prefsRef = useRef<UserPrefs>(prefs)
+  const isMountedRef = useRef(true)
+
+  useEffect(() => {
+    isMountedRef.current = true
+    return () => {
+      isMountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     prefsRef.current = prefs
@@ -310,17 +337,59 @@ export function useUserPrefs() {
   }, [])
 
   useEffect(() => {
+    const applyReset = () => {
+      prefsResetGeneration += 1
+      const fresh = createDefaultPrefs()
+      prefsRef.current = fresh
+      setPrefs(fresh)
+      broadcastPrefs(fresh)
+    }
+
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === KEY && e.newValue) {
+      if (e.key === null) {
+        applyReset()
+        return
+      }
+      if (e.key === KEY) {
+        if (e.newValue === null) {
+          applyReset()
+          return
+        }
         try {
           const loaded = coercePrefs(JSON.parse(e.newValue))
           prefsRef.current = loaded
           setPrefs(loaded)
+          broadcastPrefs(loaded)
         } catch { /* storage format mismatch */ }
       }
     }
+
     window.addEventListener('storage', handleStorage)
-    return () => window.removeEventListener('storage', handleStorage)
+    window.addEventListener(APP_RESET_EVENT, applyReset)
+
+    let channel: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel(APP_RESET_CHANNEL)
+        channel.onmessage = (ev) => {
+          if (ev.data?.type === 'reset') {
+            applyReset()
+          }
+        }
+      } catch {
+        channel = null
+      }
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorage)
+      window.removeEventListener(APP_RESET_EVENT, applyReset)
+      try {
+        channel?.close()
+      } catch {
+        // ignore
+      }
+    }
   }, [])
 
   const patch = useCallback((fn: (p: UserPrefs) => UserPrefs) => {
@@ -328,6 +397,9 @@ export function useUserPrefs() {
     prefsRef.current = next
     setPrefs(next)
     persist(next)
+    if (next.onboardingCompleted) {
+      setOnboardingPendingFlag(false)
+    }
     broadcastPrefs(next)
   }, [])
 
@@ -595,207 +667,262 @@ export function useUserPrefs() {
     return backup
   }, [prefs])
 
-  const importAllData = useCallback(async (fileOrJson: File | string): Promise<ImportResult> => {
-    try {
-      let rawText = ''
-      if (typeof fileOrJson === 'string') {
-        rawText = fileOrJson
-      } else {
-        // Enforce 2MB maximum file size limit
-        if (fileOrJson.size > 2 * 1024 * 1024) {
+  const importAllData = useCallback(
+    async (fileOrJson: File | string, options?: ImportOptions): Promise<ImportResult> => {
+      const startResetGen = prefsResetGeneration
+      const isCancelled = () =>
+        Boolean(options?.signal?.aborted) ||
+        !isMountedRef.current ||
+        startResetGen !== prefsResetGeneration
+
+      try {
+        // Phase 1: pure read + parse + validation (ZERO side effects)
+        let rawText = ''
+        if (typeof fileOrJson === 'string') {
+          rawText = fileOrJson
+        } else {
+          // Enforce 2MB maximum file size limit
+          if (fileOrJson.size > 2 * 1024 * 1024) {
+            return {
+              success: false,
+              error: i18n.t('settings.importFileTooLarge', {
+                defaultValue: 'Dosya boyutu çok büyük (Maksimum 2 MB)',
+              }),
+            }
+          }
+          rawText = await fileOrJson.text()
+        }
+
+        if (isCancelled()) {
+          return { success: false, cancelled: true }
+        }
+
+        const parsed = JSON.parse(rawText) as Record<string, unknown>
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           return {
             success: false,
-            error: i18n.t('settings.importFileTooLarge', {
-              defaultValue: 'Dosya boyutu çok büyük (Maksimum 2 MB)',
+            error: i18n.t('settings.importInvalidJson', {
+              defaultValue: 'Dosya içeriği geçerli bir JSON değil.',
             }),
           }
         }
-        rawText = await fileOrJson.text()
-      }
 
-      const parsed = JSON.parse(rawText) as Record<string, unknown>
-      const currentAppVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.10.4'
+        const currentAppVersion =
+          typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.4.10.4'
 
-      // Detect Schema v2
-      if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
-        const v2 = parsed as unknown as BackupDataV2
-        const coerced: UserPrefs = { ...coercePrefs(v2.preferences), onboardingCompleted: true }
-        patch(() => coerced)
+        // Detect Schema v2
+        if (parsed._schemaVersion === 2 && parsed._app === 'iett-pwa') {
+          const v2 = parsed as unknown as BackupDataV2
+          const coerced: UserPrefs = { ...coercePrefs(v2.preferences), onboardingCompleted: true }
 
-        // Restore Search History
-        if (Array.isArray(v2.searchHistory)) {
-          const validRecents: RecentSearch[] = v2.searchHistory
-            .filter((r): r is RecentSearch =>
-              r != null && typeof r === 'object' &&
-              (r.kind === 'stop' || r.kind === 'route') &&
-              typeof r.code === 'string' && typeof r.name === 'string'
+          const validRecents: RecentSearch[] | null = Array.isArray(v2.searchHistory)
+            ? v2.searchHistory
+                .filter(
+                  (r): r is RecentSearch =>
+                    r != null &&
+                    typeof r === 'object' &&
+                    (r.kind === 'stop' || r.kind === 'route') &&
+                    typeof r.code === 'string' &&
+                    typeof r.name === 'string',
+                )
+                .slice(0, 25)
+            : null
+
+          const nextTheme: Theme | null =
+            v2.ui?.theme === 'dark' || v2.ui?.theme === 'amoled' || v2.ui?.theme === 'light'
+              ? (v2.ui.theme as Theme)
+              : null
+
+          const nextLang: string | null =
+            v2.ui?.language && ['tr', 'en', 'ku'].includes(v2.ui.language) ? v2.ui.language : null
+
+          const nextSatellite: boolean | null =
+            typeof v2.ui?.satellite === 'boolean' ? v2.ui.satellite : null
+
+          let nextFavorites: Favorite[] | null = null
+          if (Array.isArray(v2.favorites)) {
+            nextFavorites = v2.favorites.filter(
+              (f): f is Favorite =>
+                f != null &&
+                typeof f === 'object' &&
+                (f.kind === 'stop' || f.kind === 'route') &&
+                typeof f.name === 'string',
             )
-            .slice(0, 25)
-          try {
-            localStorage.setItem('iett_recent', JSON.stringify(validRecents))
-          } catch { /* storage blocked */ }
-        }
+          } else if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
+            nextFavorites = [
+              ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
+              ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
+            ]
+          }
 
-        // Restore UI Theme
-        if (v2.ui?.theme && (v2.ui.theme === 'dark' || v2.ui.theme === 'amoled' || v2.ui.theme === 'light')) {
-          applyTheme(v2.ui.theme as Theme)
-        }
-
-        // Restore UI Language
-        if (v2.ui?.language && ['tr', 'en', 'ku'].includes(v2.ui.language)) {
-          try {
-            localStorage.setItem('iett-pwa-lang', v2.ui.language)
-            void i18n.changeLanguage(v2.ui.language)
-          } catch { /* storage blocked */ }
-        }
-
-        // Restore Satellite map setting
-        if (typeof v2.ui?.satellite === 'boolean') {
-          try {
-            localStorage.setItem('map-satellite', v2.ui.satellite ? '1' : '0')
-            localStorage.setItem('iett_satellite', String(v2.ui.satellite))
-          } catch { /* storage blocked */ }
-        }
-
-        // Restore Favorites
-        if (Array.isArray(v2.favorites)) {
-          const validFavorites = v2.favorites.filter(
-            (f): f is Favorite =>
-              f != null &&
-              typeof f === 'object' &&
-              (f.kind === 'stop' || f.kind === 'route') &&
-              typeof f.name === 'string'
-          )
-          try {
-            localStorage.setItem('iett_favorites', JSON.stringify(validFavorites))
-          } catch { /* storage blocked */ }
-        } else if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
-          const converted: Favorite[] = [
-            ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-            ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-          ]
-          try {
-            localStorage.setItem('iett_favorites', JSON.stringify(converted))
-          } catch { /* storage blocked */ }
-        }
-
-        // Restore Announcements State
-        if (v2.announcements && typeof v2.announcements === 'object') {
-          try {
-            if (Array.isArray(v2.announcements.dismissedIds)) {
-              localStorage.setItem(
-                DISMISSED_STORAGE_KEY,
-                JSON.stringify(v2.announcements.dismissedIds.filter((x): x is number => typeof x === 'number'))
-              )
+          let nextSettings: Settings | null = null
+          if (v2.settings && typeof v2.settings === 'object') {
+            const s = v2.settings as Partial<Settings>
+            let safeApiBase = ''
+            if (typeof s.apiBase === 'string') {
+              const trimmed = s.apiBase.trim().replace(/\/+$/, '')
+              if (trimmed === '' || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+                safeApiBase = trimmed
+              } else {
+                try {
+                  const parsedUrl = new URL(trimmed)
+                  if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
+                    safeApiBase = trimmed
+                  }
+                } catch { /* ignore invalid URL */ }
+              }
             }
-            if (Array.isArray(v2.announcements.seenSingleIds)) {
-              localStorage.setItem(
-                SEEN_SINGLE_STORAGE_KEY,
-                JSON.stringify(v2.announcements.seenSingleIds.filter((x): x is number => typeof x === 'number'))
-              )
-            }
-            if (typeof v2.announcements.lastSeenVersion === 'string') {
-              localStorage.setItem(LAST_SEEN_VERSION_KEY, v2.announcements.lastSeenVersion)
-            }
-            window.dispatchEvent(new CustomEvent('iett:announcements-reset'))
-            window.dispatchEvent(new CustomEvent('iett:version-banner-reset'))
-          } catch { /* storage blocked */ }
-        }
-
-        // Restore Settings
-        if (v2.settings && typeof v2.settings === 'object') {
-          const s = v2.settings as Partial<Settings>
-          let safeApiBase = ''
-          if (typeof s.apiBase === 'string') {
-            const trimmed = s.apiBase.trim().replace(/\/+$/, '')
-            if (trimmed === '' || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
-              safeApiBase = trimmed
-            } else {
-              try {
-                const parsedUrl = new URL(trimmed)
-                if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
-                  safeApiBase = trimmed
-                }
-              } catch { /* ignore invalid URL */ }
+            const safeRefresh =
+              typeof s.refreshInterval === 'number' && Number.isFinite(s.refreshInterval)
+                ? Math.min(120, Math.max(10, Math.round(s.refreshInterval)))
+                : 20
+            nextSettings = {
+              apiBase: safeApiBase,
+              refreshInterval: safeRefresh,
+              autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : false,
             }
           }
-          const safeRefresh =
-            typeof s.refreshInterval === 'number' && Number.isFinite(s.refreshInterval)
-              ? Math.min(120, Math.max(10, Math.round(s.refreshInterval)))
-              : 20
-          saveSettings({
-            apiBase: safeApiBase,
-            refreshInterval: safeRefresh,
-            autoLocate: typeof s.autoLocate === 'boolean' ? s.autoLocate : false,
-          })
+
+          // Phase 2: final cancellation/reset guard right before ANY mutation
+          if (isCancelled()) {
+            return { success: false, cancelled: true }
+          }
+
+          patch(() => coerced)
+
+          if (validRecents !== null) {
+            try {
+              localStorage.setItem('iett_recent', JSON.stringify(validRecents))
+            } catch { /* storage blocked */ }
+          }
+
+          if (nextTheme) {
+            applyTheme(nextTheme)
+          }
+
+          if (nextLang) {
+            try {
+              localStorage.setItem('iett-pwa-lang', nextLang)
+              void i18n.changeLanguage(nextLang)
+            } catch { /* storage blocked */ }
+          }
+
+          if (nextSatellite !== null) {
+            try {
+              localStorage.setItem('map-satellite', nextSatellite ? '1' : '0')
+              localStorage.setItem('iett_satellite', String(nextSatellite))
+            } catch { /* storage blocked */ }
+          }
+
+          if (nextFavorites !== null) {
+            try {
+              localStorage.setItem('iett_favorites', JSON.stringify(nextFavorites))
+            } catch { /* storage blocked */ }
+          }
+
+          if (v2.announcements && typeof v2.announcements === 'object') {
+            try {
+              if (Array.isArray(v2.announcements.dismissedIds)) {
+                localStorage.setItem(
+                  DISMISSED_STORAGE_KEY,
+                  JSON.stringify(
+                    v2.announcements.dismissedIds.filter((x): x is number => typeof x === 'number'),
+                  ),
+                )
+              }
+              if (Array.isArray(v2.announcements.seenSingleIds)) {
+                localStorage.setItem(
+                  SEEN_SINGLE_STORAGE_KEY,
+                  JSON.stringify(
+                    v2.announcements.seenSingleIds.filter((x): x is number => typeof x === 'number'),
+                  ),
+                )
+              }
+              if (typeof v2.announcements.lastSeenVersion === 'string') {
+                localStorage.setItem(LAST_SEEN_VERSION_KEY, v2.announcements.lastSeenVersion)
+              }
+              window.dispatchEvent(new CustomEvent('iett:announcements-reset'))
+              window.dispatchEvent(new CustomEvent('iett:version-banner-reset'))
+            } catch { /* storage blocked */ }
+          }
+
+          if (nextSettings) {
+            saveSettings(nextSettings)
+          }
+
+          let versionNotice: string | undefined
+          if (v2.metadata?.appVersion && v2.metadata.appVersion !== currentAppVersion) {
+            versionNotice = i18n.t('settings.importVersionMigrated', {
+              fromVersion: v2.metadata.appVersion,
+              toVersion: currentAppVersion,
+              defaultValue:
+                'v{{fromVersion}} sürümünden alınan yedek başarıyla v{{toVersion}} sürümüne uyarlandı.',
+            })
+          }
+
+          return {
+            success: true,
+            versionNotice,
+            counts: {
+              pinned: coerced.pinnedStops.length,
+              favStops: coerced.favStops.length,
+              favRoutes: coerced.favRoutes.length,
+              recents: Array.isArray(v2.searchHistory) ? v2.searchHistory.length : 0,
+            },
+          }
         }
 
-        let versionNotice: string | undefined
-        if (v2.metadata?.appVersion && v2.metadata.appVersion !== currentAppVersion) {
-          versionNotice = i18n.t('settings.importVersionMigrated', {
-            fromVersion: v2.metadata.appVersion,
-            toVersion: currentAppVersion,
-            defaultValue:
-              'v{{fromVersion}} sürümünden alınan yedek başarıyla v{{toVersion}} sürümüne uyarlandı.',
-          })
+        // Backward Compatibility: Schema v1
+        if ('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed) {
+          const coerced: UserPrefs = { ...coercePrefs(parsed), onboardingCompleted: true }
+          if (isCancelled()) {
+            return { success: false, cancelled: true }
+          }
+          patch(() => coerced)
+          if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
+            const converted: Favorite[] = [
+              ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
+              ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
+            ]
+            try {
+              localStorage.setItem('iett_favorites', JSON.stringify(converted))
+            } catch { /* storage blocked */ }
+          }
+          return {
+            success: true,
+            versionNotice: i18n.t('settings.importV1Migrated', {
+              defaultValue:
+                'Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.',
+            }),
+            counts: {
+              pinned: coerced.pinnedStops.length,
+              favStops: coerced.favStops.length,
+              favRoutes: coerced.favRoutes.length,
+              recents: getRecent().length,
+            },
+          }
         }
 
         return {
-          success: true,
-          versionNotice,
-          counts: {
-            pinned: coerced.pinnedStops.length,
-            favStops: coerced.favStops.length,
-            favRoutes: coerced.favRoutes.length,
-            recents: Array.isArray(v2.searchHistory) ? v2.searchHistory.length : 0,
-          },
-        }
-      }
-
-      // Backward Compatibility: Schema v1
-      if ('pinnedStops' in parsed || 'favStops' in parsed || 'favRoutes' in parsed) {
-        const coerced: UserPrefs = { ...coercePrefs(parsed), onboardingCompleted: true }
-        patch(() => coerced)
-        // Synthesize iett_favorites from v1 favStops/favRoutes
-        if (coerced.favStops.length > 0 || coerced.favRoutes.length > 0) {
-          const converted: Favorite[] = [
-            ...coerced.favStops.map((s) => ({ kind: 'stop' as const, dcode: s.dcode, name: s.name })),
-            ...coerced.favRoutes.map((r) => ({ kind: 'route' as const, hat_kodu: r, name: r })),
-          ]
-          try {
-            localStorage.setItem('iett_favorites', JSON.stringify(converted))
-          } catch { /* storage blocked */ }
-        }
-        return {
-          success: true,
-          versionNotice: i18n.t('settings.importV1Migrated', {
-            defaultValue:
-              'Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.',
+          success: false,
+          error: i18n.t('settings.importUnknownFormat', {
+            defaultValue: 'Bilinmeyen veya desteklenmeyen yedek formatı.',
           }),
-          counts: {
-            pinned: coerced.pinnedStops.length,
-            favStops: coerced.favStops.length,
-            favRoutes: coerced.favRoutes.length,
-            recents: getRecent().length,
-          },
+        }
+      } catch {
+        if (isCancelled()) {
+          return { success: false, cancelled: true }
+        }
+        return {
+          success: false,
+          error: i18n.t('settings.importInvalidJson', {
+            defaultValue: 'Dosya içeriği geçerli bir JSON değil.',
+          }),
         }
       }
-
-      return {
-        success: false,
-        error: i18n.t('settings.importUnknownFormat', {
-          defaultValue: 'Bilinmeyen veya desteklenmeyen yedek formatı.',
-        }),
-      }
-    } catch {
-      return {
-        success: false,
-        error: i18n.t('settings.importInvalidJson', {
-          defaultValue: 'Dosya içeriği geçerli bir JSON değil.',
-        }),
-      }
-    }
-  }, [patch])
+    },
+    [patch],
+  )
 
   // Backward-compatible wrappers for exportPrefs and importPrefs
   const exportPrefs = useCallback(() => {

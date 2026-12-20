@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
 import AppLogo from '@/components/AppLogo'
+import { setOnboardingPendingFlag } from '@/utils/startupFootprint'
 
 interface WelcomeOnboardingModalProps {
   onGrantGps: () => void
@@ -63,7 +64,7 @@ export default function WelcomeOnboardingModal({
     Math.floor(Math.random() * HEADER_VARIANT_COUNT),
   )
 
-  const primaryBtnRef = useRef<HTMLButtonElement>(null)
+  const step1HeadingRef = useRef<HTMLHeadingElement>(null)
   const step2HeadingRef = useRef<HTMLHeadingElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
   const previouslyFocused = useRef<Element | null>(null)
@@ -71,8 +72,17 @@ export default function WelcomeOnboardingModal({
   const gpsReqIdRef = useRef(0)
   const didNavigateBackRef = useRef(false)
 
+  // Persist explicit pending-onboarding marker on initial first-visit onboarding (not Settings replay)
+  // so interrupted onboarding cannot be misclassified as a returning user on reload.
+  useEffect(() => {
+    if (!onDismiss) {
+      setOnboardingPendingFlag(true)
+    }
+  }, [onDismiss])
+
   // Fetch live fleet count for Step 1 copy, flooring at 6957
   useEffect(() => {
+    if (!api.fleet?.meta) return
     const controller = new AbortController()
     api.fleet
       .meta({ signal: controller.signal })
@@ -91,7 +101,7 @@ export default function WelcomeOnboardingModal({
   useEffect(() => {
     isMountedRef.current = true
     previouslyFocused.current = document.activeElement
-    primaryBtnRef.current?.focus()
+    step1HeadingRef.current?.focus()
     return () => {
       isMountedRef.current = false
       gpsReqIdRef.current += 1
@@ -109,7 +119,7 @@ export default function WelcomeOnboardingModal({
       step2HeadingRef.current?.focus()
     } else if (didNavigateBackRef.current) {
       didNavigateBackRef.current = false
-      primaryBtnRef.current?.focus()
+      step1HeadingRef.current?.focus()
     }
   }, [step])
 
@@ -249,8 +259,10 @@ export default function WelcomeOnboardingModal({
           <>
             <div>
               <h2
+                ref={step1HeadingRef}
+                tabIndex={-1}
                 id="welcome-onboarding-title"
-                className="text-lg font-bold text-text-primary leading-snug"
+                className="text-lg font-bold text-text-primary leading-snug focus:outline-none"
               >
                 {headerCopy.title}
               </h2>
@@ -294,7 +306,6 @@ export default function WelcomeOnboardingModal({
 
             <div className="pt-1">
               <button
-                ref={primaryBtnRef}
                 type="button"
                 data-testid="onboarding-continue-btn"
                 onClick={() => setStep(2)}

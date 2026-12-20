@@ -224,6 +224,8 @@
     "dpadNextPin": "Sonraki Nokta",
     "dpadSelectPin": "Seç",
     "dpadHint": "Ok tuşları: kaydır · +/-: yakınlaştır · Enter: seç · Esc: çık",
+    "dpadToolbarMode": "Harita araçları",
+    "dpadPanMode": "Kaydır",
     "dpadPickMode": "Ok Tuşlarıyla Konum Seç",
     "dpadConfirmCenter": "Ortadaki Noktayı Seç",
     "dpadPickHint": "Haritayı ok tuşlarıyla kaydırıp Enter ile merkezdeki noktayı seçin (Esc: çık)",
@@ -377,7 +379,10 @@
     "importV1Migrated": "Eski sürüm (v1) yedeği başarıyla içe aktarıldı. Arama geçmişi ve tema tercihleri korundu.",
     "importUnknownFormat": "Bilinmeyen veya desteklenmeyen yedek formatı.",
     "importInvalidJson": "Dosya içeriği geçerli bir JSON değil.",
-    "importFailed": "İçe aktarma başarısız oldu"
+    "importFailed": "İçe aktarma başarısız oldu",
+    "apiBaseInvalid": "Geçerli bir http(s) adresi veya / ile başlayan göreli yol girin (boş = aynı origin).",
+    "nearbyRadiusRange": "100 ile 3000 metre arasında bir değer girin.",
+    "nearbyMaxRange": "5 ile 50 arasında bir değer girin."
   },
   "embed": {
     "poweredBy": "iett-pwa",

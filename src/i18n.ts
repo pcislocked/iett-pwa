@@ -6,6 +6,19 @@ import en from '../public/locales/en.json'
 import ku from '../public/locales/ku.json'
 
 const LANG_STORAGE_KEY = 'iett-pwa-lang'
+const SUPPORTED_LANGS = new Set(['tr', 'en', 'ku'])
+
+let sessionOverrideDepth = 0
+let suppressStoragePersist = false
+
+function readStoredLanguage(): string | null {
+  try {
+    const raw = localStorage.getItem(LANG_STORAGE_KEY)?.trim().toLowerCase()
+    return raw && SUPPORTED_LANGS.has(raw) ? raw : null
+  } catch {
+    return null
+  }
+}
 
 if (!i18n.isInitialized) {
   void i18n
@@ -21,7 +34,8 @@ if (!i18n.isInitialized) {
       fallbackLng: 'tr',
       detection: {
         order: ['localStorage', 'navigator'],
-        caches: ['localStorage'],
+        // Persist manually in languageChanged listener so session-only overrides never touch localStorage
+        caches: [],
         lookupLocalStorage: LANG_STORAGE_KEY,
       },
       interpolation: {
@@ -35,44 +49,42 @@ i18n.on('languageChanged', (lng) => {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lng
   }
+  if (sessionOverrideDepth === 0 && !suppressStoragePersist && SUPPORTED_LANGS.has(lng)) {
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lng)
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
+  }
 })
 
 /**
  * Temporarily switch UI language for embed/kiosk URL overrides (`?lang=...`)
- * without persisting the override into `localStorage`. Returns a cleanup
- * function that restores the previous language and storage state on exit.
+ * without ever writing to `localStorage`. On cleanup, reads the latest stored
+ * language (preserving concurrent changes made in other tabs) without clobbering storage.
  */
 export function applySessionLanguageOverride(lang: 'tr' | 'en' | 'ku'): () => void {
   const prevLang = i18n.language || 'tr'
-  let prevSaved: string | null = null
-  try {
-    prevSaved = localStorage.getItem(LANG_STORAGE_KEY)
-  } catch {
-    // Ignore storage access errors in restricted contexts
-  }
-
-  const restoreStorage = () => {
-    try {
-      if (prevSaved !== null) {
-        localStorage.setItem(LANG_STORAGE_KEY, prevSaved)
-      } else {
-        localStorage.removeItem(LANG_STORAGE_KEY)
-      }
-    } catch {
-      // Ignore storage access errors
-    }
-  }
+  sessionOverrideDepth += 1
 
   if (i18n.language !== lang) {
-    void i18n.changeLanguage(lang).finally(restoreStorage)
-    restoreStorage()
+    void i18n.changeLanguage(lang)
   }
 
+  let cleaned = false
   return () => {
-    if (i18n.language !== prevLang) {
-      void i18n.changeLanguage(prevLang).finally(restoreStorage)
+    if (cleaned) return
+    cleaned = true
+    sessionOverrideDepth = Math.max(0, sessionOverrideDepth - 1)
+    if (sessionOverrideDepth === 0) {
+      const targetLang = readStoredLanguage() ?? prevLang
+      if (i18n.language !== targetLang) {
+        suppressStoragePersist = true
+        void i18n.changeLanguage(targetLang).finally(() => {
+          suppressStoragePersist = false
+        })
+      }
     }
-    restoreStorage()
   }
 }
 

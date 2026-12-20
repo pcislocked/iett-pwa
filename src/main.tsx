@@ -1,3 +1,5 @@
+// Must run FIRST before ./i18n and applyTheme write default storage keys
+import './utils/startupFootprint'
 import React, { Suspense } from 'react'
 import './i18n'
 import ReactDOM from 'react-dom/client'

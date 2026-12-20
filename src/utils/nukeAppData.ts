@@ -1,4 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
+import { resetPreBootstrapFootprint } from '@/utils/startupFootprint'
+
+export const APP_RESET_EVENT = 'iett:app-reset'
+export const APP_RESET_CHANNEL = 'iett-pwa-reset'
 
 const APP_LOCAL_STORAGE_KEYS = new Set<string>([
   'iett-prefs',
@@ -7,6 +11,7 @@ const APP_LOCAL_STORAGE_KEYS = new Set<string>([
   'iett_recent',
   'iett-pwa-theme',
   'iett-pwa-lang',
+  'iett-onboarding-pending',
   'iett-install-dismissed',
   'iett_dismissed_pwa_announcements',
   'iett_seen_single_pwa_announcements',
@@ -37,6 +42,9 @@ const APP_RUNTIME_CACHE_NAMES = new Set<string>([
 ])
 
 const APP_RUNTIME_CACHE_PREFIXES = ['iett-', 'iett_'] as const
+
+const WORKBOX_EXPIRATION_DB = 'workbox-expiration'
+const WORKBOX_EXPIRATION_STORE = 'cache-entries'
 
 export function isAppOwnedLocalStorageKey(key: string): boolean {
   return (
@@ -87,9 +95,111 @@ async function clearAppOwnedRuntimeCaches(): Promise<void> {
 }
 
 /**
+ * Surgically purge ONLY app-owned cache entries from Workbox's `workbox-expiration`
+ * IndexedDB store (which retains full request URLs including historical coordinates),
+ * leaving unrelated same-origin cache entries untouched.
+ */
+export async function clearAppOwnedWorkboxExpirationMetadata(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return
+  try {
+    // Avoid creating an empty DB when indexedDB.databases() tells us it doesn't exist
+    if (typeof indexedDB.databases === 'function') {
+      const existing = await indexedDB.databases()
+      if (!existing.some((info) => info.name === WORKBOX_EXPIRATION_DB)) {
+        return
+      }
+    }
+
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const done = () => {
+        if (!settled) {
+          settled = true
+          resolve()
+        }
+      }
+      try {
+        const req = indexedDB.open(WORKBOX_EXPIRATION_DB)
+        req.onerror = () => done()
+        req.onblocked = () => done()
+        req.onsuccess = () => {
+          const db = req.result
+          try {
+            if (!db.objectStoreNames.contains(WORKBOX_EXPIRATION_STORE)) {
+              db.close()
+              done()
+              return
+            }
+            const tx = db.transaction(WORKBOX_EXPIRATION_STORE, 'readwrite')
+            const store = tx.objectStore(WORKBOX_EXPIRATION_STORE)
+            const cursorReq = store.openCursor()
+            cursorReq.onsuccess = () => {
+              const cursor = cursorReq.result
+              if (!cursor) return
+              const val = cursor.value as { cacheName?: unknown } | undefined
+              if (typeof val?.cacheName === 'string' && isAppOwnedRuntimeCache(val.cacheName)) {
+                cursor.delete()
+              }
+              cursor.continue()
+            }
+            cursorReq.onerror = () => {
+              // Ignore cursor errors; tx.oncomplete/onerror will settle
+            }
+            tx.oncomplete = () => {
+              db.close()
+              done()
+            }
+            tx.onerror = () => {
+              db.close()
+              done()
+            }
+            tx.onabort = () => {
+              db.close()
+              done()
+            }
+          } catch {
+            try {
+              db.close()
+            } catch {
+              // ignore
+            }
+            done()
+          }
+        }
+      } catch {
+        done()
+      }
+    })
+  } catch {
+    // Ignore IndexedDB errors in restricted contexts
+  }
+}
+
+function broadcastAppReset(): void {
+  resetPreBootstrapFootprint()
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(APP_RESET_EVENT))
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const channel = new BroadcastChannel(APP_RESET_CHANNEL)
+      channel.postMessage({ type: 'reset', ts: Date.now() })
+      channel.close()
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/**
  * Wipe ONLY iett-pwa-owned local state (localStorage keys, sessionStorage keys,
- * React Query cache, and named runtime Cache Storage entries) so unrelated apps
- * hosted on the same origin remain untouched.
+ * React Query cache, named runtime Cache Storage entries, and app-owned Workbox
+ * IndexedDB expiration metadata) so unrelated apps hosted on the same origin
+ * remain untouched, and notify all open tabs/hooks to clear in-memory state.
  */
 export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
   try {
@@ -118,6 +228,9 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
     // Ignore storage access errors in restricted contexts
   }
 
+  // Notify in-memory hooks in this tab and other tabs immediately after storage wipe
+  broadcastAppReset()
+
   try {
     queryClient?.clear()
   } catch {
@@ -125,7 +238,10 @@ export async function nukeAllAppData(queryClient?: QueryClient): Promise<void> {
   }
 
   try {
-    await clearAppOwnedRuntimeCaches()
+    await Promise.all([
+      clearAppOwnedRuntimeCaches(),
+      clearAppOwnedWorkboxExpirationMetadata(),
+    ])
   } catch {
     // Ignore cache storage errors
   }

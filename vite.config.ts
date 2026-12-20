@@ -123,6 +123,7 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         skipWaiting: true,
+        navigateFallbackDenylist: [/^\/embed(?:\/|$)/],
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: ['**/runtime-config.js'],
         cleanupOutdatedCaches: true,
@@ -136,8 +137,23 @@ export default defineConfig({
             handler: 'NetworkOnly',
           },
           {
+            // Never cache coordinate-bearing API requests in Cache Storage or Workbox IndexedDB
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/v1/') && !url.pathname.startsWith('/v1/arac/'),
+              url.pathname.startsWith('/v1/stops/nearby') ||
+              (url.pathname.startsWith('/v1/') &&
+                (url.searchParams.has('lat') ||
+                  url.searchParams.has('lon') ||
+                  url.searchParams.has('lng'))),
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/v1/') &&
+              !url.pathname.startsWith('/v1/arac/') &&
+              !url.pathname.startsWith('/v1/stops/nearby') &&
+              !url.searchParams.has('lat') &&
+              !url.searchParams.has('lon') &&
+              !url.searchParams.has('lng'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'iett-api',
