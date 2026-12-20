@@ -9,7 +9,7 @@ export default function AracQueryPage() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
-  const [suggestions, setSuggestions] = useState<Array<{ kapino: string; plate?: string; source: 'local' | 'remote' }>>([])
+  const [suggestions, setSuggestions] = useState<Array<{ kapino: string; plate?: string; source: 'local' | 'arac' | 'cache' }>>([])
 
   const { data: fleet } = useFleet()
 
@@ -21,7 +21,7 @@ export default function AracQueryPage() {
       return
     }
 
-    let results: Array<{ kapino: string; plate?: string; source: 'local' | 'remote' }> = []
+    let results: Array<{ kapino: string; plate?: string; source: 'local' | 'arac' | 'cache' }> = []
     
     if (fleet) {
       // Find in local fleet first. Dash- and space-agnostic matching for kapino and plate
@@ -42,7 +42,13 @@ export default function AracQueryPage() {
       const timer = setTimeout(() => {
         api.arac.suggest(term, { signal: controller.signal }).then(remote => {
           if (!active) return
-          setSuggestions(remote.map(r => ({ kapino: r.doorNumber, plate: r.plate, source: 'remote' })))
+          setSuggestions(
+            remote.map(r => ({
+              kapino: r.doorNumber,
+              plate: r.plate,
+              source: r.source === 'cache' ? 'cache' : 'arac',
+            }))
+          )
         }).catch(e => {
           if (e instanceof Error && e.name === 'AbortError') return
           console.error(e)
@@ -110,7 +116,7 @@ export default function AracQueryPage() {
             type="submit"
             className="w-full bg-brand-500 text-black font-extrabold py-4 rounded-xl active:scale-95 transition-transform text-lg mt-2"
           >
-            Sorgula
+            {t('arac.querySubmit', { defaultValue: 'Sorgula' })}
           </button>
         </form>
 
@@ -140,8 +146,20 @@ export default function AracQueryPage() {
                     </svg>
                     {s.source === 'local' ? (
                       <span className="text-[9px] px-1.5 py-0.5 rounded-sm bg-green-500/20 text-green-400 font-bold uppercase tracking-wider">{t('arac.live', { defaultValue: 'Canlı' })}</span>
+                    ) : s.source === 'cache' ? (
+                      <span
+                        title={t('arac.sourceCacheTooltip', { defaultValue: 'Sunucu yerel kayıt önbelleği' })}
+                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-slate-500/20 text-text-secondary font-bold uppercase tracking-wider"
+                      >
+                        {t('arac.sourceCache', { defaultValue: 'Kayıtlı' })}
+                      </span>
                     ) : (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-400 font-bold uppercase tracking-wider">{t('arac.remote', { defaultValue: 'Uzak' })}</span>
+                      <span
+                        title={t('arac.sourceAracTooltip', { defaultValue: 'arac.iett.gov.tr canlı araç listesi' })}
+                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-400 font-bold uppercase tracking-wider"
+                      >
+                        {t('arac.sourceArac', { defaultValue: 'ARAC' })}
+                      </span>
                     )}
                   </div>
                 </button>

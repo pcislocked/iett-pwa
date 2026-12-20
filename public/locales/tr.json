@@ -31,7 +31,10 @@
     "new": "Yeni",
     "live": "Canlı",
     "select": "Seç",
-    "iettBadge": "İETT"
+    "iettBadge": "İETT",
+    "minutes": "dk",
+    "loadingStops": "Duraklar yükleniyor",
+    "reset": "Sıfırla"
   },
   "nav": {
     "map": "Harita",
@@ -85,6 +88,8 @@
     "timestampDescIett": "Ara sunucumuzun İETT resmi altyapısından veriyi çekip önbelleğe (cache) kaydettiği zamandır. Sunucu yükünü ve İETT servislerini korumak için veriler kısa süreli önbelleğe alınır.",
     "gpsTimeDesc": "Durağa yaklaşan canlı araçların GPS donanımlarından aktarılan saatler arasından en güncel olanıdır.",
     "gpsTimeNoBusesNote": "Şu anda durağa yaklaşan canlı konum bilgili araç bulunmadığı için bu değer boş görünebilir.",
+    "gpsTimeDescVehicle": "Bu aracın GPS donanımından aktarılan en son konum saatidir.",
+    "gpsTimeNoVehicleNote": "Bu araçtan henüz canlı GPS zaman damgası alınamadığı için bu değer boş görünebilir.",
     "timestampLagWarning": "Zaman damgaları arasında fark büyüyorsa, İETT sistemlerinde genel bir gecikme yaşanıyor demektir.",
     "clientNodeSub": "Bu uygulama",
     "serverNodeSub": "Ara sunucu",
@@ -118,7 +123,17 @@
     "releaseToExpandMap": "Tam ekran harita için bırak",
     "addFavorite": "Favorilere Ekle",
     "removeFavorite": "Favorilerden Çıkar",
-    "forceRefresh": "Zorla Yenile"
+    "kioskLastUpdate": "Son Güncelleme: {{time}}",
+    "kioskAnnouncementCount": "Duyuru ({{current}}/{{total}})",
+    "district": "İlçe",
+    "infoError": "Bilgi alınamadı.",
+    "noDataForRoute": "{{route}} hattı için veri yok",
+    "physicalStatus": "Fiziki Durum",
+    "smartStatus": "Akıllı Durak",
+    "stopCode": "Durak Kodu",
+    "stopDirection": "Yön",
+    "stopLocation": "Konum",
+    "stopName": "Ad"
   },
   "routes": {
     "title": "Hat",
@@ -149,7 +164,14 @@
     "directionG": "Gidiş",
     "directionD": "Dönüş",
     "tabs": "Sekmeler",
-    "daySelect": "Gün seçimi"
+    "daySelect": "Gün seçimi",
+    "busHere": "Otobüs burada",
+    "directionSelect": "Yön seçimi",
+    "duration": "Sefer Süresi",
+    "footnotes": "Notlar (Yan Seferler)",
+    "infoError": "Bilgi alınamadı.",
+    "tariff": "Tarife",
+    "type": "Hat Tipi"
   },
   "map": {
     "searchPlaceholder": "Hat kodu ara (örn: 500T, 14M)…",
@@ -198,7 +220,9 @@
     "openStop": "Durağı Aç",
     "upcomingBuses": "Yaklaşan Araçlar",
     "noUpcomingBuses": "Şu an yaklaşan araç görünmüyor",
-    "stopPreview": "Durak Önizleme"
+    "stopPreview": "Durak Önizleme",
+    "showFleet": "🚌 Filoyu Göster",
+    "yourLocation": "Konumunuz"
   },
   "fleet": {
     "lastRoute": "Son: {{code}}",
@@ -241,7 +265,7 @@
     "locationEnable": "Konumu Etkinleştir",
     "announcementsSection": "Duyurular ve Bildirimler",
     "resetHiddenAnnouncements": "Gizlenen Duyuruları Sıfırla",
-    "resetHiddenAnnouncementsDesc": "Kapatılan uygulama duyurularını ve sürüm güncelleme bildirimini yeniden görünür yapar.",
+    "resetHiddenAnnouncementsDesc": "Kapatılan uygulama duyurularını yeniden görünür yapar.",
     "resetOk": "✓ Sıfırlandı",
     "dataBackup": "Veri Yedekleme",
     "exportData": "Ayarları Dışa Aktar",
@@ -335,7 +359,8 @@
     "resetToGps": "GPS Konumuna Dön",
     "temporaryLocation": "Tek Seferlik Konum",
     "closeModal": "Kapat",
-    "selectThisPoint": "Bu Noktayı Seç"
+    "selectThisPoint": "Bu Noktayı Seç",
+    "mockLocationError": "Konum izni reddedildi · Sahte konum"
   },
   "search": {
     "placeholder": "Hat kodu, durak adı veya numara...",
@@ -410,6 +435,15 @@
     "results": "Sonuçlar",
     "live": "Canlı",
     "remote": "Uzak",
+    "active": "Aktif",
+    "autoCaptchaFailed": "Otomatik doğrulama başarısız oldu, lütfen manuel girin.",
+    "queryPlaceholder": "Örn: O-3124, K-1234...",
+    "querySubmit": "Sorgula",
+    "rateLimitError": "İETT sistemi şu an çok yoğun. Lütfen biraz bekleyip tekrar deneyin. (429)",
+    "sourceArac": "ARAC",
+    "sourceCache": "Kayıtlı",
+    "sourceAracTooltip": "arac.iett.gov.tr canlı araç listesi",
+    "sourceCacheTooltip": "Sunucu yerel kayıt önbelleği",
     "captchaFailed": "Captcha doğrulanamadı: {{error}}",
     "iettServerDown": "İETT kaynaklı hata: \"{{msg}}\"",
     "iettServerDownDefault": "İETT sunucusunda geçici bir arıza/kesinti yaşanıyor."
@@ -452,7 +486,9 @@
     "announcements": "Duyurular & Uyarılar",
     "announcementsDesc": "Resmi duyurular, güzergah ve tarife bilgileri",
     "fareTariffLink": "Toplu Ulaşım Ücret Tarifesi",
-    "fareTariffDesc": "Güncel bilet, abonman ve aktarma ücretleri"
+    "fareTariffDesc": "Güncel bilet, abonman ve aktarma ücretleri",
+    "noNearby": "Durak Bulunamadı",
+    "noNearbyDesc": "Bulunduğunuz konuma yakın İETT durağı yok."
   },
   "announcements": {
     "title": "İETT Duyuruları & Uyarılar",
@@ -481,7 +517,8 @@
     "changelogDesc": "Uygulama güncellemeleri ve sürüm notları",
     "sectionServiceAlerts": "Sefer Uyarıları",
     "sectionRecentOfficial": "Son İETT Duyuruları",
-    "sectionResources": "Kaynaklar"
+    "sectionResources": "Kaynaklar",
+    "tabsLabel": "Duyuru sekmeleri"
   },
   "pinned": {
     "remove": "Kaldır",

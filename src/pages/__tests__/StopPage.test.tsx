@@ -364,4 +364,34 @@ describe('StopPage Announcements', () => {
     expect(ctaWrapper?.className).toContain('pb-6-safe')
     expect(ctaWrapper?.className).not.toContain('safe-area-pb')
   })
+
+  it('shows announcement error banner with retry button when stop announcements fail (BUG-5)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [],
+      headers: new Headers(),
+    })
+    vi.mocked(api.stops.announcements)
+      .mockRejectedValueOnce(new Error('502 Bad Gateway'))
+      .mockResolvedValueOnce([])
+
+    renderPage('1234')
+
+    const alert = await screen.findByTestId('stop-announcements-error')
+    expect(alert).toBeInTheDocument()
+    expect(screen.queryByText(/Aktif duyuru yok/i)).not.toBeInTheDocument()
+
+    const retryBtn = screen.getByRole('button', { name: /Tekrar Dene/i })
+    fireEvent.click(retryBtn)
+
+    await waitFor(() => {
+      expect(api.stops.announcements).toHaveBeenCalledTimes(2)
+    })
+    expect(await screen.findByText(/Aktif duyuru yok/i)).toBeInTheDocument()
+  })
 })

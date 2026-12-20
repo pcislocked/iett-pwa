@@ -25,11 +25,11 @@ describe('SettingsPage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('resets hidden announcements and version banner when button is clicked', () => {
+  it('resets hidden announcements without rewinding the version banner (BUG-1)', () => {
     vi.stubGlobal('__APP_VERSION__', '1.0.0')
     localStorage.setItem(DISMISSED_STORAGE_KEY, JSON.stringify([1, 2]))
     localStorage.setItem(SEEN_SINGLE_STORAGE_KEY, JSON.stringify([3]))
-    localStorage.setItem(LAST_SEEN_VERSION_KEY, '0.4.12')
+    localStorage.setItem(LAST_SEEN_VERSION_KEY, '1.0.0')
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -47,7 +47,7 @@ describe('SettingsPage', () => {
 
     expect(localStorage.getItem(DISMISSED_STORAGE_KEY)).toBeNull()
     expect(localStorage.getItem(SEEN_SINGLE_STORAGE_KEY)).toBeNull()
-    expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe('0.4.12')
+    expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe('1.0.0')
     expect(screen.getByText('✓ Sıfırlandı')).toBeInTheDocument()
 
     vi.unstubAllGlobals()

@@ -31,13 +31,14 @@ async function fetchDeployedVersion(): Promise<string | null> {
   }
 }
 
-export async function clearOriginCaches(): Promise<void> {
+export async function clearOriginCaches(options?: { includePrecache?: boolean }): Promise<void> {
   if (!('caches' in window)) return
+  const includePrecache = options?.includePrecache === true
   try {
     const keys = await caches.keys()
     await Promise.all(
       keys
-        .filter((key) => !key.startsWith('workbox-precache'))
+        .filter((key) => includePrecache || !key.startsWith('workbox-precache'))
         .map((key) => caches.delete(key)),
     )
   } catch {
@@ -60,9 +61,38 @@ export function cleanupReloadQueryParams(): void {
   }
 }
 
-async function refreshServiceWorkers(options?: { activateWaiting?: boolean }): Promise<void> {
-  if (!('serviceWorker' in navigator)) return
+const SW_ACTIVATE_TIMEOUT_MS = 4_000
+
+function waitForWorkerActivated(worker: ServiceWorker, timeoutMs: number): Promise<boolean> {
+  if (worker.state === 'activated') return Promise.resolve(true)
+  if (worker.state === 'redundant') return Promise.resolve(false)
+
+  return new Promise<boolean>((resolve) => {
+    let settled = false
+    const finish = (activated: boolean) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timerId)
+      worker.removeEventListener('statechange', onStateChange)
+      resolve(activated)
+    }
+    const onStateChange = () => {
+      if (worker.state === 'activated') finish(true)
+      else if (worker.state === 'redundant') finish(false)
+    }
+    const timerId = window.setTimeout(() => finish(false), timeoutMs)
+    worker.addEventListener('statechange', onStateChange)
+  })
+}
+
+async function refreshServiceWorkers(options?: {
+  activateWaiting?: boolean
+  waitForActivation?: boolean
+}): Promise<boolean> {
+  if (!('serviceWorker' in navigator)) return false
   const activateWaiting = options?.activateWaiting === true
+  const waitForActivation = options?.waitForActivation === true
+  let activatedAny = false
   try {
     const registrations = await navigator.serviceWorker.getRegistrations()
     await Promise.all(
@@ -73,14 +103,34 @@ async function refreshServiceWorkers(options?: { activateWaiting?: boolean }): P
           // Ignore single registration update failure.
         }
 
+        const pendingWorker = registration.waiting ?? registration.installing
+        if (!pendingWorker) return
+
         if (activateWaiting) {
-          registration.waiting?.postMessage({ type: 'SKIP_WAITING' })
-          registration.installing?.postMessage({ type: 'SKIP_WAITING' })
+          pendingWorker.postMessage({ type: 'SKIP_WAITING' })
+        }
+
+        if (waitForActivation) {
+          const activated = await waitForWorkerActivated(pendingWorker, SW_ACTIVATE_TIMEOUT_MS)
+          if (activated) activatedAny = true
         }
       }),
     )
   } catch {
     // Ignore service worker API failures and still attempt reload.
+  }
+  return activatedAny
+}
+
+async function unregisterAllServiceWorkers(): Promise<void> {
+  if (!('serviceWorker' in navigator)) return
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations()
+    await Promise.all(
+      registrations.map((reg) => reg.unregister().catch(() => false)),
+    )
+  } catch {
+    // Ignore service worker API failures.
   }
 }
 
@@ -107,8 +157,21 @@ async function forceReloadForNewVersion(nextVersion: string): Promise<void> {
     }
   }
 
-  await clearOriginCaches()
-  await refreshServiceWorkers({ activateWaiting: true })
+  const activated = await refreshServiceWorkers({
+    activateWaiting: true,
+    waitForActivation: true,
+  })
+  // If a controlling SW did not transition to the newly deployed worker in time,
+  // Workbox's NavigationRoute would otherwise serve the stale precached index.html
+  // even across a cache-busted reload. Clear precache and unregister as a last resort.
+  const hasStaleController =
+    'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller)
+  if (!activated && hasStaleController) {
+    await unregisterAllServiceWorkers()
+    await clearOriginCaches({ includePrecache: true })
+  } else {
+    await clearOriginCaches()
+  }
 
   const nextUrl = new URL(window.location.href)
   nextUrl.searchParams.set('v', nextVersion)

@@ -415,7 +415,7 @@ function BusDetailSheet({
           <div className="flex flex-col items-center gap-0.5 min-w-0">
             <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.eta')}</p>
             <p className="text-sm sm:text-base font-bold text-text-primary flex items-center justify-center gap-1 whitespace-nowrap">
-              {arrival.eta_minutes !== null ? `${arrival.eta_minutes} dk` : arrival.eta_raw}
+              {arrival.eta_minutes !== null ? `${arrival.eta_minutes} ${t('common.min', { defaultValue: 'dk' })}` : arrival.eta_raw}
               {isMismatch && (
                 <span
                   role="img"
@@ -554,7 +554,7 @@ function EtaChip({
         compact ? 'text-[11px] px-2 py-0.5 min-w-[44px]' : 'text-xs px-2.5 py-1 min-w-[52px]'
       } ${chipCls} ${isMismatch ? 'ring-2 ring-warning' : ''}`}
     >
-      {minutes} dk
+      {minutes} {t('common.min', { defaultValue: 'dk' })}
       {isMismatch && (
         <span
           role="img"
@@ -1054,7 +1054,13 @@ export default function StopPage() {
     iconAnchor: [11, 11],
   }), [])
 
-  const { data: polledAnnouncements, isError: isAnnsError, isLoading: isAnnsLoading } = useQuery<RouteAnnouncement[]>({
+  const {
+    data: polledAnnouncements,
+    isError: isAnnsError,
+    isLoading: isAnnsLoading,
+    isFetching: isAnnsFetching,
+    refetch: refetchAnnouncements,
+  } = useQuery<RouteAnnouncement[]>({
     queryKey: ['stopAnnouncements', dcode],
     queryFn: async ({ signal }) => {
       if (!dcode) return []
@@ -1659,21 +1665,38 @@ export default function StopPage() {
           const arrivalsContent = (
             <div className={isCompactList ? 'px-2 pt-1.5 pb-3' : 'px-4 pt-2 pb-4'}>
           {/* Announcements Section */}
-          <div className="mb-2">
+          <div className="mb-2 space-y-2">
+            {isAnnsError && (
+              <div
+                role="alert"
+                data-testid="stop-announcements-error"
+                className="w-full card flex items-center justify-between gap-2 text-sm text-amber-400/90 font-medium border-amber-900/40 bg-amber-950/10"
+              >
+                <span>⚠️ {t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
+                {!isKiosk && (
+                  <button
+                    type="button"
+                    onClick={() => void refetchAnnouncements()}
+                    disabled={isAnnsFetching}
+                    className="shrink-0 px-2.5 py-1 text-xs font-semibold rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 disabled:opacity-50 transition-colors"
+                  >
+                    {t('common.retry', { defaultValue: 'Tekrar Dene' })}
+                  </button>
+                )}
+              </div>
+            )}
             {isAnnsLoading && polledAnnouncements === undefined ? (
               <div className="w-full card flex items-center justify-between text-sm text-text-muted font-medium cursor-default select-none">
                 <span className="flex items-center gap-1.5">
                   <span className="animate-spin text-xs">⌛</span> {t('stops.loadingAnnouncements', 'Duyurular yükleniyor...')}
                 </span>
               </div>
-            ) : isAnnsError && stopAnnouncements.length === 0 ? (
-              <div className="w-full card flex items-center justify-between text-sm text-amber-400/90 font-medium border-amber-900/40 bg-amber-950/10 cursor-default select-none">
-                <span>⚠️ {t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
-              </div>
             ) : stopAnnouncements.length === 0 ? (
-              <div className="w-full card flex items-center justify-between text-sm text-text-muted font-medium cursor-default select-none opacity-80">
-                <span>ℹ️ {t('stops.noAnnouncements', 'Aktif duyuru yok')}</span>
-              </div>
+              !isAnnsError ? (
+                <div className="w-full card flex items-center justify-between text-sm text-text-muted font-medium cursor-default select-none opacity-80">
+                  <span>ℹ️ {t('stops.noAnnouncements', 'Aktif duyuru yok')}</span>
+                </div>
+              ) : null
             ) : isKiosk ? (
               filteredAnnouncements.length > 0 ? (
                 <div className="w-full card border-amber-800/50 bg-amber-950/25 p-3 flex flex-col gap-1.5 select-none pointer-events-none">
@@ -1681,7 +1704,11 @@ export default function StopPage() {
                     <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                       <span>⚠️</span>
                       <span>
-                        Duyuru ({announcementIndex + 1}/{filteredAnnouncements.length})
+                        {t('stops.kioskAnnouncementCount', {
+                          current: announcementIndex + 1,
+                          total: filteredAnnouncements.length,
+                          defaultValue: `Duyuru (${announcementIndex + 1}/${filteredAnnouncements.length})`,
+                        })}
                       </span>
                       {filteredAnnouncements[announcementIndex]?.route_code && filteredAnnouncements[announcementIndex].route_code !== 'GENEL' && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40">

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
-import { ensureCurrentVersionStored, resetVersionBannerStorage } from '@/hooks/useVersionBanner'
+import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
@@ -149,7 +149,6 @@ export default function SettingsPage() {
   const handleResetHiddenAnnouncements = () => {
     triggerHaptic('success', prefs.hapticFeedback)
     resetDismissedPwaAnnouncements()
-    resetVersionBannerStorage()
     setResetAnnouncementsOk(true)
     if (resetAnnouncementsTimer.current) clearTimeout(resetAnnouncementsTimer.current)
     resetAnnouncementsTimer.current = setTimeout(() => {

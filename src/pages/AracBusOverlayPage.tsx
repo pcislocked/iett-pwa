@@ -629,6 +629,7 @@ export default function AracBusOverlayPage() {
       {showTimeInfoModal && (
         <TimestampInfoModal
           key="time-modal"
+          context="vehicle"
           onClose={() => setShowTimeInfoModal(false)}
           onForceRefresh={() => void startFlow(true)}
           lastUpdated={lastFetchTime ? new Date(lastFetchTime) : null}

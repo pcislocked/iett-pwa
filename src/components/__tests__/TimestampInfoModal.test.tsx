@@ -19,6 +19,8 @@ vi.mock('react-i18next', () => ({
         'stops.timestampDescIett': 'Sunucu önbellek zamanı.',
         'stops.gpsTimeDesc': 'GPS donanımlarından aktarılan saat.',
         'stops.gpsTimeNoBusesNote': 'Araç yok.',
+        'stops.gpsTimeDescVehicle': 'Bu aracın GPS donanımından aktarılan saat.',
+        'stops.gpsTimeNoVehicleNote': 'Bu araçtan GPS zamanı alınamadı.',
         'stops.timestampLagWarning': 'Gecikme uyarısı.',
         'stops.forceRefresh': 'Zorla Yenile',
         'common.close': 'Kapat',
@@ -127,5 +129,24 @@ describe('TimestampInfoModal', () => {
       fireEvent.click(screen.getByText('Kapat'))
     })
     expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses vehicle-specific GPS wording when context="vehicle" (BUG-2)', async () => {
+    await act(async () => {
+      render(
+        <TimestampInfoModal
+          context="vehicle"
+          onClose={vi.fn()}
+          onForceRefresh={vi.fn()}
+          lastUpdated={null}
+          iettUpdatedAt={null}
+          maxGpsTime={null}
+        />
+      )
+    })
+
+    expect(screen.getByText(/Bu aracın GPS donanımından aktarılan saat/)).toBeInTheDocument()
+    expect(screen.getByText(/Bu araçtan GPS zamanı alınamadı/)).toBeInTheDocument()
+    expect(screen.queryByText('Araç yok.')).not.toBeInTheDocument()
   })
 })

@@ -96,6 +96,10 @@ describe('Security & PWA Update Hardening', () => {
       expect(deletedKeys).toContain('iett-api')
       expect(deletedKeys).toContain('map-tiles-v2')
       expect(deletedKeys).not.toContain('workbox-precache-v2-https://iett.app/')
+
+      deletedKeys.length = 0
+      await clearOriginCaches({ includePrecache: true })
+      expect(deletedKeys).toContain('workbox-precache-v2-https://iett.app/')
     } finally {
       vi.unstubAllGlobals()
     }
