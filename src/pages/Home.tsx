@@ -125,6 +125,8 @@ function minutesToNextDeparture(schedule: ScheduledDeparture[], dayType: 'H' | '
 
 function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon: string }) {
   const navigate = useNavigate()
+  const { t } = useTranslation()
+  const minUnit = t('common.min', { defaultValue: 'dk' })
   const nowMs = useSharedRouteTickerNowMs()
   const { data, loading } = useRouteTickerData(code)
 
@@ -139,10 +141,10 @@ function RouteTickerRow({ code, name, icon }: { code: string; name: string; icon
 
     return dirs.map((dir) => {
       const mins = minutesToNextDeparture(schedule, dayType, dir, new Date(nowMs))
-      const eta = mins === null ? '--' : mins > 30 ? '30+' : `${mins}dk`
+      const eta = mins === null ? '--' : mins > 30 ? '30+' : `${mins}${minUnit}`
       return { dir, label: getDirectionLabel(dir, metadata, hasMetadata), eta, etaMinutes: mins }
     })
-  }, [data, nowMs])
+  }, [data, nowMs, minUnit])
 
   return (
     <button

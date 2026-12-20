@@ -211,19 +211,21 @@ function AppShell() {
   })
   const isKiosk = useKioskMode()
   const hideAppBar = useIsAppBarHidden()
-  const isIOS = isIOSDevice()
-  const isStandalone =
-    typeof window !== 'undefined' &&
+  const isInstalledIOS =
+    isIOSDevice() &&
     (window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
       (window.navigator as { standalone?: boolean } | undefined)?.standalone === true)
   return (
-    <div className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden">
+    <div
+      className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden"
+      data-ios-standalone={isInstalledIOS || undefined}
+    >
       <OrientationGuard />
-      {isIOS && isStandalone && (
+      {isInstalledIOS && (
         <div
           aria-hidden="true"
-          className="fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
-          style={{ height: 'env(safe-area-inset-top, 0px)' }}
+          className="ios-top-shield fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
         />
       )}
       <AnimatedMain />
@@ -236,12 +238,6 @@ function AppShell() {
 export default function App() {
   const bottomBarState = useBottomBarState()
   const { i18n } = useTranslation()
-
-  useEffect(() => {
-    if (isIOSDevice()) {
-      document.documentElement.setAttribute('data-ios', 'true')
-    }
-  }, [])
 
   useEffect(() => {
     document.documentElement.lang = i18n.language

@@ -80,4 +80,15 @@ describe('ArrivalCard', () => {
     const eta = screen.getByText('?')
     expect(eta).toHaveClass('eta-far')
   })
+
+  it('renders localized minute unit in English (BUG-4)', async () => {
+    const i18n = (await import('@/i18n')).default
+    await i18n.changeLanguage('en')
+    try {
+      render(<ArrivalCard arrival={makeArrival({ eta_minutes: 6 })} />)
+      expect(screen.getByText('6 min')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('tr')
+    }
+  })
 })

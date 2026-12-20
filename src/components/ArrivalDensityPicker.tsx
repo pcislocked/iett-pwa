@@ -30,6 +30,7 @@ export default function ArrivalDensityPicker({
   hapticFeedback = true,
 }: ArrivalDensityPickerProps) {
   const { t } = useTranslation()
+  const minUnit = t('common.min', { defaultValue: 'dk' })
 
   const select = (next: ArrivalListDensity) => {
     if (next !== value) {
@@ -69,8 +70,8 @@ export default function ArrivalDensityPicker({
         >
           <div className="h-24 flex flex-col justify-center gap-2 overflow-hidden" aria-hidden="true">
             {[
-              { code: '500T', color: 'bg-emerald-600', eta: '1 dk', etaCls: 'bg-red-500 text-white' },
-              { code: '15F', color: 'bg-amber-500', eta: '6 dk', etaCls: 'bg-orange-500 text-white' },
+              { code: '500T', color: 'bg-emerald-600', eta: `1 ${minUnit}`, etaCls: 'bg-red-500 text-white' },
+              { code: '15F', color: 'bg-amber-500', eta: `6 ${minUnit}`, etaCls: 'bg-orange-500 text-white' },
             ].map((row) => (
               <div
                 key={row.code}
@@ -113,9 +114,9 @@ export default function ArrivalDensityPicker({
         >
           <div className="h-24 flex flex-col justify-center gap-1 overflow-hidden" aria-hidden="true">
             {[
-              { code: '97', color: 'bg-emerald-600', eta: '1dk', etaCls: 'bg-red-500 text-white' },
-              { code: '19F', color: 'bg-amber-500', eta: '4dk', etaCls: 'bg-red-500 text-white' },
-              { code: '41AT', color: 'bg-sky-500', eta: '31dk', etaCls: 'bg-emerald-500 text-white' },
+              { code: '97', color: 'bg-emerald-600', eta: `1${minUnit}`, etaCls: 'bg-red-500 text-white' },
+              { code: '19F', color: 'bg-amber-500', eta: `4${minUnit}`, etaCls: 'bg-red-500 text-white' },
+              { code: '41AT', color: 'bg-sky-500', eta: `31${minUnit}`, etaCls: 'bg-emerald-500 text-white' },
             ].map((row) => (
               <div
                 key={row.code}

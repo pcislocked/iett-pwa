@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { sanitizeApiBase, loadSettings, SETTINGS_KEY } from '@/utils/settings'
-import { cleanupReloadQueryParams, clearOriginCaches } from '@/utils/appUpdate'
+import { cleanupReloadQueryParams, clearOriginCaches, forceReloadForNewVersion } from '@/utils/appUpdate'
 
 describe('Security & PWA Update Hardening', () => {
   beforeEach(() => {
@@ -96,7 +96,188 @@ describe('Security & PWA Update Hardening', () => {
       expect(deletedKeys).toContain('iett-api')
       expect(deletedKeys).toContain('map-tiles-v2')
       expect(deletedKeys).not.toContain('workbox-precache-v2-https://iett.app/')
+
+      deletedKeys.length = 0
+      await clearOriginCaches({ includePrecache: true })
+      expect(deletedKeys).toContain('workbox-precache-v2-https://iett.app/')
     } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('preserves precache and SW when a pending worker activates before timeout', async () => {
+    const deletedKeys: string[] = []
+    const listeners = new Set<() => void>()
+    const pendingMock = {
+      state: 'installing',
+      postMessage: vi.fn(() => {
+        pendingMock.state = 'activated'
+        listeners.forEach((cb) => cb())
+      }),
+      addEventListener: vi.fn((_ev: string, cb: () => void) => listeners.add(cb)),
+      removeEventListener: vi.fn((_ev: string, cb: () => void) => listeners.delete(cb)),
+    }
+    const pendingWorker = pendingMock as unknown as ServiceWorker
+    const oldController = { state: 'activated' } as ServiceWorker
+    const unregister = vi.fn().mockResolvedValue(true)
+    const mockReg = {
+      waiting: pendingWorker,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+      unregister,
+    }
+    const navigate = vi.fn()
+
+    vi.stubGlobal('caches', {
+      keys: vi.fn().mockResolvedValue(['workbox-precache-v2-test', 'iett-api']),
+      delete: vi.fn((k: string) => {
+        deletedKeys.push(k)
+        return Promise.resolve(true)
+      }),
+    })
+    const swDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: oldController,
+        getRegistrations: vi.fn().mockResolvedValue([mockReg]),
+      },
+    })
+
+    try {
+      await forceReloadForNewVersion('0.5.0.5', oldController, { swActivateTimeoutMs: 50, navigate })
+      expect(unregister).not.toHaveBeenCalled()
+      expect(deletedKeys).toContain('iett-api')
+      expect(deletedKeys).not.toContain('workbox-precache-v2-test')
+      expect(navigate).toHaveBeenCalledWith(expect.stringContaining('v=0.5.0.5'))
+    } finally {
+      if (swDescriptor) Object.defineProperty(navigator, 'serviceWorker', swDescriptor)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('preserves precache and SW when a new controller already claimed control before reload', async () => {
+    const deletedKeys: string[] = []
+    const oldController = { state: 'redundant' } as ServiceWorker
+    const newController = { state: 'activated' } as ServiceWorker
+    const unregister = vi.fn().mockResolvedValue(true)
+    const mockReg = {
+      waiting: null,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+      unregister,
+    }
+    const navigate = vi.fn()
+
+    vi.stubGlobal('caches', {
+      keys: vi.fn().mockResolvedValue(['workbox-precache-v2-test', 'iett-api']),
+      delete: vi.fn((k: string) => {
+        deletedKeys.push(k)
+        return Promise.resolve(true)
+      }),
+    })
+    const swDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: newController,
+        getRegistrations: vi.fn().mockResolvedValue([mockReg]),
+      },
+    })
+
+    try {
+      await forceReloadForNewVersion('0.5.0.5', oldController, { swActivateTimeoutMs: 50, navigate })
+      expect(unregister).not.toHaveBeenCalled()
+      expect(deletedKeys).toContain('iett-api')
+      expect(deletedKeys).not.toContain('workbox-precache-v2-test')
+      expect(navigate).toHaveBeenCalledTimes(1)
+    } finally {
+      if (swDescriptor) Object.defineProperty(navigator, 'serviceWorker', swDescriptor)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('unregisters stale SW and clears precache when controller stays stuck after activation timeout', async () => {
+    const deletedKeys: string[] = []
+    const oldController = { state: 'activated' } as ServiceWorker
+    const stuckWorker = {
+      state: 'installing',
+      postMessage: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorker
+    const unregister = vi.fn().mockResolvedValue(true)
+    const mockReg = {
+      waiting: null,
+      installing: stuckWorker,
+      update: vi.fn().mockResolvedValue(undefined),
+      unregister,
+    }
+    const navigate = vi.fn()
+
+    vi.stubGlobal('caches', {
+      keys: vi.fn().mockResolvedValue(['workbox-precache-v2-test', 'iett-api']),
+      delete: vi.fn((k: string) => {
+        deletedKeys.push(k)
+        return Promise.resolve(true)
+      }),
+    })
+    const swDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: oldController,
+        getRegistrations: vi.fn().mockResolvedValue([mockReg]),
+      },
+    })
+
+    try {
+      await forceReloadForNewVersion('0.5.0.5', oldController, { swActivateTimeoutMs: 20, navigate })
+      expect(unregister).toHaveBeenCalledTimes(1)
+      expect(deletedKeys).toContain('workbox-precache-v2-test')
+      expect(deletedKeys).toContain('iett-api')
+      expect(navigate).toHaveBeenCalledTimes(1)
+    } finally {
+      if (swDescriptor) Object.defineProperty(navigator, 'serviceWorker', swDescriptor)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('preserves precache when no controlling SW exists', async () => {
+    const deletedKeys: string[] = []
+    const unregister = vi.fn().mockResolvedValue(true)
+    const mockReg = {
+      waiting: null,
+      installing: null,
+      update: vi.fn().mockResolvedValue(undefined),
+      unregister,
+    }
+    const navigate = vi.fn()
+
+    vi.stubGlobal('caches', {
+      keys: vi.fn().mockResolvedValue(['workbox-precache-v2-test', 'iett-api']),
+      delete: vi.fn((k: string) => {
+        deletedKeys.push(k)
+        return Promise.resolve(true)
+      }),
+    })
+    const swDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker')
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        getRegistrations: vi.fn().mockResolvedValue([mockReg]),
+      },
+    })
+
+    try {
+      await forceReloadForNewVersion('0.5.0.5', null, { swActivateTimeoutMs: 20, navigate })
+      expect(unregister).not.toHaveBeenCalled()
+      expect(deletedKeys).toContain('iett-api')
+      expect(deletedKeys).not.toContain('workbox-precache-v2-test')
+      expect(navigate).toHaveBeenCalledTimes(1)
+    } finally {
+      if (swDescriptor) Object.defineProperty(navigator, 'serviceWorker', swDescriptor)
       vi.unstubAllGlobals()
     }
   })

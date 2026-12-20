@@ -164,7 +164,7 @@ async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data:
       if (!res.ok) {
         const text = await res.text().catch(() => '')
         if (res.status === 429) {
-          console.warn('[RateLimit] HTTP 429 Too Many Requests on ' + path + ':', text)
+          console.warn('[RateLimit] HTTP 429 Too Many Requests on %s:', path, text)
         }
         throw new ApiHttpError(path, res.status, text)
       }
@@ -522,7 +522,7 @@ export const api = {
     segments: (init?: RequestInit) => get<TrafficSegment[]>('/v1/traffic/segments', init),
   },
   arac: {
-    suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
+    suggest: (q: string, init?: RequestInit) => get<Array<{ doorNumber: string; plate: string; source?: 'arac' | 'cache' }>>(`/v1/arac/suggest?q=${encodeURIComponent(q)}`, init),
     captcha: (init?: RequestInit) => post<AracCaptchaResponse>('/v1/arac/session/captcha', undefined, init),
     createSession: (payload: AracSessionCreateRequest, init?: RequestInit) =>
       post<AracSessionCreateResponse>('/v1/arac/session/create', payload, init),

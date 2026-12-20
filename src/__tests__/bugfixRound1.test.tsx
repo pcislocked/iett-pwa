@@ -83,6 +83,39 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.unstubAllGlobals()
   })
 
+  it.each([
+    ['iPhone CriOS', 'standalone', true],
+    ['iPhone CriOS', 'navigator', true],
+    ['iPad', 'fullscreen', true],
+    ['iPhone CriOS', 'browser', false],
+    ['Android Chrome', 'standalone', false],
+    ['Desktop Chrome', 'browser', false],
+  ] as const)('protects the top inset on %s in %s mode (BUG-14)', (userAgent, mode, enabled) => {
+    vi.stubGlobal('navigator', { userAgent, standalone: mode === 'navigator', onLine: true })
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media,
+      matches: media === `(display-mode: ${mode})`,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <App />
+      </QueryClientProvider>,
+    )
+    expect(!!container.querySelector('.app-shell[data-ios-standalone="true"]')).toBe(enabled)
+    const shield = container.querySelector('.ios-top-shield')
+    expect(!!shield).toBe(enabled)
+    if (enabled) expect(shield).toHaveClass('backdrop-blur-md', 'pointer-events-none')
+  })
+
+  it('shares the iOS zero-inset fallback between headers and the blur shield (BUG-14)', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf-8')
+    expect(css).toContain('--ios-safe-top: max(env(safe-area-inset-top, 0px), 20px)')
+    expect(css).toMatch(/\.ios-top-safe\s*\{\s*padding-top: var\(--ios-safe-top, env\(safe-area-inset-top, 0px\)\)/)
+    expect(css).toMatch(/\.ios-top-shield\s*\{\s*height: var\(--ios-safe-top\)/)
+  })
+
   it('defaults showTimebar to false on fresh installs but preserves true on upgrade (BUG-16)', () => {
     expect(DEFAULT_PREFS.showTimebar).toBe(false)
     expect(DEFAULT_PREFS.stopMapSplitMode).toBe('auto')

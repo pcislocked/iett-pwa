@@ -2,6 +2,8 @@ import '@testing-library/jest-dom/vitest'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import tr from '../../public/locales/tr.json'
+import en from '../../public/locales/en.json'
+import ku from '../../public/locales/ku.json'
 
 i18n
   .use(initReactI18next)
@@ -9,7 +11,9 @@ i18n
     lng: 'tr',
     fallbackLng: 'tr',
     resources: {
-      tr: { translation: tr }
+      tr: { translation: tr },
+      en: { translation: en },
+      ku: { translation: ku },
     },
     interpolation: {
       escapeValue: false,
