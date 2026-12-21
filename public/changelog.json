@@ -2,6 +2,27 @@
   "updatedAt": "2026-12-21",
   "releases": [
     {
+      "version": "0.5.2.2",
+      "date": "2026-12-21",
+      "title": {
+        "tr": "Varsayılan Uydu Haritası ve Normal Harita Yüklenme Düzeltmesi",
+        "en": "Default Satellite Map & Normal Map Loading Fix"
+      },
+      "changes": {
+        "tr": [
+          "Harita görünümünde varsayılan katman Uydu olarak ayarlandı (daha önce normal haritayı seçen kullanıcıların tercihi korunur).",
+          "Normal harita karolarının yüklenmemesine ve hatalı 403 yanıtlarının tarayıcı önbelleğinde takılı kalmasına yol açan Referrer-Policy / Service Worker önbellek sorunu giderildi; eski harita önbelleği otomatik temizlenir.",
+          "CARTO harita sunucusuna erişilemeyen ağlarda boş ekran yerine otomatik yedek normal harita katmanı devreye girer."
+        ],
+        "en": [
+          "Set Satellite imagery as the default map layer (existing users who explicitly chose the normal map keep their preference).",
+          "Fixed blank normal map tiles caused by Referrer-Policy stripping and poisoned Service Worker cache entries; stale tile caches are automatically purged.",
+          "Added automatic fallback normal map tiles when CARTO is unreachable so maps never render blank."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.2"
+    },
+    {
       "version": "0.5.2.1",
       "date": "2026-12-21",
       "title": {

@@ -3,6 +3,16 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.2.2] - 2026-12-21
+
+### Fixed & Changed
+- **Satellite Default Map Layer (`src/hooks/useMapTiles.ts`):** Made Esri World Imagery satellite view the default map layer whenever no explicit user preference (`map-satellite=0`) is stored.
+- **Fixed Blank Normal Map & Purged Poisoned Tile Cache (`index.html`, `vite.config.ts`, `src/hooks/useMapTiles.ts`, all map pages):**
+  - Enforced `referrerPolicy="strict-origin-when-cross-origin"` and `crossOrigin="anonymous"` on all `<TileLayer>` instances (plus `<meta name="referrer">`) so CARTO's Referer-restricted API key always receives origin referrer even behind strict document headers.
+  - Bumped Workbox tile cache `map-tiles-v2` → `map-tiles-v3` with `statuses: [200]` (removing `0`) so previously cached opaque `403` responses are purged immediately and HTTP error tiles can never poison the 30-day cache again.
+  - Added automatic Esri base map fallback (`World_Dark_Gray_Base` / `World_Street_Map`) if CARTO tiles fail 3+ times without loading (e.g. `localhost` dev or DNS blockers).
+- **Bilingual GitHub Screenshot Gallery (`docs/SCREENSHOTS.md`, `docs/screenshots/*.webp`, `README.md`):** Added 29 WebP-optimized screenshots across 7 categorized sections with Turkish & English captions.
+
 ## [0.5.2.1] - 2026-12-21
 
 ### Added
