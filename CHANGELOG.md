@@ -6,7 +6,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [0.5.2] - 2026-12-21
 
 ### Breaking & Compatibility
-- **Minimum Backend Version (`iett-middle >= v0.5.2`):** Because the Home communication layer moved to progressive NDJSON streaming (`POST /v1/home/bundle/stream`) with slim wire projections and viewport-bounded delta batches, self-hosted `iett-middle` servers older than `v0.5.2` are no longer supported with `iett-pwa v0.5.2` (upgrade `iett-middle` first before updating `iett-pwa`).
+- **Backend Compatibility (`iett-middle >= v0.5.2` recommended, `< v0.5.1` unsupported):** `iett-middle` servers older than `v0.5.1` (`v0.5.0.x` and earlier) are unsupported (missing Home bundle and Metrobüs corridor summary endpoints). `v0.5.1` / `v0.5.1.1` servers remain temporarily usable via automatic `404/405/501` fallback to monolithic `POST /v1/home/bundle`, but `iett-middle >= v0.5.2` is required for progressive NDJSON streaming (`POST /v1/home/bundle/stream`), slim wire projections, and fast stop-detail caching. Upgrade `iett-middle` before `iett-pwa`.
 
 ### Changed & Improved
 - **Fixed `v0.5.1` Home Loading Speed Regression (Progressive Viewport Streaming):** Replaced monolithic all-at-once Home waiting with viewport-bounded `IntersectionObserver` (`200px` margin) NDJSON streaming (`POST /v1/home/bundle/stream`). Stops and routes now paint row-by-row as soon as İETT responds instead of blocking the entire screen on the slowest cold stop, while newly scrolled rows load incrementally in lightweight delta batches.
