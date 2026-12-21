@@ -3,6 +3,17 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.2.3] - 2026-12-21
+
+### Changed & Improved
+- **Non-Blocking Runtime Config (`index.html`, `docker-entrypoint.d/40-runtime-config.sh`, `src/hooks/useMapTiles.ts`):** Switched `/runtime-config.js` to `async` with an `iett:runtime-config` reactive event so Home startup no longer blocks on a synchronous `no-store` script round-trip (`-101 ms` on WAN).
+- **Critical Startup Bundle Reduction (`vite.config.ts`, `src/utils/mapConstants.ts`, `src/components/AppBar.tsx`, `src/App.tsx`, `src/i18n.ts`):**
+  - Fixed Vite 8 / Rolldown chunk splitting (`codeSplitting` with `includeDependenciesRecursively: false`) and moved `leaflet.css` to `mapConstants.ts`, separating `vendor-map` (`307 KB`) and `vendor-motion` (`122 KB`) out of the Home critical path (`889 KB` → `527.5 KB`, **−40.7%**).
+  - Replaced `framer-motion` in `AppBar.tsx` with native CSS active press transitions, lazy-loaded `SearchPage` and `PrivacyPolicyPage`, and switched `en`/`ku` locale loading to dynamic imports while keeping `tr` bundled.
+- **Inline Early-Fetch & Staged Post-Ready Prefetch (`index.html`, `src/utils/earlyHomeBundle.ts`, `src/hooks/useHomeBundle.ts`, `src/api/client.ts`):**
+  - Started `POST /v1/home/bundle/stream` inline in `<head>` in parallel with JS module parse/mount, adopting the in-flight response seamlessly inside `useHomeBundle` with `rAF` frame coalescing and full timeout/abort propagation.
+  - Deferred background route-chunk prefetching until after `boot:ready` (`requestIdleCallback`) to prevent main-thread contention during initial Home paint.
+
 ## [0.5.2.2] - 2026-12-21
 
 ### Fixed & Changed
