@@ -585,7 +585,30 @@
   },
   "updateBanner": {
     "message": "✨ App updated (v{{old}} > v{{new}})",
+    "rollbackMessage": "↩️ Temporarily rolled back (v{{old}} > v{{new}})",
     "dismiss": "Dismiss notification"
+  },
+  "startup": {
+    "booting": "starting...",
+    "offline": "offline",
+    "connecting": "connecting to server...",
+    "waitingStops": "waiting for stops ({{done}}/{{total}})",
+    "waitingRoutes": "waiting for lines ({{done}}/{{total}})",
+    "loadingItems": "loading ({{done}}/{{total}})",
+    "govSlowPrefix": "iett slow · {{detail}}",
+    "busy": "server busy · retrying",
+    "rateLimited": "rate limited · waiting",
+    "truncated": "stream interrupted · retrying remaining",
+    "truncatedProgress": "stream interrupted · retrying ({{done}}/{{total}})",
+    "fallbackBundle": "classic mode · loading",
+    "fallbackLegacy": "legacy server mode",
+    "swUpdating": "applying new version...",
+    "ready": "iett-pwa ready ({{time}}s)",
+    "readyGpsDelayed": "iett-pwa ready ({{time}}s) · gps delayed",
+    "readyGovSlow": "ready · iett slow ({{time}}s)",
+    "partialReady": "partially ready · {{count}} delayed ({{time}}s)",
+    "failed": "server unreachable ({{time}}s)",
+    "lateNearbyReady": "nearby stops ready"
   },
   "changelog": {
     "title": "Changelog",

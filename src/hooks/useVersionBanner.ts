@@ -4,9 +4,39 @@ import { getCurrentAppVersion } from '../utils/appUpdate'
 export const LAST_SEEN_VERSION_KEY = 'iett:last-seen-version'
 export const PREVIOUS_VERSION_KEY = 'iett:previous-version'
 
+export type VersionTransitionDirection = 'upgrade' | 'rollback'
+
 export interface VersionTransition {
   oldVersion: string
   newVersion: string
+  direction: VersionTransitionDirection
+}
+
+/**
+ * Compares two dot-separated version strings (3- or 4-part, optional -prerelease).
+ * Returns 1 if a > b, -1 if a < b, 0 if equal.
+ */
+export function compareVersions(a: string, b: string): number {
+  const normA = normalizeVersion(a)
+  const normB = normalizeVersion(b)
+  if (normA === normB) return 0
+
+  const [coreA, preA = ''] = normA.split('-', 2)
+  const [coreB, preB = ''] = normB.split('-', 2)
+  const partsA = coreA.split('.').map((p) => Number.parseInt(p, 10) || 0)
+  const partsB = coreB.split('.').map((p) => Number.parseInt(p, 10) || 0)
+  const len = Math.max(partsA.length, partsB.length)
+
+  for (let i = 0; i < len; i += 1) {
+    const numA = partsA[i] ?? 0
+    const numB = partsB[i] ?? 0
+    if (numA !== numB) return numA > numB ? 1 : -1
+  }
+
+  if (preA === preB) return 0
+  if (!preA) return 1
+  if (!preB) return -1
+  return preA > preB ? 1 : -1
 }
 
 /**
@@ -118,9 +148,12 @@ export function useVersionBanner(showUpdateBannerPref: boolean) {
         setTransition(null)
         return
       }
+      const direction: VersionTransitionDirection =
+        compareVersions(currentVersion, storedVersion) < 0 ? 'rollback' : 'upgrade'
       setTransition({
         oldVersion: storedVersion,
         newVersion: currentVersion,
+        direction,
       })
     } else {
       setTransition(null)

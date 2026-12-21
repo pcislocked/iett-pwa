@@ -555,7 +555,30 @@
   },
   "updateBanner": {
     "message": "⠀",
+    "rollbackMessage": "⠀",
     "dismiss": "⠀"
+  },
+  "startup": {
+    "booting": "⠀",
+    "offline": "⠀",
+    "connecting": "⠀",
+    "waitingStops": "⠀",
+    "waitingRoutes": "⠀",
+    "loadingItems": "⠀",
+    "govSlowPrefix": "⠀",
+    "busy": "⠀",
+    "rateLimited": "⠀",
+    "truncated": "⠀",
+    "truncatedProgress": "⠀",
+    "fallbackBundle": "⠀",
+    "fallbackLegacy": "⠀",
+    "swUpdating": "⠀",
+    "ready": "⠀",
+    "readyGpsDelayed": "⠀",
+    "readyGovSlow": "⠀",
+    "partialReady": "⠀",
+    "failed": "⠀",
+    "lateNearbyReady": "⠀"
   },
   "announcements": {
     "pwaSectionTitle": "⠀",

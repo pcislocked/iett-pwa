@@ -28,6 +28,7 @@ import { useIsAppBarHidden } from '@/hooks/useCompactViewport'
 import MetrobusIcon from '@/components/MetrobusIcon'
 import { useVersionBanner } from '@/hooks/useVersionBanner'
 import UpdateBanner from '@/components/UpdateBanner'
+import StartupStatusBar from '@/components/StartupStatusBar'
 import { usePwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import AnnouncementCard from '@/components/AnnouncementCard'
@@ -304,6 +305,7 @@ export default function Home() {
     allStopCodes: bundleStopCodes,
     allRouteCodes: bundleRouteCodes,
     location,
+    gpsLocating: gpsLoading && prefs.gpsConsent === 'granted',
     enabled: !isKiosk,
   })
 
@@ -405,7 +407,8 @@ export default function Home() {
 
       {/* ── Title bar ────────────────────────────────────────────────────────── */}
       <div className="safe-area-pt border-b border-surface-border">
-        <div className="px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
+        <div className="relative px-4 max-[300px]:px-2 py-3 flex items-center justify-between gap-2">
+          {!isKiosk && <StartupStatusBar />}
           <div className="flex items-center gap-2 min-w-0 h-8">
             <AppLogo className="w-6 h-6 shrink-0" />
             <span className="text-xl font-bold text-text-primary tracking-tight truncate">iett-pwa</span>
@@ -454,6 +457,7 @@ export default function Home() {
         <UpdateBanner
           oldVersion={versionTransition.oldVersion}
           newVersion={versionTransition.newVersion}
+          direction={versionTransition.direction}
           onDismiss={dismissUpdateBanner}
           hapticFeedback={prefs.hapticFeedback}
         />
