@@ -17,9 +17,10 @@ import { syncIfStale } from '@/utils/timeSync'
 import { isIOSDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
 import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
-import SearchPage from '@/pages/SearchPage'
-import PrivacyPolicyPage from '@/pages/PrivacyPolicyPage'
+import { onStartupSettled } from '@/utils/startupTrace'
 
+const SearchPage = lazyWithRetry(() => import('@/pages/SearchPage'))
+const PrivacyPolicyPage = lazyWithRetry(() => import('@/pages/PrivacyPolicyPage'))
 const StopPage = lazyWithRetry(() => import('@/pages/StopPage'))
 const RoutePage = lazyWithRetry(() => import('@/pages/RoutePage'))
 const MetrobusPage = lazyWithRetry(() => import('@/pages/MetrobusPage'))
@@ -75,7 +76,7 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
       <Route path="/share-target"    element={<LazyRoute><ShareTargetPage /></LazyRoute>} />
       <Route path="/announcements"   element={<LazyRoute><AnnouncementsPage /></LazyRoute>} />
       <Route path="/changelog"       element={<LazyRoute><ChangelogPage /></LazyRoute>} />
-      <Route path="/privacy"         element={<PrivacyPolicyPage />} />
+      <Route path="/privacy"         element={<LazyRoute><PrivacyPolicyPage /></LazyRoute>} />
     </Routes>
   )
 }
@@ -286,27 +287,59 @@ export default function App() {
 
   useEffect(() => {
     if (import.meta.env.MODE === 'test') return
-    const warm = () => {
-      void import('@/pages/StopPage')
-      void import('@/pages/RoutePage')
-      void import('@/pages/SettingsPage')
-      void import('@/pages/NearbyPage')
-      void import('@/pages/FavoritesPage')
-      void import('@/pages/AnnouncementsPage')
-      void import('@/pages/PinnedManagePage')
-      void import('@/pages/MapPage')
-      void import('@/pages/AracQueryPage')
-    }
+    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (conn?.saveData) return
+
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
       cancelIdleCallback?: (id: number) => void
     }
-    if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(warm, { timeout: 1500 })
-      return () => w.cancelIdleCallback?.(id)
+    const scheduleIdle = (cb: () => void, timeout: number): (() => void) => {
+      if (typeof w.requestIdleCallback === 'function') {
+        const id = w.requestIdleCallback(cb, { timeout })
+        return () => w.cancelIdleCallback?.(id)
+      }
+      const id = window.setTimeout(cb, Math.min(timeout, 400))
+      return () => window.clearTimeout(id)
     }
-    const id = window.setTimeout(warm, 800)
-    return () => window.clearTimeout(id)
+
+    let cancelled = false
+    let cancelStage1: (() => void) | null = null
+    let cancelStage2Delay: number | null = null
+    let cancelStage2: (() => void) | null = null
+
+    const warmStage1 = () => {
+      if (cancelled) return
+      void import('@/pages/StopPage')
+      void import('@/pages/RoutePage')
+      void import('@/pages/SearchPage')
+      cancelStage2Delay = window.setTimeout(() => {
+        if (cancelled) return
+        cancelStage2 = scheduleIdle(() => {
+          if (cancelled) return
+          void import('@/pages/SettingsPage')
+          void import('@/pages/NearbyPage')
+          void import('@/pages/FavoritesPage')
+          void import('@/pages/AnnouncementsPage')
+          void import('@/pages/PinnedManagePage')
+          void import('@/pages/MapPage')
+          void import('@/pages/AracQueryPage')
+        }, 2500)
+      }, 1200)
+    }
+
+    const unsubSettled = onStartupSettled(() => {
+      if (cancelled) return
+      cancelStage1 = scheduleIdle(warmStage1, 1500)
+    }, 4000)
+
+    return () => {
+      cancelled = true
+      unsubSettled()
+      cancelStage1?.()
+      if (cancelStage2Delay !== null) window.clearTimeout(cancelStage2Delay)
+      cancelStage2?.()
+    }
   }, [])
 
   useEffect(() => {

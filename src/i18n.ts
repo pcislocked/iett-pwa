@@ -1,20 +1,42 @@
-import i18n from 'i18next'
+import i18n, { type BackendModule } from 'i18next'
 import LanguageDetector from 'i18next-browser-languagedetector'
 import { initReactI18next } from 'react-i18next'
 import tr from '../public/locales/tr.json'
-import en from '../public/locales/en.json'
-import ku from '../public/locales/ku.json'
+
+const lazyLocaleBackend: BackendModule = {
+  type: 'backend',
+  init() {},
+  read(language, _namespace, callback) {
+    if (language === 'tr') {
+      callback(null, tr)
+      return
+    }
+    if (language === 'en') {
+      import('../public/locales/en.json')
+        .then((mod) => callback(null, mod.default))
+        .catch((err) => callback(err as Error, null))
+      return
+    }
+    if (language === 'ku') {
+      import('../public/locales/ku.json')
+        .then((mod) => callback(null, mod.default))
+        .catch((err) => callback(err as Error, null))
+      return
+    }
+    callback(null, tr)
+  },
+}
 
 if (!i18n.isInitialized) {
   void i18n
+    .use(lazyLocaleBackend)
     .use(LanguageDetector)
     .use(initReactI18next)
     .init({
       resources: {
         tr: { translation: tr },
-        en: { translation: en },
-        ku: { translation: ku },
       },
+      partialBundledLanguages: true,
       supportedLngs: ['tr', 'en', 'ku'],
       fallbackLng: 'tr',
       detection: {

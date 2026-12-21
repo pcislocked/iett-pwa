@@ -1,5 +1,4 @@
 import { useNavigate, useLocation } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { MAIN_PATHS } from '@/routes'
 import { useAppBack } from '@/hooks/useAppBack'
 import { useTranslation } from 'react-i18next'
@@ -57,13 +56,14 @@ function AppBtn({ icon, label, active, dim, onPress }: AppBtnProps) {
 
   return (
     <div className="flex flex-col items-center gap-1">
-      <motion.button
+      <button
+        type="button"
         onClick={onPress}
-        whileTap={dim ? {} : { scale: 0.88 }}
-        transition={{ duration: 0.1 }}
         disabled={dim}
         aria-label={label}
-        className="flex items-center justify-center"
+        className={`flex items-center justify-center transition-transform duration-100 ease-out motion-reduce:transition-none ${
+          dim ? '' : 'active:scale-[0.88] motion-reduce:active:scale-100'
+        }`}
         style={{
           width: 46,
           height: 46,
@@ -75,7 +75,7 @@ function AppBtn({ icon, label, active, dim, onPress }: AppBtnProps) {
         }}
       >
         {icon}
-      </motion.button>
+      </button>
       <span
         className="text-[9px] font-medium leading-none tracking-wide uppercase select-none"
         style={{ color: labelColor }}

@@ -121,6 +121,20 @@ function isOfflineNow(): boolean {
 
 const spans: StartupTraceSpan[] = []
 const listeners = new Set<() => void>()
+const settledListeners = new Set<() => void>()
+
+function notifySettledListeners(): void {
+  if (settledListeners.size === 0) return
+  const callbacks = Array.from(settledListeners)
+  settledListeners.clear()
+  for (const cb of callbacks) {
+    try {
+      cb()
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
 
 let coldBootEligible = isInitialHomePathname()
 let coldBootFinished = !coldBootEligible
@@ -258,6 +272,7 @@ export function registerStartupColdBatches(opts: {
     markStartupSpan('boot:offline')
     updateSnapshot({ phase: 'offline', tone: 'amber', fading: false })
     coldBootFinished = true
+    notifySettledListeners()
     scheduleFadeOut(DEGRADED_HOLD_MS)
     return false
   }
@@ -385,6 +400,7 @@ export type StartupTerminalDegradedReason =
 export function dismissStartupColdBoot(): void {
   clearTimers()
   coldBootFinished = true
+  notifySettledListeners()
   awaitingLateNearby = false
   activeColdBatches = 0
   if (snapshot.phase !== 'done') {
@@ -436,6 +452,7 @@ export function completeStartupColdBatch(opts: {
 
   // All initial viewport batches have settled. GPS NEVER blocks ready.
   coldBootFinished = true
+  notifySettledListeners()
   const readyMs = Math.round(nowMs())
   const gpsDelayed = Boolean(opts.gpsStillLocating)
 
@@ -555,6 +572,41 @@ export function notifyStartupLateNearbyReady(nearbyCount: number): void {
   scheduleFadeOut(READY_HOLD_MS)
 }
 
+/**
+ * Invoke `listener` once after initial cold-start settles (or after `fallbackMs` safety cap),
+ * so non-critical background work like lazy-route prefetching never contends with the stream.
+ */
+export function onStartupSettled(listener: () => void, fallbackMs = 4_000): () => void {
+  let called = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const fire = () => {
+    if (called) return
+    called = true
+    settledListeners.delete(fire)
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    listener()
+  }
+
+  if (coldBootFinished) {
+    timer = setTimeout(fire, 0)
+  } else {
+    settledListeners.add(fire)
+    timer = setTimeout(fire, fallbackMs)
+  }
+
+  return () => {
+    called = true
+    settledListeners.delete(fire)
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+}
+
 export function subscribeStartupStatus(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
@@ -583,6 +635,7 @@ export function formatStartupSeconds(ms: number | null): string {
 export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): void {
   clearTimers()
   spans.length = 0
+  settledListeners.clear()
   coldBootEligible = opts?.initialHome ?? true
   coldBootFinished = !coldBootEligible
   awaitingLateNearby = false

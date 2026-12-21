@@ -19,6 +19,7 @@ import {
 import {
   api,
   ApiHttpError,
+  getConfiguredApiBase,
   type GlobalNotice,
   type HomeBundleRequest,
   type HomeBundleResponse,
@@ -29,6 +30,7 @@ import {
   type OfficialAnnouncementsResponse,
   type ServerTimeResponse,
 } from '@/api/client'
+import { consumeEarlyHomeBundle, discardEarlyHomeBundle } from '@/utils/earlyHomeBundle'
 
 export interface UseHomeBundleOptions {
   /** Currently visible (viewport) stop codes to prioritize in stream batches. */
@@ -332,8 +334,12 @@ export function useHomeBundle({
 
   useEffect(() => {
     mountedRef.current = true
+    if (!enabled) {
+      discardEarlyHomeBundle()
+    }
     if (initialSnapshot?._meta && isStartupColdBootActive()) {
       // Returning to Home with cached bundle data: dismiss any leftover cold-start state.
+      discardEarlyHomeBundle()
       dismissStartupColdBoot()
     }
     return () => {
@@ -341,13 +347,14 @@ export function useHomeBundle({
       const hadActive = abortAllActive()
       if (typeof window !== 'undefined' && window.location?.pathname !== '/') {
         // Genuine SPA navigation away from Home mid-boot: close cold-start cleanly.
+        discardEarlyHomeBundle()
         dismissStartupColdBoot()
       } else if (hadActive && !hasAnyDataRef.current) {
         // React StrictMode dev remount on '/': allow Remount 2 to run initial cold bootstrap.
         initialBootstrapDoneRef.current = false
       }
     }
-  }, [abortAllActive, initialSnapshot])
+  }, [abortAllActive, enabled, initialSnapshot])
 
   const applyLegacyBundleResponse = useCallback(
     (
@@ -445,7 +452,14 @@ export function useHomeBundle({
         setNearbyInFlight(true)
       }
 
-      const sentMs = Date.now()
+      const adoptedEarly =
+        isColdBatch && transportRef.current === 'stream' && canStream
+          ? consumeEarlyHomeBundle(
+              payload,
+              typeof getConfiguredApiBase === 'function' ? getConfiguredApiBase() : '',
+            )
+          : null
+      const sentMs = adoptedEarly ? adoptedEarly.sentWallMs : Date.now()
       const hadLocation = payload.lat != null && payload.lon != null
       const batchGpsGen = opts.gpsGen ?? gpsGenRef.current
       const targetLocKey = opts.targetLocKey ?? (hadLocation ? locKeyRef.current : null)
@@ -462,6 +476,72 @@ export function useHomeBundle({
           let nearbyCountFromMeta = 0
           const receivedStops = new Set<string>()
           const receivedRoutes = new Set<string>()
+
+          let pendingStopsPatch: Record<string, HomeStopBundleItem> | null = null
+          let pendingRoutesPatch: Record<string, HomeRouteBundleItem> | null = null
+          let hasPendingOfficial = false
+          let pendingOfficialPatch: OfficialAnnouncementsResponse | null = null
+          let flushHandle: number | null = null
+          let flushIsRaf = false
+
+          const cancelScheduledFlush = () => {
+            if (flushHandle === null) return
+            if (flushIsRaf && typeof cancelAnimationFrame === 'function') {
+              cancelAnimationFrame(flushHandle)
+            } else {
+              clearTimeout(flushHandle)
+            }
+            flushHandle = null
+            flushIsRaf = false
+          }
+
+          const flushPendingFrames = () => {
+            cancelScheduledFlush()
+            if (!pendingStopsPatch && !pendingRoutesPatch && !hasPendingOfficial) return
+            if (!mountedRef.current || controller.signal.aborted) {
+              pendingStopsPatch = null
+              pendingRoutesPatch = null
+              hasPendingOfficial = false
+              pendingOfficialPatch = null
+              return
+            }
+            const stopsPatch = pendingStopsPatch
+            const routesPatch = pendingRoutesPatch
+            const applyOfficial = hasPendingOfficial
+            const officialPatch = pendingOfficialPatch
+            pendingStopsPatch = null
+            pendingRoutesPatch = null
+            hasPendingOfficial = false
+            pendingOfficialPatch = null
+            setState((prev) => ({
+              ...prev,
+              stops: stopsPatch ? { ...prev.stops, ...stopsPatch } : prev.stops,
+              routes: routesPatch ? { ...prev.routes, ...routesPatch } : prev.routes,
+              official_announcements:
+                applyOfficial && officialPatch != null ? officialPatch : prev.official_announcements,
+            }))
+          }
+
+          const scheduleFrameFlush = () => {
+            if (flushHandle !== null) return
+            const useRaf =
+              typeof requestAnimationFrame === 'function' &&
+              (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+            if (useRaf) {
+              flushIsRaf = true
+              flushHandle = requestAnimationFrame(() => {
+                flushHandle = null
+                flushIsRaf = false
+                flushPendingFrames()
+              })
+            } else {
+              flushIsRaf = false
+              flushHandle = window.setTimeout(() => {
+                flushHandle = null
+                flushPendingFrames()
+              }, 16)
+            }
+          }
 
           const handleFrame = (frame: HomeBundleStreamFrame) => {
             if (!mountedRef.current || controller.signal.aborted) return
@@ -502,10 +582,9 @@ export function useHomeBundle({
               stopHydratedAtRef.current[frame.code] = frame.data?.error
                 ? now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
                 : now
-              setState((prev) => ({
-                ...prev,
-                stops: { ...prev.stops, [frame.code]: frame.data },
-              }))
+              if (!pendingStopsPatch) pendingStopsPatch = {}
+              pendingStopsPatch[frame.code] = frame.data
+              scheduleFrameFlush()
             } else if (frame.type === 'route') {
               receivedItems += 1
               receivedRoutes.add(frame.code)
@@ -517,33 +596,52 @@ export function useHomeBundle({
                 ? now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
                 : now
               routeHydratedDayRef.current[frame.code] = dayKey
-              setState((prev) => ({
-                ...prev,
-                routes: { ...prev.routes, [frame.code]: frame.data },
-              }))
+              if (!pendingRoutesPatch) pendingRoutesPatch = {}
+              pendingRoutesPatch[frame.code] = frame.data
+              scheduleFrameFlush()
             } else if (frame.type === 'official') {
-              setState((prev) => ({
-                ...prev,
-                official_announcements: frame.data ?? prev.official_announcements,
-              }))
+              hasPendingOfficial = true
+              pendingOfficialPatch = frame.data ?? null
+              scheduleFrameFlush()
             } else if (frame.type === 'done') {
               sawDone = true
               doneTimedOut = frame.timed_out ?? 0
+              flushPendingFrames()
             }
           }
 
-          await api.home.bundleStream(
-            payload,
-            handleFrame,
-            { signal: controller.signal },
-            isColdBatch
-              ? (headers) => {
-                  if (headers.get('X-IETT-Gov-State') === 'cooldown') {
-                    notifyStartupGovSlow()
-                  }
-                }
-              : undefined,
-          )
+          try {
+            if (adoptedEarly) {
+              await api.home.bundleStream(
+                payload,
+                handleFrame,
+                { signal: controller.signal },
+                isColdBatch
+                  ? (headers) => {
+                      if (headers.get('X-IETT-Gov-State') === 'cooldown') {
+                        notifyStartupGovSlow()
+                      }
+                    }
+                  : undefined,
+                adoptedEarly,
+              )
+            } else {
+              await api.home.bundleStream(
+                payload,
+                handleFrame,
+                { signal: controller.signal },
+                isColdBatch
+                  ? (headers) => {
+                      if (headers.get('X-IETT-Gov-State') === 'cooldown') {
+                        notifyStartupGovSlow()
+                      }
+                    }
+                  : undefined,
+              )
+            }
+          } finally {
+            flushPendingFrames()
+          }
           if (mountedRef.current && !controller.signal.aborted) {
             if (!sawDone || doneTimedOut > 0) {
               // Apply bounded retry backoff to omitted/timed-out codes so scroll ticks don't
