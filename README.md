@@ -10,7 +10,7 @@
 [![Version](https://img.shields.io/github/v/release/pcislocked/iett-pwa)](https://github.com/pcislocked/iett-pwa/releases)
 [![License](https://img.shields.io/badge/license-CC%20BY%204.0-blue)](https://data.ibb.gov.tr/license)
 
-[🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english)
+[🇹🇷 Türkçe (Turkish)](#-türkçe) | [🇬🇧 English](#-english) | [📸 Ekran Görüntüleri / Screenshots](docs/SCREENSHOTS.md)
 
 ---
 
@@ -28,6 +28,18 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 [**iett-pwa**](https://github.com/pcislocked/iett-pwa) (bu depo) ·
 [iett-middle](https://github.com/pcislocked/iett-middle) (API proxy) ·
 [iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant entegrasyonu)
+
+### 📸 Ekran Görüntüleri
+
+<table>
+  <tr>
+    <td align="center" width="33%"><img src="docs/screenshots/01-home-amoled.webp" alt="Ana ekran AMOLED" width="220" /><br /><sub><b>Ana Ekran (AMOLED)</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/10-bus-eta-sheet.webp" alt="Canlı araç detay kartı" width="220" /><br /><sub><b>Canlı Araç Detayı</b></sub></td>
+    <td align="center" width="33%"><img src="docs/screenshots/22-fleet-map-citywide.webp" alt="İstanbul canlı filo haritası" width="220" /><br /><sub><b>Canlı Filo (6.959 araç)</b></sub></td>
+  </tr>
+</table>
+
+👉 **[Tüm ekran görüntüleri galerisini incele (29 görsel, 7 kategori) →](docs/SCREENSHOTS.md)**
 
 ---
 
@@ -166,6 +178,10 @@ Frontend component of a three-repository stack:
 [**iett-pwa**](https://github.com/pcislocked/iett-pwa) (this repo) ·
 [iett-middle](https://github.com/pcislocked/iett-middle) (API proxy) ·
 [iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant integration)
+
+### 📸 Screenshots
+
+👉 **[Browse the full Screenshot Gallery (29 images across 7 categories) →](docs/SCREENSHOTS.md)**
 
 ---
 
