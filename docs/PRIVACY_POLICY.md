@@ -26,7 +26,7 @@ Bu politika İETT PWA'nın tarayıcı deneyimini, iett-middle tarafından PWA i�
 - PWA, aynı kaynak üzerinden iett-middle API'sinden canlı durak, hat, araç, duyuru ve tarife verisi ister.
 - iett-middle, İETT ve İBB veri kaynaklarından gelen verileri önbellekleyip PWA'ya aktarır.
 - iett-hacs Home Assistant entegrasyonu, PWA'dan ayrı çalışır ve resmi İETT, İBB veya Mobiett uçlarına Home Assistant makinesinden doğrudan bağlanabilir. Bu entegrasyonun ek açıklaması [iett-hacs gizlilik politikasında](https://github.com/pcislocked/iett-hacs/blob/master/docs/PRIVACY_POLICY.md) yer alır.
-- Harici REST API ve MCP erişimi, PWA'nın aynı kaynak API'sinden ayrıdır. X-API-Key kullanan geliştiriciler için [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.txt) ayrıca uygulanır.
+- Harici REST API ve MCP erişimi, PWA'nın aynı kaynak API'sinden ayrıdır. X-API-Key kullanan geliştiriciler için [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.md) ayrıca uygulanır.
 - pcislocked.net üzerindeki başka siteler, fiziksel güvenlik sistemleri, ücretli hizmetler veya ayrı topluluk hizmetleri bu metnin kapsamında değildir. Bu hizmetlerde ayrıca sunulan bilgilendirme metni geçerlidir.
 
 ## 3. Hesap ve doğrudan kullanıcı kayıtları
@@ -107,7 +107,7 @@ Hizmet sağlayıcıları Türkiye dışında bulunabilir. Bu durumda yürürlük
 
 Düşük hacimli dış REST erişiminde kullanılan X-API-Key, başvuru yapan geliştiricinin uygulaması, izin verilen yolları ve kotasıyla ilişkilendirilebilir. Anahtarın amacı açık veriyi kapatmak değildir. Amaç, kontrolsüz tarama ve tekrar döngülerinin İETT/İBB kaynaklarını veya PWA yolcularının erişimini bozmasını önlemek ve topluluk erişimini sürdürülebilir tutmaktır.
 
-API anahtarınızı tarayıcı istemcisine, herkese açık depoya veya URL'ye koymayın. Dış API'nin veri işleme ayrıntıları [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.txt) içinde açıklanır.
+API anahtarınızı tarayıcı istemcisine, herkese açık depoya veya URL'ye koymayın. Dış API'nin veri işleme ayrıntıları [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.md) içinde açıklanır.
 
 ## 12. Saklama süreleri ve silme
 

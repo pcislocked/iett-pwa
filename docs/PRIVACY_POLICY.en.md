@@ -16,7 +16,7 @@ For the hosted service, pcislocked is the controller for the processing describe
 - The PWA requests stop, route, vehicle, announcement, and timetable data from the hosted iett-middle API.
 - iett-middle obtains and caches data from IETT, IBB, and related official transit sources before returning it to the PWA.
 - The separate iett-hacs Home Assistant integration can connect directly from a Home Assistant host to official upstream services. Its separate notice is available in the [HACS policy](https://github.com/pcislocked/iett-hacs/blob/master/docs/PRIVACY_POLICY.en.md).
-- External REST and MCP access is separate from the PWA. The iett-middle [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.txt) applies to approved X-API-Key access.
+- External REST and MCP access is separate from the PWA. The iett-middle [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.md) applies to approved X-API-Key access.
 
 ## 3. Accounts and direct communications
 
@@ -64,7 +64,7 @@ Data may be shared only as needed to obtain IETT/IBB transit data, operate hosti
 
 ## 11. External API keys
 
-An X-API-Key used for low-volume external REST access may be associated with the requesting developer's application, permitted paths, and quota. The key does not close public data. It limits uncontrolled scraping and retry loops so that IETT/IBB sources and PWA riders retain reliable access, while community developers can continue to receive free scoped access. Keep keys out of browser code, public repositories, and URLs. See the [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.txt) for details.
+An X-API-Key used for low-volume external REST access may be associated with the requesting developer's application, permitted paths, and quota. The key does not close public data. It limits uncontrolled scraping and retry loops so that IETT/IBB sources and PWA riders retain reliable access, while community developers can continue to receive free scoped access. Keep keys out of browser code, public repositories, and URLs. See the [public usage policy](https://github.com/pcislocked/iett-middle/blob/master/PUBLIC_USAGE_POLICY.md) for details.
 
 ## 12. Retention and deletion
 

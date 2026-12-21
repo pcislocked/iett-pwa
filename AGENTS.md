@@ -10,7 +10,7 @@ If you are an external AI agent, LLM tool, or automated client looking to query 
 
 - **Same-Origin PWA Boundary:** `https://iett.pcislocked.net/v1/*` is strictly same-origin for the official `iett-pwa` web application only. Automated clients or forged browser headers against this origin are blocked (`403`/`429`).
 - **Public MCP Endpoint (Recommended for AI Assistants):** Use the stateless, rate-limited Streamable HTTP MCP endpoint at **`https://iettapi.pcislocked.net/mcp`** and read **`https://iettapi.pcislocked.net/llms.txt`** for protocol details, available read-only tools, and rate limits.
-- **Scoped REST API Access (`X-API-Key`):** Respectful, low-volume personal or community applications can review `iett-middle/PUBLIC_USAGE_POLICY.txt` (or `GET https://iettapi.pcislocked.net/v1/policy`) and request a scoped API key privately via **`admin@pcislocked.net`** (never post API keys or private IPs in public GitHub issues).
+- **Scoped REST API Access (`X-API-Key`):** Respectful, low-volume personal or community applications can review `iett-middle/PUBLIC_USAGE_POLICY.md` (or `GET https://iettapi.pcislocked.net/v1/policy`) and request a scoped API key privately via **`admin@pcislocked.net`** (never post API keys or private IPs in public GitHub issues).
 - **Self-Host for Custom or Heavy Workloads:** For custom dashboards, continuous polling, or heavy workloads, self-host [`iett-middle`](https://github.com/pcislocked/iett-middle). Bulk route scraping and retry loops on `403`/`429` are prohibited.
 
 ---
