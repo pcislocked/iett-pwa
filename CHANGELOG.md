@@ -3,6 +3,17 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.2.1] - 2026-12-21
+
+### Added
+- **Cold-Start Header Status Indicator & Startup Trace Foundation (`src/utils/startupTrace.ts`, `src/components/StartupStatusBar.tsx`):** Added a zero-layout-shift single-line startup status indicator aligned to the top edge inside Home's title bar (below `safe-area-pt`), anchored to `performance.timeOrigin` / `performance.now()` with W3C Navigation Timing capture, User Timing marks (`iett:*`), and a read-only `window.__IETT_STARTUP_TRACE__` report handle for future Startup Trace diagnostics.
+  - Displays live cold-boot stream progress (`başlatılıyor...` → `sunucuya bağlanıyor...` → `durak/hat bekleniyor (k/N)` → `iett-pwa hazır (t)` → 3s fade-out) as well as degraded/abnormal states (`çevrimdışı`, `iett yavaş`, `sunucu yoğun`, `hız sınırı`, `akış kesildi`, `kısmi hazır`, `klasik/eski sunucu modu`, `sunucuya erişilemedi`).
+  - Runs strictly once on initial Home cold boot (suppressed on SPA back navigation, deep-link boots, and `?kiosk=1`/`?embed=1` embeds). GPS never blocks ready (`iett-pwa hazır (t) · gps gecikti`), and late nearby stops trigger one follow-up `yakın duraklar hazır` notice without altering or reprinting startup duration.
+
+### Fixed & Changed
+- **Rollback Version Banner Detection (`src/hooks/useVersionBanner.ts`, `src/components/UpdateBanner.tsx`):** Added 3/4-part and numeric prerelease semver comparison (`compareVersions`); version downgrades (`v0.5.2 → v0.5.1.1`) now display a neutral amber rollback notice instead of `"Uygulama güncellendi"`.
+- **GHCR Dual Semver Tagging (`.github/workflows/docker.yml`):** Published `:vX.Y.Z(.W)` alongside `:X.Y.Z(.W)` and `:latest` for reliable 4-part patch image pulls.
+
 ## [0.5.2] - 2026-12-21
 
 ### Breaking & Compatibility

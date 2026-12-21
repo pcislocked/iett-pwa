@@ -4,9 +4,67 @@ import { getCurrentAppVersion } from '../utils/appUpdate'
 export const LAST_SEEN_VERSION_KEY = 'iett:last-seen-version'
 export const PREVIOUS_VERSION_KEY = 'iett:previous-version'
 
+export type VersionTransitionDirection = 'upgrade' | 'rollback'
+
 export interface VersionTransition {
   oldVersion: string
   newVersion: string
+  direction: VersionTransitionDirection
+}
+
+function comparePrerelease(a: string, b: string): number {
+  const segsA = a.split(/[.-]/)
+  const segsB = b.split(/[.-]/)
+  const len = Math.max(segsA.length, segsB.length)
+  for (let i = 0; i < len; i += 1) {
+    const sa = segsA[i]
+    const sb = segsB[i]
+    if (sa === undefined) return -1
+    if (sb === undefined) return 1
+    if (sa === sb) continue
+    const numA = /^\d+$/.test(sa)
+    const numB = /^\d+$/.test(sb)
+    if (numA && numB) {
+      const diff = Number.parseInt(sa, 10) - Number.parseInt(sb, 10)
+      if (diff !== 0) return diff > 0 ? 1 : -1
+    } else if (numA !== numB) {
+      return numA ? -1 : 1
+    } else {
+      return sa > sb ? 1 : -1
+    }
+  }
+  return 0
+}
+
+/**
+ * Compares two dot-separated version strings (3- or 4-part, optional -prerelease).
+ * Returns 1 if a > b, -1 if a < b, 0 if equal.
+ */
+export function compareVersions(a: string, b: string): number {
+  const normA = normalizeVersion(a)
+  const normB = normalizeVersion(b)
+  if (normA === normB) return 0
+
+  const dashA = normA.indexOf('-')
+  const dashB = normB.indexOf('-')
+  const coreA = dashA >= 0 ? normA.slice(0, dashA) : normA
+  const preA = dashA >= 0 ? normA.slice(dashA + 1) : ''
+  const coreB = dashB >= 0 ? normB.slice(0, dashB) : normB
+  const preB = dashB >= 0 ? normB.slice(dashB + 1) : ''
+  const partsA = coreA.split('.').map((p) => Number.parseInt(p, 10) || 0)
+  const partsB = coreB.split('.').map((p) => Number.parseInt(p, 10) || 0)
+  const len = Math.max(partsA.length, partsB.length)
+
+  for (let i = 0; i < len; i += 1) {
+    const numA = partsA[i] ?? 0
+    const numB = partsB[i] ?? 0
+    if (numA !== numB) return numA > numB ? 1 : -1
+  }
+
+  if (preA === preB) return 0
+  if (!preA) return 1
+  if (!preB) return -1
+  return comparePrerelease(preA, preB)
 }
 
 /**
@@ -118,9 +176,12 @@ export function useVersionBanner(showUpdateBannerPref: boolean) {
         setTransition(null)
         return
       }
+      const direction: VersionTransitionDirection =
+        compareVersions(currentVersion, storedVersion) < 0 ? 'rollback' : 'upgrade'
       setTransition({
         oldVersion: storedVersion,
         newVersion: currentVersion,
+        direction,
       })
     } else {
       setTransition(null)

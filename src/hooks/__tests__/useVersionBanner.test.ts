@@ -4,6 +4,7 @@ import {
   useVersionBanner,
   LAST_SEEN_VERSION_KEY,
   normalizeVersion,
+  compareVersions,
   readStoredVersionSafe,
   writeStoredVersionSafe,
   ensureCurrentVersionStored,
@@ -27,6 +28,21 @@ describe('useVersionBanner and storage helpers', () => {
       expect(normalizeVersion('  0.4.11  ')).toBe('0.4.11')
       expect(normalizeVersion(null)).toBe('')
       expect(normalizeVersion(undefined)).toBe('')
+    })
+  })
+
+  describe('compareVersions', () => {
+    it('compares 3-part and 4-part semver strings accurately', () => {
+      expect(compareVersions('0.5.2', '0.5.1.1')).toBe(1)
+      expect(compareVersions('0.5.1.1', '0.5.2')).toBe(-1)
+      expect(compareVersions('0.5.2.1', '0.5.2')).toBe(1)
+      expect(compareVersions('0.5.2', '0.5.2.1')).toBe(-1)
+      expect(compareVersions('v0.5.2', '0.5.2.0')).toBe(0)
+      expect(compareVersions('0.5.2-rc1', '0.5.2')).toBe(-1)
+      expect(compareVersions('0.5.2', '0.5.2-rc1')).toBe(1)
+      expect(compareVersions('0.5.2-rc-2', '0.5.2-rc-1')).toBe(1)
+      expect(compareVersions('0.5.2-rc.10', '0.5.2-rc.2')).toBe(1)
+      expect(compareVersions('0.5.2-rc.2', '0.5.2-rc.10')).toBe(-1)
     })
   })
 
@@ -106,6 +122,22 @@ describe('useVersionBanner and storage helpers', () => {
       expect(result.current.transition).not.toBeNull()
       expect(result.current.transition?.oldVersion).toBe('0.4.10')
       expect(result.current.transition?.newVersion).toBeTruthy()
+      expect(result.current.transition?.direction).toBe('upgrade')
+    })
+
+    it('version rolled back: marks transition direction as rollback', async () => {
+      const appUpdate = await import('../../utils/appUpdate')
+      vi.spyOn(appUpdate, 'getCurrentAppVersion').mockReturnValue('0.5.1.1')
+      localStorage.setItem(LAST_SEEN_VERSION_KEY, '0.5.2')
+
+      const { result } = renderHook(() => useVersionBanner(true))
+
+      expect(result.current.isVisible).toBe(true)
+      expect(result.current.transition).toEqual({
+        oldVersion: '0.5.2',
+        newVersion: '0.5.1.1',
+        direction: 'rollback',
+      })
     })
 
     it('version updated but user disabled banner in preferences: does not show banner', () => {

@@ -3,6 +3,20 @@ import { useQueryClient } from '@tanstack/react-query'
 import { recordBundleTime } from '@/utils/timeSync'
 import { loadSettings } from '@/utils/settings'
 import {
+  cancelStartupColdBatch,
+  completeStartupColdBatch,
+  dismissStartupColdBoot,
+  isStartupAwaitingLateNearby,
+  isStartupColdBootActive,
+  notifyStartupDegraded,
+  notifyStartupGovSlow,
+  notifyStartupItem,
+  notifyStartupLateNearbyReady,
+  notifyStartupMeta,
+  registerStartupColdBatches,
+  type StartupTerminalDegradedReason,
+} from '@/utils/startupTrace'
+import {
   api,
   ApiHttpError,
   type GlobalNotice,
@@ -26,6 +40,8 @@ export interface UseHomeBundleOptions {
   /** All route codes rendered on Home (uncapped ownership to prevent off-screen legacy fan-out). */
   allRouteCodes?: string[]
   location: [number, number] | null
+  /** True while geolocation is actively resolving after consent (GPS never blocks cold-start ready). */
+  gpsLocating?: boolean
   enabled?: boolean
 }
 
@@ -183,6 +199,7 @@ export function useHomeBundle({
   allStopCodes,
   allRouteCodes,
   location,
+  gpsLocating = false,
   enabled = true,
 }: UseHomeBundleOptions) {
   const queryClient = useQueryClient()
@@ -246,6 +263,12 @@ export function useHomeBundle({
   const stateRef = useRef<HydratedBundleState>(state)
   stateRef.current = state
 
+  const gpsLocatingRef = useRef(gpsLocating)
+  gpsLocatingRef.current = gpsLocating
+
+  const separateNearbyInFlightRef = useRef(false)
+  const hasAnyDataRef = useRef(false)
+
   const activeControllersRef = useRef<Set<AbortController>>(new Set())
   const stopHydratedAtRef = useRef<Record<string, number>>({
     ...(initialSnapshot?._meta?.stopHydratedAt ?? {}),
@@ -296,22 +319,35 @@ export function useHomeBundle({
     }
   }, [locKey])
 
-  const abortAllActive = useCallback(() => {
+  const abortAllActive = useCallback((): boolean => {
+    const hadActive = activeControllersRef.current.size > 0
     for (const ctrl of activeControllersRef.current) {
       ctrl.abort()
     }
     activeControllersRef.current.clear()
     inFlightStopsRef.current.clear()
     inFlightRoutesRef.current.clear()
+    return hadActive
   }, [])
 
   useEffect(() => {
     mountedRef.current = true
+    if (initialSnapshot?._meta && isStartupColdBootActive()) {
+      // Returning to Home with cached bundle data: dismiss any leftover cold-start state.
+      dismissStartupColdBoot()
+    }
     return () => {
       mountedRef.current = false
-      abortAllActive()
+      const hadActive = abortAllActive()
+      if (typeof window !== 'undefined' && window.location?.pathname !== '/') {
+        // Genuine SPA navigation away from Home mid-boot: close cold-start cleanly.
+        dismissStartupColdBoot()
+      } else if (hadActive && !hasAnyDataRef.current) {
+        // React StrictMode dev remount on '/': allow Remount 2 to run initial cold bootstrap.
+        initialBootstrapDoneRef.current = false
+      }
     }
-  }, [abortAllActive])
+  }, [abortAllActive, initialSnapshot])
 
   const applyLegacyBundleResponse = useCallback(
     (
@@ -364,9 +400,39 @@ export function useHomeBundle({
   const runBatch = useCallback(
     async (
       payload: HomeBundleRequest,
-      opts: { isNearbyBatch?: boolean; targetLocKey?: string | null; gpsGen?: number } = {},
+      opts: {
+        isNearbyBatch?: boolean
+        targetLocKey?: string | null
+        gpsGen?: number
+        isColdBatch?: boolean
+      } = {},
     ): Promise<void> => {
-      if (!enabled || transportRef.current === 'legacy') return
+      if (!enabled || transportRef.current === 'legacy') {
+        if (opts.isColdBatch) cancelStartupColdBatch()
+        return
+      }
+
+      const isColdBatch = Boolean(opts.isColdBatch)
+      const isSeparateNearby = Boolean(opts.isNearbyBatch && !isColdBatch)
+      let coldSettled = false
+      const settleCold = (
+        ok: boolean,
+        extra?: {
+          timedOut?: number
+          fallbackToLegacy?: boolean
+          degradedReason?: StartupTerminalDegradedReason
+        },
+      ) => {
+        if (!isColdBatch || coldSettled) return
+        coldSettled = true
+        completeStartupColdBatch({
+          ok,
+          timedOut: extra?.timedOut,
+          fallbackToLegacy: extra?.fallbackToLegacy,
+          degradedReason: extra?.degradedReason,
+          gpsStillLocating: gpsLocatingRef.current || separateNearbyInFlightRef.current,
+        })
+      }
 
       const controller = new AbortController()
       activeControllersRef.current.add(controller)
@@ -374,7 +440,10 @@ export function useHomeBundle({
       for (const r of payload.route_codes ?? []) inFlightRoutesRef.current.add(r)
 
       setInFlightCount((n) => n + 1)
-      if (opts.isNearbyBatch) setNearbyInFlight(true)
+      if (isSeparateNearby) separateNearbyInFlightRef.current = true
+      if (opts.isNearbyBatch) {
+        setNearbyInFlight(true)
+      }
 
       const sentMs = Date.now()
       const hadLocation = payload.lat != null && payload.lon != null
@@ -390,6 +459,7 @@ export function useHomeBundle({
           let sawDone = false
           let doneTimedOut = 0
           let receivedItems = 0
+          let nearbyCountFromMeta = 0
           const receivedStops = new Set<string>()
           const receivedRoutes = new Set<string>()
 
@@ -406,7 +476,12 @@ export function useHomeBundle({
               const applyNearby =
                 gpsStillCurrent && (hadLocation || (frame.nearby && frame.nearby.length > 0))
               if (applyNearby) {
-                nearbyCodesRef.current = (frame.nearby ?? []).map((s) => s.stop_code)
+                const codes = (frame.nearby ?? []).map((s) => s.stop_code)
+                nearbyCodesRef.current = codes
+                nearbyCountFromMeta = codes.length
+              }
+              if (isColdBatch) {
+                notifyStartupMeta(applyNearby ? nearbyCodesRef.current : [])
               }
               setState((prev) => ({
                 ...prev,
@@ -421,6 +496,9 @@ export function useHomeBundle({
             } else if (frame.type === 'stop') {
               receivedItems += 1
               receivedStops.add(frame.code)
+              if (isColdBatch) {
+                notifyStartupItem('stop', frame.code, Boolean(frame.data?.error))
+              }
               stopHydratedAtRef.current[frame.code] = frame.data?.error
                 ? now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
                 : now
@@ -431,6 +509,9 @@ export function useHomeBundle({
             } else if (frame.type === 'route') {
               receivedItems += 1
               receivedRoutes.add(frame.code)
+              if (isColdBatch) {
+                notifyStartupItem('route', frame.code, Boolean(frame.data?.error))
+              }
               const { dayKey } = getIstanbulDayInfo(now)
               routeHydratedAtRef.current[frame.code] = frame.data?.error
                 ? now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
@@ -451,7 +532,18 @@ export function useHomeBundle({
             }
           }
 
-          await api.home.bundleStream(payload, handleFrame, { signal: controller.signal })
+          await api.home.bundleStream(
+            payload,
+            handleFrame,
+            { signal: controller.signal },
+            isColdBatch
+              ? (headers) => {
+                  if (headers.get('X-IETT-Gov-State') === 'cooldown') {
+                    notifyStartupGovSlow()
+                  }
+                }
+              : undefined,
+          )
           if (mountedRef.current && !controller.signal.aborted) {
             if (!sawDone || doneTimedOut > 0) {
               // Apply bounded retry backoff to omitted/timed-out codes so scroll ticks don't
@@ -469,13 +561,32 @@ export function useHomeBundle({
               }
             }
             if (!sawDone) {
-              if (receivedItems === 0 && (payload.stop_codes.length > 0 || (payload.route_codes?.length ?? 0) > 0)) {
+              if (isColdBatch) notifyStartupDegraded('truncated')
+              const expected = payload.stop_codes.length + (payload.route_codes?.length ?? 0)
+              const missing = Math.max(0, expected - receivedItems)
+              if (receivedItems === 0 && expected > 0) {
                 setBundleError(new Error('Stream ended unexpectedly before completion'))
+                settleCold(false, { degradedReason: 'truncated' })
+              } else {
+                settleCold(true, { timedOut: missing || 1, degradedReason: 'truncated' })
+              }
+              if (
+                opts.isNearbyBatch &&
+                !isColdBatch &&
+                nearbyCountFromMeta > 0 &&
+                isStartupAwaitingLateNearby()
+              ) {
+                notifyStartupLateNearbyReady(nearbyCountFromMeta)
               }
             } else if (doneTimedOut > 0 && receivedItems === 0) {
               setBundleError(new Error('Bundle stream timed out'))
+              settleCold(true, { timedOut: doneTimedOut })
             } else {
               setBundleError(null)
+              settleCold(true, { timedOut: doneTimedOut })
+              if (opts.isNearbyBatch && !isColdBatch && isStartupAwaitingLateNearby()) {
+                notifyStartupLateNearbyReady(nearbyCountFromMeta)
+              }
             }
           }
           return
@@ -485,7 +596,19 @@ export function useHomeBundle({
           const result = await api.home.bundle(payload, { signal: controller.signal })
           if (mountedRef.current && !controller.signal.aborted) {
             applyLegacyBundleResponse(result, sentMs, hadLocation, targetLocKey, batchGpsGen)
+            if (isColdBatch) {
+              for (const [code, item] of Object.entries(result.stops ?? {})) {
+                notifyStartupItem('stop', code, Boolean(item.error))
+              }
+              for (const [code, item] of Object.entries(result.routes ?? {})) {
+                notifyStartupItem('route', code, Boolean(item.error))
+              }
+            }
             setBundleError(null)
+            settleCold(true)
+            if (opts.isNearbyBatch && !isColdBatch && isStartupAwaitingLateNearby()) {
+              notifyStartupLateNearbyReady((result.nearby ?? []).length)
+            }
           }
         }
       } catch (err) {
@@ -495,6 +618,7 @@ export function useHomeBundle({
         if (err instanceof ApiHttpError && UNSUPPORTED_STATUSES.has(err.status)) {
           if (currentMode === 'stream' && canBundle) {
             // Automatic Tier-1 fallback: older v0.5.1 backend -> POST /v1/home/bundle
+            if (isColdBatch) notifyStartupDegraded('fallback-bundle')
             transportRef.current = 'bundle'
             setTransport('bundle')
             try {
@@ -507,7 +631,19 @@ export function useHomeBundle({
                   targetLocKey,
                   batchGpsGen,
                 )
+                if (isColdBatch) {
+                  for (const [code, item] of Object.entries(fallbackRes.stops ?? {})) {
+                    notifyStartupItem('stop', code, Boolean(item.error))
+                  }
+                  for (const [code, item] of Object.entries(fallbackRes.routes ?? {})) {
+                    notifyStartupItem('route', code, Boolean(item.error))
+                  }
+                }
                 setBundleError(null)
+                settleCold(true)
+                if (opts.isNearbyBatch && !isColdBatch && isStartupAwaitingLateNearby()) {
+                  notifyStartupLateNearbyReady((fallbackRes.nearby ?? []).length)
+                }
               }
               return
             } catch (bundleErr) {
@@ -516,23 +652,38 @@ export function useHomeBundle({
               }
               if (bundleErr instanceof ApiHttpError && UNSUPPORTED_STATUSES.has(bundleErr.status)) {
                 // Automatic Tier-2 fallback: pre-v0.5.1 backend -> legacy per-row fetching
+                if (isColdBatch) notifyStartupDegraded('fallback-legacy')
                 transportRef.current = 'legacy'
                 setTransport('legacy')
                 setBundleError(null)
+                settleCold(true, { fallbackToLegacy: true, degradedReason: 'fallback-legacy' })
                 return
               }
               setBundleError(bundleErr)
+              settleCold(false)
               return
             }
           }
           // Already on bundle mode and got 404/405/501 -> legacy per-row mode
+          if (isColdBatch) notifyStartupDegraded('fallback-legacy')
           transportRef.current = 'legacy'
           setTransport('legacy')
           setBundleError(null)
+          settleCold(true, { fallbackToLegacy: true, degradedReason: 'fallback-legacy' })
           return
         }
         // Transient error (429 / 503 / network): do NOT switch to legacy fan-out, and stamp
         // bounded retry backoff so scroll events don't immediately re-fire failed codes.
+        let degradedReason: StartupTerminalDegradedReason | undefined
+        if (isColdBatch && err instanceof ApiHttpError) {
+          if (err.status === 429) {
+            degradedReason = 'rate-limited'
+            notifyStartupDegraded('rate-limited')
+          } else if (err.status === 503 || err.headers?.get('X-IETT-Stream-Busy') === '1') {
+            degradedReason = 'busy'
+            notifyStartupDegraded('busy')
+          }
+        }
         const errNow = Date.now()
         for (const c of payload.stop_codes) {
           stopHydratedAtRef.current[c] = errNow - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
@@ -544,13 +695,20 @@ export function useHomeBundle({
           failedLocKeyRef.current = targetLocKey
         }
         setBundleError(err)
+        settleCold(false, { degradedReason })
       } finally {
+        if (isColdBatch && !coldSettled) {
+          cancelStartupColdBatch()
+        }
         activeControllersRef.current.delete(controller)
         if (hadLocation && targetLocKey && inFlightLocKeyRef.current === targetLocKey) {
           inFlightLocKeyRef.current = null
         }
         for (const c of payload.stop_codes) inFlightStopsRef.current.delete(c)
         for (const r of payload.route_codes ?? []) inFlightRoutesRef.current.delete(r)
+        if (isSeparateNearby) {
+          separateNearbyInFlightRef.current = false
+        }
         if (mountedRef.current) {
           setInFlightCount((n) => Math.max(0, n - 1))
           if (opts.isNearbyBatch) setNearbyInFlight(false)
@@ -594,6 +752,15 @@ export function useHomeBundle({
       batches.push({ stops: [], routes: [] })
     }
 
+    const trackedCold =
+      isInitial && isStartupColdBootActive()
+        ? registerStartupColdBatches({
+            stopCodes: missingStops,
+            routeCodes: missingRoutes,
+            batchCount: batches.length,
+          })
+        : false
+
     batches.forEach((batch, idx) => {
       const first = isInitial && idx === 0
       const payload: HomeBundleRequest = {
@@ -611,6 +778,7 @@ export function useHomeBundle({
         isNearbyBatch: first && loc !== null,
         targetLocKey: first && loc ? curLocKey : null,
         gpsGen: curGpsGen,
+        isColdBatch: trackedCold,
       })
     })
   }, [active, visibleStops, visibleRoutes, locKey, refreshIntervalMs, runBatch])
@@ -643,10 +811,13 @@ export function useHomeBundle({
       include_global_notices: false,
       include_official_announcements: false,
     }
+    // GPS nearby delta NEVER joins activeColdBatches so it cannot block ready / inflate readyMs.
+    // If initial cold-start finished with gpsDelayed=true, completion triggers one late-nearby notice.
     void runBatch(payload, {
       isNearbyBatch: true,
       targetLocKey: locKey,
       gpsGen: curGpsGen,
+      isColdBatch: false,
     })
   }, [active, location, locKey, runBatch])
 
@@ -741,6 +912,7 @@ export function useHomeBundle({
     Object.keys(state.stops).length > 0 ||
     Object.keys(state.routes).length > 0 ||
     state.nearbyLoaded
+  hasAnyDataRef.current = hasAnyData
 
   useEffect(() => {
     if (hasAnyData && !unsupported) {

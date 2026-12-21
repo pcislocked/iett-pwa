@@ -585,7 +585,30 @@
   },
   "updateBanner": {
     "message": "✨ Uygulama güncellendi (v{{old}} > v{{new}})",
+    "rollbackMessage": "↩️ Önceki sürüme geçici dönüş (v{{old}} > v{{new}})",
     "dismiss": "Bildirimi kapat"
+  },
+  "startup": {
+    "booting": "başlatılıyor...",
+    "offline": "çevrimdışı",
+    "connecting": "sunucuya bağlanıyor...",
+    "waitingStops": "durak bekleniyor ({{done}}/{{total}})",
+    "waitingRoutes": "hat bekleniyor ({{done}}/{{total}})",
+    "loadingItems": "yükleniyor ({{done}}/{{total}})",
+    "govSlowPrefix": "iett yavaş · {{detail}}",
+    "busy": "sunucu yoğun · tekrar deneniyor",
+    "rateLimited": "hız sınırı · bekleniyor",
+    "truncated": "akış kesildi · kalanlar deneniyor",
+    "truncatedProgress": "akış kesildi · kalanlar deneniyor ({{done}}/{{total}})",
+    "fallbackBundle": "klasik mod · yükleniyor",
+    "fallbackLegacy": "eski sunucu modu",
+    "swUpdating": "yeni sürüm uygulanıyor...",
+    "ready": "iett-pwa hazır ({{time}}s)",
+    "readyGpsDelayed": "iett-pwa hazır ({{time}}s) · gps gecikti",
+    "readyGovSlow": "hazır · iett yavaş ({{time}}s)",
+    "partialReady": "kısmi hazır · {{count}} öğe gecikti ({{time}}s)",
+    "failed": "sunucuya erişilemedi ({{time}}s)",
+    "lateNearbyReady": "yakın duraklar hazır"
   },
   "changelog": {
     "title": "Sürüm Geçmişi",

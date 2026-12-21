@@ -51,8 +51,9 @@ export class ApiHttpError extends Error {
   status: number
   path: string
   responseText: string
+  headers?: Headers
 
-  constructor(path: string, status: number, responseText: string) {
+  constructor(path: string, status: number, responseText: string, headers?: Headers) {
     let cleanText = responseText
     try {
       const parsed = JSON.parse(responseText) as { detail?: string }
@@ -67,6 +68,7 @@ export class ApiHttpError extends Error {
     this.status = status
     this.path = path
     this.responseText = cleanText
+    this.headers = headers
   }
 }
 
@@ -167,7 +169,7 @@ async function requestFull<T>(path: string, init?: RequestInit): Promise<{ data:
         if (res.status === 429) {
           console.warn('[RateLimit] HTTP 429 Too Many Requests on %s:', path, text)
         }
-        throw new ApiHttpError(path, res.status, text)
+        throw new ApiHttpError(path, res.status, text, res.headers)
       }
       return { data: await res.json() as T, headers: res.headers }
     } catch (error) {
@@ -674,6 +676,7 @@ export const api = {
       payload: HomeBundleRequest,
       onFrame: (frame: HomeBundleStreamFrame) => void,
       init?: RequestInit,
+      onResponseHeaders?: (headers: Headers) => void,
     ): Promise<void> => {
       const path = '/v1/home/bundle/stream'
       const configuredBase = getConfiguredBase()
@@ -710,8 +713,9 @@ export const api = {
             if (res.status === 429) {
               console.warn('[RateLimit] HTTP 429 Too Many Requests on %s:', path, text)
             }
-            throw new ApiHttpError(path, res.status, text)
+            throw new ApiHttpError(path, res.status, text, res.headers)
           }
+          onResponseHeaders?.(res.headers)
           await consumeNdjsonStream<HomeBundleStreamFrame>(res, onFrame, finalSignal)
         } catch (error) {
           if (isAbortError(error) && didTimeout()) {
