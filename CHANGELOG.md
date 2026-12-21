@@ -3,6 +3,18 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.2] - 2026-12-21
+
+### Breaking & Compatibility
+- **Backend Compatibility (`iett-middle >= v0.5.2` recommended, `< v0.5.1` unsupported):** `iett-middle` servers older than `v0.5.1` (`v0.5.0.x` and earlier) are unsupported (missing Home bundle and Metrobüs corridor summary endpoints). `v0.5.1` / `v0.5.1.1` servers remain temporarily usable via automatic `404/405/501` fallback to monolithic `POST /v1/home/bundle`, but `iett-middle >= v0.5.2` is required for progressive NDJSON streaming (`POST /v1/home/bundle/stream`), slim wire projections, and fast stop-detail caching. Upgrade `iett-middle` before `iett-pwa`.
+
+### Changed & Improved
+- **Fixed `v0.5.1` Home Loading Speed Regression (Progressive Viewport Streaming):** Replaced monolithic all-at-once Home waiting with viewport-bounded `IntersectionObserver` (`200px` margin) NDJSON streaming (`POST /v1/home/bundle/stream`). Stops and routes now paint row-by-row as soon as İETT responds instead of blocking the entire screen on the slowest cold stop, while newly scrolled rows load incrementally in lightweight delta batches.
+- **Eliminated Late-GPS Skeleton Reset & Instant Stop Navigation:** Late GPS resolution now merges nearby stops via `exclude_stop_codes` without clearing already-rendered pinned/favorite rows, invalidating stale nearby results whenever the user moves. `Home → StopPage → Back` restores Home state from `QueryClient` with zero flash, and `StopPage` renders static `StopDetail` (name/map) immediately while keeping arrivals strictly live/fresh.
+- **Home Favorites Cap (`20 → 10`) & Prominent Bottom CTA:** Lowered the maximum number of favorites rendered directly on Home from `20` to `10` to keep initial load fast and compact. When more than 10 favorites exist, a large, high-visibility **"Tüm Favorileri Aç / Open All Favorites"** card is shown at the bottom of the list in addition to the top header link.
+- **30s Default Refresh & Istanbul Wall-Clock Countdowns:** Aligned default refresh interval from `20s` to `30s` (refreshing visible Home rows only, honoring custom user settings) and computed Home route ticker countdowns in `Europe/Istanbul` (`UTC+3`) wall-clock time.
+- **Dedicated Unbuffered Nginx Bundle Budget (`nginx.conf`):** Added exact-match `location = /v1/home/bundle/stream` (`gzip off`, `proxy_buffering off`, `proxy_cache off`, `proxy_read_timeout 25s`) and `/v1/home/bundle` with dedicated CGNAT zones (`iett_bundle_conn 12`, `3r/s burst=12`) while tightening general `/v1/` `limit_conn` from `64` to `32`.
+
 ## [0.5.1.1] - 2026-12-21
 
 ### Fixed

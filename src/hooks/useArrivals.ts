@@ -9,7 +9,7 @@ function isAbortErr(err: unknown): boolean {
   )
 }
 
-export function useArrivals(dcode: string, via?: string, refetchIntervalMs: number = 20_000) {
+export function useArrivals(dcode: string, via?: string, refetchIntervalMs: number = 30_000) {
   const queryClient = useQueryClient()
   const forceAbortRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)

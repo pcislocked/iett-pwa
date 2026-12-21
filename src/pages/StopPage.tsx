@@ -4,7 +4,7 @@ import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-
 import * as L from 'leaflet'
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion'
 import { useArrivals } from '@/hooks/useArrivals'
-import { onlineManager, useQuery } from '@tanstack/react-query'
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import { api, type RouteAnnouncement, type StopDetail, type BusPosition, type Arrival, type Amenities } from '@/api/client'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -27,6 +27,7 @@ import { triggerHaptic } from '@/utils/haptics'
 import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { loadSettings } from '@/utils/settings'
 import { DpadMapController } from '@/components/DpadMapController'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
 import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
@@ -976,10 +977,11 @@ export default function StopPage() {
 
   useBottomBar(bottomBarTabs)
 
+  const defaultRefreshMs = useMemo(() => loadSettings().refreshInterval * 1000, [])
   const { data: arrivals, loading, error, stale, refresh: refreshArrivals, forceRefresh: forceRefreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(
     dcode ?? '',
     undefined,
-    embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : 20_000,
+    embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : defaultRefreshMs,
   )
 
   const maxGpsTime = useMemo(() => {
@@ -1015,9 +1017,38 @@ export default function StopPage() {
     enabled: !!dcode,
   })
 
+  const queryClient = useQueryClient()
+  const placeholderStopDetail = useMemo<StopDetail | undefined>(() => {
+    if (!dcode) return undefined
+    const cachedHome = queryClient.getQueryData<{
+      stops?: Record<string, { detail?: StopDetail | null }>
+      nearby?: Array<{
+        stop_code: string
+        stop_name: string
+        latitude: number
+        longitude: number
+        direction?: string | null
+      }>
+    }>(['home-bundle-v2-state'])
+    const fromStop = cachedHome?.stops?.[dcode]?.detail
+    if (fromStop?.name) return fromStop
+    const fromNearby = cachedHome?.nearby?.find((s) => s.stop_code === dcode)
+    if (fromNearby?.stop_name) {
+      return {
+        dcode: fromNearby.stop_code,
+        name: fromNearby.stop_name,
+        latitude: fromNearby.latitude,
+        longitude: fromNearby.longitude,
+        direction: fromNearby.direction ?? null,
+      }
+    }
+    return undefined
+  }, [dcode, queryClient])
+
   const { data: stopDetail, isPending: detailPending, error: detailErrorObj } = useQuery<StopDetail>({
     queryKey: ['stopDetail', dcode],
     queryFn: ({ signal }) => api.stops.detail(dcode ?? '', { signal }),
+    placeholderData: placeholderStopDetail,
     refetchInterval: 3_600_000,
     enabled: !!dcode,
   })

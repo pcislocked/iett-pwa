@@ -13,7 +13,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   apiBase: '',
-  refreshInterval: 20,
+  refreshInterval: 30,
   autoLocate: false,
 }
 

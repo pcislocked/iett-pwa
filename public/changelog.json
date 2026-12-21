@@ -2,6 +2,31 @@
   "updatedAt": "2026-12-21",
   "releases": [
     {
+      "version": "0.5.2",
+      "date": "2026-12-21",
+      "title": {
+        "tr": "Daha Hızlı Ana Sayfa ve 10 Favori Sınırı",
+        "en": "Faster Home Screen & 10-Favorite Cap"
+      },
+      "changes": {
+        "tr": [
+          "Önemli: Ana sayfa iletişim yapısındaki değişiklik nedeniyle v0.5.1 öncesi iett-middle sunucuları desteklenmez; tam hız iyileştirmesi için iett-middle v0.5.2+ gerekir.",
+          "v0.5.1 sonrasında hissedilen ana sayfa açılış gecikmesi giderildi: ekranda görünen duraklar ve hatlar artık birbirini beklemeden sırayla ekrana gelir.",
+          "Ana sayfanın hızlı açılması için gösterilen favori sayısı 10 ile sınırlandı; 10'dan fazla favoriniz varsa listenin sonunda büyük bir \"Tüm Favorileri Aç\" düğmesi görünür.",
+          "Konum (GPS) sonradan bulunduğunda ekrandaki durakların kaybolup tekrar yüklenmesi sorunu düzeltildi.",
+          "Ana sayfadan durağa girip çıkarken ekranlar artık beklemeden açılır; varsayılan yenileme süresi 30 saniye yapıldı ve sefer geri sayımları İstanbul saatine göre sabitlendi."
+        ],
+        "en": [
+          "Important: Due to Home communication changes, iett-middle servers older than v0.5.1 are unsupported; iett-middle v0.5.2+ is required for full streaming speedups.",
+          "Fixed the slower Home loading introduced in v0.5.1: visible stops and routes now appear progressively as data arrives instead of waiting for the slowest stop.",
+          "Capped Home favorites at 10 for faster startup, with a large \"Open All Favorites\" button at the bottom of the list when you have more than 10 favorites.",
+          "Fixed the issue where loaded stops briefly disappeared and reloaded when GPS resolved later.",
+          "Made opening stops and returning to Home feel instant, aligned the default refresh interval to 30 seconds, and standardized route countdowns to Istanbul time."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2"
+    },
+    {
       "version": "0.5.1.1",
       "date": "2026-12-21",
       "title": {

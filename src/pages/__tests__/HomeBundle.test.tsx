@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiHttpError, type HomeBundleResponse } from '@/api/client'
 import Home from '@/pages/Home'
 
-describe('Home bundle errors', () => {
+describe('Home bundle fallback & errors', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -18,6 +18,9 @@ describe('Home bundle errors', () => {
     }))
     const fetch = vi.fn().mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetch)
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(
+      new ApiHttpError('/v1/home/bundle/stream', status === 429 || status === 503 ? 404 : status, ''),
+    )
     const bundle = vi.spyOn(api.home, 'bundle').mockRejectedValue(new ApiHttpError('/v1/home/bundle', status, ''))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -62,6 +65,7 @@ describe('Home bundle errors', () => {
       global_notices: [],
       official_announcements: { page: 0, total_items: 0, items: [] },
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue(bundleResponse)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -108,6 +112,7 @@ describe('Home bundle errors', () => {
       global_notices: [],
       official_announcements: { page: 0, total_items: 0, items: [] },
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue(bundleResponse)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -124,8 +129,8 @@ describe('Home bundle errors', () => {
     expect(detail).not.toHaveBeenCalled()
   })
 
-  it('scopes home bundle requests to the 20 favorites displayed on Home', async () => {
-    const favorites = Array.from({ length: 24 }, (_, idx) => ({
+  it('scopes home bundle requests to the 10 favorites displayed on Home', async () => {
+    const favorites = Array.from({ length: 14 }, (_, idx) => ({
       kind: 'stop' as const,
       dcode: String(401000 + idx),
       name: `Fav Stop ${idx + 1}`,
@@ -136,12 +141,13 @@ describe('Home bundle errors', () => {
     const arrivals = vi.spyOn(api.stops, 'arrivals')
     const detail = vi.spyOn(api.stops, 'detail')
     const stops: HomeBundleResponse['stops'] = {}
-    for (const fav of favorites.slice(0, 20)) {
+    for (const fav of favorites.slice(0, 10)) {
       stops[fav.dcode] = {
         detail: { dcode: fav.dcode, name: fav.name, latitude: null, longitude: null },
         arrivals: [],
       }
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue({
       server_time: {
         status: 'ok', iso: '', time: '', timestamp: Date.now() / 1000, timezone: 'Europe/Istanbul',
@@ -160,10 +166,10 @@ describe('Home bundle errors', () => {
     )
 
     await waitFor(() => expect(bundle).toHaveBeenCalledTimes(1))
-    expect(bundle.mock.calls[0][0].stop_codes).toHaveLength(20)
-    expect(bundle.mock.calls[0][0].stop_codes).not.toContain('401020')
-    expect(await screen.findByText('Fav Stop 20')).toBeInTheDocument()
-    expect(screen.queryByText('Fav Stop 21')).not.toBeInTheDocument()
+    expect(bundle.mock.calls[0][0].stop_codes).toHaveLength(10)
+    expect(bundle.mock.calls[0][0].stop_codes).not.toContain('401010')
+    expect(await screen.findByText('Fav Stop 10')).toBeInTheDocument()
+    expect(screen.queryByText('Fav Stop 11')).not.toBeInTheDocument()
     expect(screen.getByTestId('home-all-favorites-link')).toHaveAttribute('href', '/favorites')
     expect(arrivals).not.toHaveBeenCalled()
     expect(detail).not.toHaveBeenCalled()
