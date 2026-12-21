@@ -40,6 +40,9 @@ describe('useVersionBanner and storage helpers', () => {
       expect(compareVersions('v0.5.2', '0.5.2.0')).toBe(0)
       expect(compareVersions('0.5.2-rc1', '0.5.2')).toBe(-1)
       expect(compareVersions('0.5.2', '0.5.2-rc1')).toBe(1)
+      expect(compareVersions('0.5.2-rc-2', '0.5.2-rc-1')).toBe(1)
+      expect(compareVersions('0.5.2-rc.10', '0.5.2-rc.2')).toBe(1)
+      expect(compareVersions('0.5.2-rc.2', '0.5.2-rc.10')).toBe(-1)
     })
   })
 

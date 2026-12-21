@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
+  cancelStartupColdBatch,
   completeStartupColdBatch,
+  dismissStartupColdBoot,
   getStartupStatusSnapshot,
   getStartupTraceReport,
   isStartupAwaitingLateNearby,
@@ -110,9 +112,49 @@ describe('startupTrace cold-start state machine', () => {
     registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
     notifyStartupDegraded('busy')
     expect(getStartupStatusSnapshot().phase).toBe('busy')
+    completeStartupColdBatch({ ok: false, degradedReason: 'busy' })
+    expect(getStartupStatusSnapshot().phase).toBe('busy')
+    expect(getStartupStatusSnapshot().tone).toBe('amber')
+    expect(isStartupAwaitingLateNearby()).toBe(false)
+
+    resetStartupTraceForTests({ initialHome: true })
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
     completeStartupColdBatch({ ok: false })
     expect(getStartupStatusSnapshot().phase).toBe('failed')
     expect(getStartupStatusSnapshot().tone).toBe('error')
+    expect(isStartupAwaitingLateNearby()).toBe(false)
+
+    resetStartupTraceForTests({ initialHome: true })
+    registerStartupColdBatches({ stopCodes: ['301341', '301342'], batchCount: 1 })
+    notifyStartupItem('stop', '301341', false)
+    completeStartupColdBatch({ ok: true, timedOut: 1, degradedReason: 'truncated' })
+    expect(getStartupStatusSnapshot().phase).toBe('truncated')
+    expect(getStartupStatusSnapshot().tone).toBe('amber')
+
+    resetStartupTraceForTests({ initialHome: true })
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    completeStartupColdBatch({ ok: true, fallbackToLegacy: true, degradedReason: 'fallback-legacy' })
+    expect(getStartupStatusSnapshot().phase).toBe('fallback-legacy')
+  })
+
+  it('recovers cleanly from StrictMode cancel on Home and dismisses when leaving Home mid-boot', () => {
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    cancelStartupColdBatch()
+    expect(isStartupColdBootActive()).toBe(true)
+
+    // StrictMode remount registers fresh batch and finishes cleanly
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    notifyStartupMeta([])
+    notifyStartupItem('stop', '301341', false)
+    completeStartupColdBatch({ ok: true, gpsStillLocating: false })
+    expect(getStartupStatusSnapshot().phase).toBe('ready')
+
+    // Mid-boot dismiss prevents stuck bar on SPA back-nav
+    resetStartupTraceForTests({ initialHome: true })
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    dismissStartupColdBoot()
+    expect(isStartupColdBootActive()).toBe(false)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
   })
 
   it('stays disabled when initial cold boot started on a non-Home deep link', () => {

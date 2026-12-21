@@ -105,7 +105,14 @@ function readNavTiming(): StartupNavTiming {
 function isInitialHomePathname(): boolean {
   if (typeof window === 'undefined' || !window.location) return true
   const path = window.location.pathname || '/'
-  return path === '/'
+  if (path !== '/') return false
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('kiosk') === '1' || params.get('embed') === '1') return false
+  } catch {
+    // ignore invalid query strings
+  }
+  return true
 }
 
 function isOfflineNow(): boolean {
@@ -347,9 +354,44 @@ export function notifyStartupSwUpdating(): void {
   })
 }
 
+export type StartupTerminalDegradedReason =
+  | 'busy'
+  | 'rate-limited'
+  | 'truncated'
+  | 'fallback-legacy'
+
+/**
+ * Permanently dismisses cold-start tracking (e.g. when navigating away from Home mid-boot
+ * or when returning to Home with an already-cached snapshot).
+ */
+export function dismissStartupColdBoot(): void {
+  clearTimers()
+  coldBootFinished = true
+  awaitingLateNearby = false
+  activeColdBatches = 0
+  if (snapshot.phase !== 'done') {
+    updateSnapshot({ phase: 'done', fading: false })
+  }
+}
+
 export function cancelStartupColdBatch(): void {
   if (!isStartupColdBootActive()) return
+  if (!isInitialHomePathname()) {
+    dismissStartupColdBoot()
+    return
+  }
   activeColdBatches = Math.max(0, activeColdBatches - 1)
+  if (activeColdBatches === 0) {
+    // React StrictMode dev remount: reset counters so the remounted effect starts fresh.
+    trackedStopCodes = new Set()
+    receivedStopCodes = new Set()
+    trackedRouteCodes = new Set()
+    receivedRouteCodes = new Set()
+    errorItemKeys = new Set()
+    timedOutTotal = 0
+    hadAnyBatchSuccess = false
+    hadAnyBatchError = false
+  }
 }
 
 export function completeStartupColdBatch(opts: {
@@ -357,6 +399,7 @@ export function completeStartupColdBatch(opts: {
   timedOut?: number
   gpsStillLocating?: boolean
   fallbackToLegacy?: boolean
+  degradedReason?: StartupTerminalDegradedReason
 }): void {
   if (!isStartupColdBootActive()) return
 
@@ -373,17 +416,15 @@ export function completeStartupColdBatch(opts: {
   coldBootFinished = true
   const readyMs = Math.round(nowMs())
   const gpsDelayed = Boolean(opts.gpsStillLocating)
-  if (gpsDelayed) {
-    awaitingLateNearby = true
-  }
 
   const totalReceived = receivedStopCodes.size + receivedRouteCodes.size
   const delayedCount = timedOutTotal + errorItemKeys.size
 
-  if (opts.fallbackToLegacy) {
+  if (opts.fallbackToLegacy || opts.degradedReason === 'fallback-legacy') {
+    if (gpsDelayed) awaitingLateNearby = true
     markStartupSpan('boot:ready-legacy', { readyMs, gpsDelayed })
     updateSnapshot({
-      phase: 'ready',
+      phase: 'fallback-legacy',
       tone: 'muted',
       fading: false,
       gpsDelayed,
@@ -394,7 +435,35 @@ export function completeStartupColdBatch(opts: {
     return
   }
 
+  if (opts.degradedReason === 'truncated') {
+    if (gpsDelayed) awaitingLateNearby = true
+    markStartupSpan('boot:truncated-final', { readyMs, totalReceived, delayedCount })
+    updateSnapshot({
+      phase: 'truncated',
+      tone: 'amber',
+      fading: false,
+      gpsDelayed,
+      delayedCount,
+      readyMs,
+    })
+    scheduleFadeOut(DEGRADED_HOLD_MS)
+    return
+  }
+
   if (hadAnyBatchError && !hadAnyBatchSuccess && totalReceived === 0) {
+    if (opts.degradedReason === 'busy' || opts.degradedReason === 'rate-limited') {
+      markStartupSpan(`boot:${opts.degradedReason}-final`, { readyMs })
+      updateSnapshot({
+        phase: opts.degradedReason,
+        tone: 'amber',
+        fading: false,
+        gpsDelayed: false,
+        delayedCount: 0,
+        readyMs,
+      })
+      scheduleFadeOut(DEGRADED_HOLD_MS)
+      return
+    }
     markStartupSpan('boot:failed', { readyMs })
     updateSnapshot({
       phase: isOfflineNow() ? 'offline' : 'failed',
@@ -409,6 +478,7 @@ export function completeStartupColdBatch(opts: {
   }
 
   if (delayedCount > 0) {
+    if (gpsDelayed) awaitingLateNearby = true
     markStartupSpan('boot:partial', { readyMs, delayedCount, gpsDelayed })
     updateSnapshot({
       phase: 'partial',
@@ -422,6 +492,7 @@ export function completeStartupColdBatch(opts: {
     return
   }
 
+  if (gpsDelayed) awaitingLateNearby = true
   markStartupSpan('boot:ready', {
     readyMs,
     stops: receivedStopCodes.size,
