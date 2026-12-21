@@ -190,10 +190,10 @@ describe('Home progressive viewport NDJSON stream', () => {
     expect(calls[0].stop_codes).not.toContain('401008')
     expect(await screen.findByText('R00:3dk')).toBeInTheDocument()
 
-    // Simulate scrolling so items 8..11 enter viewport
+    // Simulate scrolling so items 8..9 enter viewport (HOME_FAVORITES_LIMIT=10)
     await act(async () => {
       observerCb?.(
-        observedEls.slice(8, 12).map((target) => ({
+        observedEls.slice(8, 10).map((target) => ({
           target,
           isIntersecting: true,
         }) as IntersectionObserverEntry),
@@ -202,14 +202,14 @@ describe('Home progressive viewport NDJSON stream', () => {
     })
 
     await waitFor(() => expect(calls.length).toBe(2))
-    // Delta batch requests ONLY the 4 newly revealed codes and skips notices/nearby!
-    expect(calls[1].stop_codes).toEqual(['401008', '401009', '401010', '401011'])
+    // Delta batch requests ONLY the 2 newly revealed codes and skips notices/nearby!
+    expect(calls[1].stop_codes).toEqual(['401008', '401009'])
     expect(calls[1].include_global_notices).toBe(false)
     expect(calls[1].include_official_announcements).toBe(false)
 
     // Top row stayed painted (no reset) AND newly scrolled row painted
     expect(screen.getByText('R00:3dk')).toBeInTheDocument()
-    expect(await screen.findByText('R11:3dk')).toBeInTheDocument()
+    expect(await screen.findByText('R09:3dk')).toBeInTheDocument()
     // Off-screen rows NEVER fired legacy per-row requests
     expect(arrivalsSpy).not.toHaveBeenCalled()
     expect(detailSpy).not.toHaveBeenCalled()
@@ -397,19 +397,26 @@ describe('Home progressive viewport NDJSON stream', () => {
     expect(payloads[1].exclude_stop_codes).toContain('301341')
   })
 
-  it('keeps >25 combined Home stops under bundle ownership with zero legacy fan-out', async () => {
-    const pinnedStops = Array.from({ length: 8 }, (_, i) => ({
+  it('keeps >20 combined Home stops under bundle ownership with zero legacy fan-out', async () => {
+    const pinnedStops = Array.from({ length: 7 }, (_, i) => ({
       dcode: String(300000 + i),
       nick: `Pinned ${i + 1}`,
       order: i,
     }))
-    const favorites = Array.from({ length: 20 }, (_, i) => ({
+    const favorites = Array.from({ length: 12 }, (_, i) => ({
       kind: 'stop' as const,
       dcode: String(400000 + i),
       name: `Fav ${i + 1}`,
     }))
+    const recents = Array.from({ length: 5 }, (_, i) => ({
+      kind: 'stop' as const,
+      code: String(500000 + i),
+      name: `Recent ${i + 1}`,
+      ts: Date.now() - i * 1000,
+    }))
     localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'denied', pinnedStops }))
     localStorage.setItem('iett_favorites', JSON.stringify(favorites))
+    localStorage.setItem('iett_recent', JSON.stringify(recents))
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
 
     const arrivalsSpy = vi.spyOn(api.stops, 'arrivals')
@@ -445,10 +452,10 @@ describe('Home progressive viewport NDJSON stream', () => {
       </QueryClientProvider>,
     )
 
-    // 27 total stops (PINNED_STOPS_MAX=7 + 20 favorites) partitioned into 20 + 7 batches; zero legacy requests!
+    // 22 total stops (7 pinned + 10 visible favorites + 5 recents) partitioned into 20 + 2 batches; zero legacy requests!
     await waitFor(() => expect(batches.length).toBe(2))
     expect(batches[0].stop_codes).toHaveLength(20)
-    expect(batches[1].stop_codes).toHaveLength(7)
+    expect(batches[1].stop_codes).toHaveLength(2)
     expect(arrivalsSpy).not.toHaveBeenCalled()
     expect(detailSpy).not.toHaveBeenCalled()
   })

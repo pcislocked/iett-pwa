@@ -123,10 +123,10 @@ describe('Home', () => {
       </QueryClientProvider>,
     )
 
-    expect(HOME_FAVORITES_LIMIT).toBe(20)
+    expect(HOME_FAVORITES_LIMIT).toBe(10)
     expect(screen.getByText('Favori Durak 1')).toBeInTheDocument()
-    expect(screen.getByText('Favori Hat 20')).toBeInTheDocument()
-    expect(screen.queryByText('Favori Durak 21')).not.toBeInTheDocument()
+    expect(screen.getByText('Favori Hat 10')).toBeInTheDocument()
+    expect(screen.queryByText('Favori Durak 11')).not.toBeInTheDocument()
     expect(screen.queryByText('Favori Durak 25')).not.toBeInTheDocument()
 
     const headerLink = screen.getByTestId('home-favorites-header-link')
@@ -135,17 +135,17 @@ describe('Home', () => {
 
     const overflowLink = screen.getByTestId('home-all-favorites-link')
     expect(overflowLink).toHaveAttribute('href', '/favorites')
-    expect(overflowLink).toHaveTextContent('Tüm Favoriler')
-    expect(overflowLink).toHaveTextContent('+5 daha · 25 favori')
+    expect(overflowLink).toHaveTextContent('Tüm Favorileri Aç')
+    expect(overflowLink).toHaveTextContent('+15 daha · 25 favori')
 
     fireEvent.click(overflowLink)
     expect(screen.getByText('Favorilerim')).toBeInTheDocument()
-    expect(screen.getByText('Favori Durak 21')).toBeInTheDocument()
+    expect(screen.getByText('Favori Durak 11')).toBeInTheDocument()
     expect(screen.getByText('Favori Durak 25')).toBeInTheDocument()
   })
 
-  it('does not show the overflow link when there are 20 or fewer favorites', () => {
-    mockFavorites = Array.from({ length: 20 }, (_, i): Favorite => ({
+  it('does not show the overflow link when there are 10 or fewer favorites', () => {
+    mockFavorites = Array.from({ length: 10 }, (_, i): Favorite => ({
       kind: 'stop',
       dcode: String(310000 + i),
       name: `Favori Durak ${i + 1}`,
@@ -159,7 +159,7 @@ describe('Home', () => {
       </QueryClientProvider>,
     )
 
-    expect(screen.getByText('Favori Durak 20')).toBeInTheDocument()
+    expect(screen.getByText('Favori Durak 10')).toBeInTheDocument()
     expect(screen.getByTestId('home-favorites-header-link')).toHaveAttribute('href', '/favorites')
     expect(screen.queryByTestId('home-all-favorites-link')).not.toBeInTheDocument()
   })

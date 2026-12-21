@@ -520,7 +520,7 @@
     "retryArrow": "Retry →",
     "favorites": "Favorites",
     "allFavorites": "All Favorites →",
-    "allFavoritesLabel": "All Favorites",
+    "allFavoritesLabel": "Open All Favorites",
     "moreFavoritesCount": "+{{count}} more · {{total}} total",
     "recentSearches": "Recent Searches",
     "searchAll": "All Searches →",

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { recordBundleTime } from '@/utils/timeSync'
 import { loadSettings } from '@/utils/settings'
 import {
@@ -31,6 +32,7 @@ export interface UseHomeBundleOptions {
 type TransportMode = 'stream' | 'bundle' | 'legacy'
 
 const STOP_CODE_RE = /^\d{4,10}$/
+const HOME_BUNDLE_STATE_KEY = ['home-bundle-v2-state'] as const
 const MAX_STOPS_PER_BATCH = 20
 const MAX_ROUTES_PER_BATCH = 10
 const ROUTE_REFRESH_TTL_MS = 300_000
@@ -84,6 +86,8 @@ function getIstanbulDayInfo(nowMs: number): { dayKey: string; dayType: 'H' | 'C'
   return { dayKey, dayType, minutesNow }
 }
 
+const ROUTE_LITE_PER_DIRECTION = 6
+
 function isRouteHorizonExpired(
   item: HomeRouteBundleItem | undefined,
   hydratedDayKey: string | undefined,
@@ -93,19 +97,26 @@ function isRouteHorizonExpired(
   const { dayKey, dayType, minutesNow } = getIstanbulDayInfo(nowMs)
   if (hydratedDayKey && hydratedDayKey !== dayKey) return true
   if (!item.schedule || item.schedule.length === 0) return false
-  // Refresh early if the slim projected horizon has no remaining departures today (and service isn't over).
-  const todayRows = item.schedule.filter((r) => r.day_type === dayType)
-  if (todayRows.length === 0) return true
-  let maxDep = -1
-  for (const row of todayRows) {
+
+  // Group per direction so 1-row evening fallback markers (D+G = 2 rows total) never trigger
+  // 30s re-poll loops, while a saturated single direction (>=6 projected rows) still refreshes.
+  const byDir = new Map<string, number[]>()
+  for (const row of item.schedule) {
+    if (row.day_type !== dayType) continue
     const [h, m] = row.departure_time.split(':').map(Number)
-    if (Number.isFinite(h) && Number.isFinite(m)) {
-      const mins = h * 60 + m
-      if (mins > maxDep) maxDep = mins
+    if (!Number.isFinite(h) || !Number.isFinite(m)) continue
+    const list = byDir.get(row.direction) ?? []
+    list.push(h * 60 + m)
+    byDir.set(row.direction, list)
+  }
+  if (byDir.size === 0) return true
+  for (const minsList of byDir.values()) {
+    if (minsList.length >= ROUTE_LITE_PER_DIRECTION) {
+      const maxDep = Math.max(...minsList)
+      if (minutesNow > maxDep) return true
     }
   }
-  // If we still have >=2 projected rows and the latest one has passed, refresh to pull the next window.
-  return todayRows.length >= 2 && maxDep >= 0 && minutesNow > maxDep
+  return false
 }
 
 function partitionBatches(stops: string[], routes: string[]): Array<{ stops: string[]; routes: string[] }> {
@@ -131,6 +142,16 @@ interface HydratedBundleState {
   routes: Record<string, HomeRouteBundleItem>
   global_notices: GlobalNotice[]
   official_announcements: OfficialAnnouncementsResponse | null
+}
+
+interface CachedBundleSnapshot extends HydratedBundleState {
+  _meta?: {
+    stopHydratedAt: Record<string, number>
+    routeHydratedAt: Record<string, number>
+    routeHydratedDay: Record<string, string>
+    lastFetchedLocKey: string | null
+    nearbyCodes: string[]
+  }
 }
 
 const EMPTY_STATE: HydratedBundleState = {
@@ -164,13 +185,30 @@ export function useHomeBundle({
   location,
   enabled = true,
 }: UseHomeBundleOptions) {
+  const queryClient = useQueryClient()
   const canStream = typeof api.home?.bundleStream === 'function'
   const canBundle = typeof api.home?.bundle === 'function'
 
+  const initialSnapshot = useMemo(
+    () => queryClient.getQueryData<CachedBundleSnapshot>(HOME_BUNDLE_STATE_KEY),
+    [queryClient],
+  )
   const [transport, setTransport] = useState<TransportMode>(() =>
     canStream ? 'stream' : canBundle ? 'bundle' : 'legacy',
   )
-  const [state, setState] = useState<HydratedBundleState>(EMPTY_STATE)
+  const [state, setState] = useState<HydratedBundleState>(() =>
+    initialSnapshot
+      ? {
+          server_time: initialSnapshot.server_time,
+          stops: initialSnapshot.stops,
+          nearby: initialSnapshot.nearby,
+          nearbyLoaded: initialSnapshot.nearbyLoaded,
+          routes: initialSnapshot.routes,
+          global_notices: initialSnapshot.global_notices,
+          official_announcements: initialSnapshot.official_announcements,
+        }
+      : EMPTY_STATE,
+  )
   const [inFlightCount, setInFlightCount] = useState(0)
   const [nearbyInFlight, setNearbyInFlight] = useState(false)
   const [bundleError, setBundleError] = useState<unknown>(null)
@@ -204,13 +242,21 @@ export function useHomeBundle({
   stateRef.current = state
 
   const activeControllersRef = useRef<Set<AbortController>>(new Set())
-  const stopHydratedAtRef = useRef<Record<string, number>>({})
-  const routeHydratedAtRef = useRef<Record<string, number>>({})
-  const routeHydratedDayRef = useRef<Record<string, string>>({})
+  const stopHydratedAtRef = useRef<Record<string, number>>({
+    ...(initialSnapshot?._meta?.stopHydratedAt ?? {}),
+  })
+  const routeHydratedAtRef = useRef<Record<string, number>>({
+    ...(initialSnapshot?._meta?.routeHydratedAt ?? {}),
+  })
+  const routeHydratedDayRef = useRef<Record<string, string>>({
+    ...(initialSnapshot?._meta?.routeHydratedDay ?? {}),
+  })
   const inFlightStopsRef = useRef<Set<string>>(new Set())
   const inFlightRoutesRef = useRef<Set<string>>(new Set())
-  const initialBootstrapDoneRef = useRef(false)
-  const lastFetchedLocKeyRef = useRef<string | null>(null)
+  const initialBootstrapDoneRef = useRef(Boolean(initialSnapshot?._meta))
+  const lastFetchedLocKeyRef = useRef<string | null>(
+    initialSnapshot?._meta?.lastFetchedLocKey ?? null,
+  )
   const inFlightLocKeyRef = useRef<string | null>(null)
   const failedLocKeyRef = useRef<string | null>(null)
   const gpsGenRef = useRef(0)
@@ -228,7 +274,7 @@ export function useHomeBundle({
   locationRef.current = location
   const locKeyRef = useRef<string>(locKey)
   locKeyRef.current = locKey
-  const nearbyCodesRef = useRef<string[]>([])
+  const nearbyCodesRef = useRef<string[]>([...(initialSnapshot?._meta?.nearbyCodes ?? [])])
 
   const abortAllActive = useCallback(() => {
     for (const ctrl of activeControllersRef.current) {
@@ -324,6 +370,8 @@ export function useHomeBundle({
           let sawDone = false
           let doneTimedOut = 0
           let receivedItems = 0
+          const receivedStops = new Set<string>()
+          const receivedRoutes = new Set<string>()
 
           const handleFrame = (frame: HomeBundleStreamFrame) => {
             if (!mountedRef.current || controller.signal.aborted) return
@@ -352,6 +400,7 @@ export function useHomeBundle({
               }))
             } else if (frame.type === 'stop') {
               receivedItems += 1
+              receivedStops.add(frame.code)
               stopHydratedAtRef.current[frame.code] = frame.data?.error
                 ? now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
                 : now
@@ -361,6 +410,7 @@ export function useHomeBundle({
               }))
             } else if (frame.type === 'route') {
               receivedItems += 1
+              receivedRoutes.add(frame.code)
               const { dayKey } = getIstanbulDayInfo(now)
               routeHydratedAtRef.current[frame.code] = frame.data?.error
                 ? now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
@@ -383,9 +433,22 @@ export function useHomeBundle({
 
           await api.home.bundleStream(payload, handleFrame, { signal: controller.signal })
           if (mountedRef.current && !controller.signal.aborted) {
+            if (!sawDone || doneTimedOut > 0) {
+              // Apply bounded retry backoff to omitted/timed-out codes so scroll ticks don't
+              // hammer the backend every 60ms, while manual refetch() stays instant.
+              const now = Date.now()
+              for (const c of payload.stop_codes) {
+                if (!receivedStops.has(c)) {
+                  stopHydratedAtRef.current[c] = now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
+                }
+              }
+              for (const r of payload.route_codes ?? []) {
+                if (!receivedRoutes.has(r)) {
+                  routeHydratedAtRef.current[r] = now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
+                }
+              }
+            }
             if (!sawDone) {
-              // Truncated stream (EOF before terminal `done` frame): keep received rows,
-              // leave missing codes unhydrated for retry, and surface error if nothing succeeded.
               if (receivedItems === 0 && (payload.stop_codes.length > 0 || (payload.route_codes?.length ?? 0) > 0)) {
                 setBundleError(new Error('Stream ended unexpectedly before completion'))
               }
@@ -448,7 +511,15 @@ export function useHomeBundle({
           setBundleError(null)
           return
         }
-        // Transient error (429 / 503 / network): do NOT switch to legacy fan-out!
+        // Transient error (429 / 503 / network): do NOT switch to legacy fan-out, and stamp
+        // bounded retry backoff so scroll events don't immediately re-fire failed codes.
+        const errNow = Date.now()
+        for (const c of payload.stop_codes) {
+          stopHydratedAtRef.current[c] = errNow - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
+        }
+        for (const r of payload.route_codes ?? []) {
+          routeHydratedAtRef.current[r] = errNow - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
+        }
         if (hadLocation && targetLocKey) {
           failedLocKeyRef.current = targetLocKey
         }
@@ -537,11 +608,13 @@ export function useHomeBundle({
     }
 
     const curGpsGen = gpsGenRef.current
-    const alreadyHydrated = Object.keys(stopHydratedAtRef.current).slice(0, 25)
+    const alreadyKnown = Array.from(
+      new Set([...inFlightStopsRef.current, ...Object.keys(stopHydratedAtRef.current)]),
+    ).slice(0, 25)
     const payload: HomeBundleRequest = {
       stop_codes: [],
       route_codes: [],
-      exclude_stop_codes: alreadyHydrated,
+      exclude_stop_codes: alreadyKnown,
       lat: location[0],
       lon: location[1],
       radius_m: 500,
@@ -649,6 +722,27 @@ export function useHomeBundle({
     Object.keys(state.routes).length > 0 ||
     state.nearbyLoaded
 
+  useEffect(() => {
+    if (hasAnyData && !unsupported) {
+      const snapshot: CachedBundleSnapshot = {
+        ...state,
+        _meta: {
+          stopHydratedAt: { ...stopHydratedAtRef.current },
+          routeHydratedAt: { ...routeHydratedAtRef.current },
+          routeHydratedDay: { ...routeHydratedDayRef.current },
+          lastFetchedLocKey: lastFetchedLocKeyRef.current,
+          nearbyCodes: [...nearbyCodesRef.current],
+        },
+      }
+      queryClient.setQueryData(HOME_BUNDLE_STATE_KEY, snapshot)
+    }
+  }, [hasAnyData, unsupported, state, queryClient])
+
+  const allManagedStopCodes = useMemo(
+    () => normalizeStops([...scopeStops, ...state.nearby.map((s) => s.stop_code)]),
+    [scopeStops, state.nearby],
+  )
+
   const bundle: HomeBundleResponse | null = useMemo(() => {
     if (unsupported || !hasAnyData) return null
     return {
@@ -676,7 +770,7 @@ export function useHomeBundle({
     bundleError,
     unsupported,
     transport,
-    requestedStopCodes: scopeStops,
+    requestedStopCodes: allManagedStopCodes,
     requestedRouteCodes: scopeRoutes,
     refetch,
   }
