@@ -112,15 +112,21 @@ function LoadingDots({ text }: { text: string }) {
   )
 }
 
-function getScheduleDayType(date: Date): 'H' | 'C' | 'P' {
-  const day = date.getDay()
-  if (day === 0) return 'P'
-  if (day === 6) return 'C'
-  return 'H'
+const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000
+
+function getIstanbulWallClock(nowMs: number): { dayType: 'H' | 'C' | 'P'; minutesNow: number } {
+  const tr = new Date(nowMs + ISTANBUL_OFFSET_MS)
+  const day = tr.getUTCDay()
+  const dayType: 'H' | 'C' | 'P' = day === 0 ? 'P' : day === 6 ? 'C' : 'H'
+  return { dayType, minutesNow: tr.getUTCHours() * 60 + tr.getUTCMinutes() }
 }
 
-function minutesToNextDeparture(schedule: ScheduledDeparture[], dayType: 'H' | 'C' | 'P', direction: string, now: Date): number | null {
-  const minutesNow = now.getHours() * 60 + now.getMinutes()
+function minutesToNextDeparture(
+  schedule: ScheduledDeparture[],
+  dayType: 'H' | 'C' | 'P',
+  direction: string,
+  minutesNow: number,
+): number | null {
   let best: number | null = null
   for (const row of schedule) {
     if (row.day_type !== dayType || row.direction !== direction) continue
@@ -158,14 +164,14 @@ function RouteTickerRow({
   const ticker = useMemo(() => {
     if (!data) return [] as Array<{ dir: string; label: string; eta: string; etaMinutes: number | null }>
     const { schedule, metadata } = data
-    const dayType = getScheduleDayType(new Date(nowMs))
+    const { dayType, minutesNow } = getIstanbulWallClock(nowMs)
     const hasMetadata = !!metadata?.length
     const dirs = [...new Set(schedule.filter((s) => s.day_type === dayType).map((s) => s.direction))]
       .sort((a, b) => (a === 'D' ? -1 : b === 'D' ? 1 : a.localeCompare(b)))
       .slice(0, 2)
 
     return dirs.map((dir) => {
-      const mins = minutesToNextDeparture(schedule, dayType, dir, new Date(nowMs))
+      const mins = minutesToNextDeparture(schedule, dayType, dir, minutesNow)
       const eta = mins === null ? '--' : mins > 30 ? '30+' : `${mins}${minUnit}`
       return { dir, label: getDirectionLabel(dir, metadata, hasMetadata), eta, etaMinutes: mins }
     })
@@ -564,7 +570,7 @@ export default function Home() {
               const entry = bundle?.stops?.[p.dcode]
               const useBundled = shouldUseBundle('stop', p.dcode, entry)
               return (
-                <div key={p.dcode} ref={registerRowRef('stop', p.dcode)}>
+                <div key={p.dcode} ref={registerRowRef('stop', p.dcode, 'pinned')}>
                   <PinnedStopRow
                     dcode={p.dcode}
                     nick={p.nick}
@@ -626,7 +632,7 @@ export default function Home() {
             const entry = bundle?.stops?.[s.stop_code]
             const useBundled = shouldUseBundle('stop', s.stop_code, entry)
             return (
-              <div key={s.stop_code} ref={registerRowRef('stop', s.stop_code)}>
+              <div key={s.stop_code} ref={registerRowRef('stop', s.stop_code, 'nearby')}>
                 <PinnedStopRow
                   dcode={s.stop_code}
                   nick={s.stop_name}
@@ -671,7 +677,7 @@ export default function Home() {
                 const entry = bundle?.stops?.[f.dcode]
                 const useBundled = shouldUseBundle('stop', f.dcode, entry)
                 return (
-                  <div key={`fav-stop-${f.dcode}`} ref={registerRowRef('stop', f.dcode)}>
+                  <div key={`fav-stop-${f.dcode}`} ref={registerRowRef('stop', f.dcode, 'fav')}>
                     <PinnedStopRow
                       dcode={f.dcode}
                       nick={f.name}
@@ -689,7 +695,7 @@ export default function Home() {
               const routeEntry = routeKey ? bundle?.routes?.[routeKey] : undefined
               const useBundledRoute = routeKey ? shouldUseBundle('route', routeKey, routeEntry) : false
               return (
-                <div key={`fav-route-${f.hat_kodu}`} ref={routeKey ? registerRowRef('route', routeKey) : undefined}>
+                <div key={`fav-route-${f.hat_kodu}`} ref={routeKey ? registerRowRef('route', routeKey, 'fav') : undefined}>
                   <RouteTickerRow
                     code={f.hat_kodu}
                     name={f.name}
@@ -754,7 +760,7 @@ export default function Home() {
                 const entry = bundle?.stops?.[r.code]
                 const useBundled = shouldUseBundle('stop', r.code, entry)
                 return (
-                  <div key={`${r.kind}-${r.code}`} ref={registerRowRef('stop', r.code)}>
+                  <div key={`${r.kind}-${r.code}`} ref={registerRowRef('stop', r.code, 'recent')}>
                     <PinnedStopRow
                       dcode={r.code}
                       nick={r.name}
@@ -774,7 +780,7 @@ export default function Home() {
                 ? shouldUseBundle('route', routeKey, routeEntry)
                 : false
               return (
-                <div key={`${r.kind}-${r.code}`} ref={routeKey ? registerRowRef('route', routeKey) : undefined}>
+                <div key={`${r.kind}-${r.code}`} ref={routeKey ? registerRowRef('route', routeKey, 'recent') : undefined}>
                   <RouteTickerRow
                     code={r.code}
                     name={r.name}

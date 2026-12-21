@@ -14,6 +14,8 @@ function makeKey(kind: BundleEntityKind, code: string): string {
  * using a single shared IntersectionObserver.
  *
  * - Keeps initial Home requests bounded to on-screen rows (~5-8 items).
+ * - Memoizes ref callbacks per entity key so progressive re-renders cause zero
+ *   unobserve/observe churn.
  * - Batches newly revealed scroll rows with a 60ms debounce so scrolling produces
  *   compact delta requests instead of per-row bursts.
  * - Falls back cleanly in environments without IntersectionObserver (e.g. jsdom).
@@ -27,6 +29,8 @@ export function useViewportBundleCodes(allStopCodes: string[], allRouteCodes: st
   const elementsByKeyRef = useRef<Map<string, Set<Element>>>(new Map())
   const keyByElementRef = useRef<WeakMap<Element, string>>(new WeakMap())
   const intersectingElsByKeyRef = useRef<Map<string, Set<Element>>>(new Map())
+  const callbackCacheRef = useRef<Map<string, (node: Element | null) => void>>(new Map())
+  const currentElByCbKeyRef = useRef<Map<string, Element | null>>(new Map())
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const hasCommittedFirstBatchRef = useRef(false)
 
@@ -110,36 +114,48 @@ export function useViewportBundleCodes(allStopCodes: string[], allRouteCodes: st
   }, [supportsObserver, scheduleFlush])
 
   const registerRowRef = useCallback(
-    (kind: BundleEntityKind, code: string) => {
-      const key = makeKey(kind, code)
-      let currentEl: Element | null = null
-      return (node: Element | null) => {
-        if (currentEl === node) return
-        if (currentEl) {
-          observerRef.current?.unobserve(currentEl)
-          const existingSet = elementsByKeyRef.current.get(key)
-          existingSet?.delete(currentEl)
+    (kind: BundleEntityKind, code: string, slotId?: string) => {
+      const entityKey = makeKey(kind, code)
+      const cbKey = slotId ? `${slotId}:${entityKey}` : entityKey
+      const cached = callbackCacheRef.current.get(cbKey)
+      if (cached) return cached
+
+      const refFn = (node: Element | null) => {
+        const prevEl = currentElByCbKeyRef.current.get(cbKey) ?? null
+        if (prevEl === node) return
+
+        if (prevEl) {
+          observerRef.current?.unobserve(prevEl)
+          keyByElementRef.current.delete(prevEl)
+          const existingSet = elementsByKeyRef.current.get(entityKey)
+          existingSet?.delete(prevEl)
           if (existingSet && existingSet.size === 0) {
-            elementsByKeyRef.current.delete(key)
+            elementsByKeyRef.current.delete(entityKey)
           }
-          const interSet = intersectingElsByKeyRef.current.get(key)
-          interSet?.delete(currentEl)
+          const interSet = intersectingElsByKeyRef.current.get(entityKey)
+          interSet?.delete(prevEl)
           if (interSet && interSet.size === 0) {
-            intersectingElsByKeyRef.current.delete(key)
+            intersectingElsByKeyRef.current.delete(entityKey)
           }
         }
-        currentEl = node
+
         if (node) {
-          keyByElementRef.current.set(node, key)
-          let set = elementsByKeyRef.current.get(key)
+          currentElByCbKeyRef.current.set(cbKey, node)
+          keyByElementRef.current.set(node, entityKey)
+          let set = elementsByKeyRef.current.get(entityKey)
           if (!set) {
             set = new Set<Element>()
-            elementsByKeyRef.current.set(key, set)
+            elementsByKeyRef.current.set(entityKey, set)
           }
           set.add(node)
           observerRef.current?.observe(node)
+        } else {
+          currentElByCbKeyRef.current.delete(cbKey)
         }
       }
+
+      callbackCacheRef.current.set(cbKey, refFn)
+      return refFn
     },
     [],
   )

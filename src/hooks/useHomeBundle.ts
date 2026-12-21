@@ -20,9 +20,9 @@ export interface UseHomeBundleOptions {
   stopCodes: string[]
   /** Currently visible (viewport) route codes to prioritize in stream batches. */
   routeCodes: string[]
-  /** All stop codes rendered on Home (used to suppress legacy fan-out on off-screen rows). */
+  /** All stop codes rendered on Home (uncapped ownership to prevent off-screen legacy fan-out). */
   allStopCodes?: string[]
-  /** All route codes rendered on Home (used to suppress legacy fan-out on off-screen rows). */
+  /** All route codes rendered on Home (uncapped ownership to prevent off-screen legacy fan-out). */
   allRouteCodes?: string[]
   location: [number, number] | null
   enabled?: boolean
@@ -31,8 +31,12 @@ export interface UseHomeBundleOptions {
 type TransportMode = 'stream' | 'bundle' | 'legacy'
 
 const STOP_CODE_RE = /^\d{4,10}$/
+const MAX_STOPS_PER_BATCH = 20
+const MAX_ROUTES_PER_BATCH = 10
 const ROUTE_REFRESH_TTL_MS = 300_000
+const ERROR_RETRY_BACKOFF_MS = 15_000
 const UNSUPPORTED_STATUSES = new Set([404, 405, 501])
+const ISTANBUL_OFFSET_MS = 3 * 60 * 60 * 1000
 
 function isAbortErr(err: unknown): boolean {
   return (
@@ -41,7 +45,7 @@ function isAbortErr(err: unknown): boolean {
   )
 }
 
-function normalizeStops(codes: string[], maxCount: number = 20): string[] {
+function normalizeStops(codes: string[], maxCount: number = Infinity): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const c of codes) {
@@ -56,7 +60,7 @@ function normalizeStops(codes: string[], maxCount: number = 20): string[] {
   return out
 }
 
-function normalizeRoutes(codes: string[], maxCount: number = 10): string[] {
+function normalizeRoutes(codes: string[], maxCount: number = Infinity): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const r of codes) {
@@ -69,6 +73,54 @@ function normalizeRoutes(codes: string[], maxCount: number = 10): string[] {
     if (out.length >= maxCount) break
   }
   return out
+}
+
+function getIstanbulDayInfo(nowMs: number): { dayKey: string; dayType: 'H' | 'C' | 'P'; minutesNow: number } {
+  const tr = new Date(nowMs + ISTANBUL_OFFSET_MS)
+  const day = tr.getUTCDay()
+  const dayType: 'H' | 'C' | 'P' = day === 0 ? 'P' : day === 6 ? 'C' : 'H'
+  const dayKey = `${tr.getUTCFullYear()}-${tr.getUTCMonth() + 1}-${tr.getUTCDate()}`
+  const minutesNow = tr.getUTCHours() * 60 + tr.getUTCMinutes()
+  return { dayKey, dayType, minutesNow }
+}
+
+function isRouteHorizonExpired(
+  item: HomeRouteBundleItem | undefined,
+  hydratedDayKey: string | undefined,
+  nowMs: number,
+): boolean {
+  if (!item || item.error) return true
+  const { dayKey, dayType, minutesNow } = getIstanbulDayInfo(nowMs)
+  if (hydratedDayKey && hydratedDayKey !== dayKey) return true
+  if (!item.schedule || item.schedule.length === 0) return false
+  // Refresh early if the slim projected horizon has no remaining departures today (and service isn't over).
+  const todayRows = item.schedule.filter((r) => r.day_type === dayType)
+  if (todayRows.length === 0) return true
+  let maxDep = -1
+  for (const row of todayRows) {
+    const [h, m] = row.departure_time.split(':').map(Number)
+    if (Number.isFinite(h) && Number.isFinite(m)) {
+      const mins = h * 60 + m
+      if (mins > maxDep) maxDep = mins
+    }
+  }
+  // If we still have >=2 projected rows and the latest one has passed, refresh to pull the next window.
+  return todayRows.length >= 2 && maxDep >= 0 && minutesNow > maxDep
+}
+
+function partitionBatches(stops: string[], routes: string[]): Array<{ stops: string[]; routes: string[] }> {
+  const batches: Array<{ stops: string[]; routes: string[] }> = []
+  let sIdx = 0
+  let rIdx = 0
+  while (sIdx < stops.length || rIdx < routes.length) {
+    batches.push({
+      stops: stops.slice(sIdx, sIdx + MAX_STOPS_PER_BATCH),
+      routes: routes.slice(rIdx, rIdx + MAX_ROUTES_PER_BATCH),
+    })
+    sIdx += MAX_STOPS_PER_BATCH
+    rIdx += MAX_ROUTES_PER_BATCH
+  }
+  return batches
 }
 
 interface HydratedBundleState {
@@ -97,9 +149,12 @@ const EMPTY_STATE: HydratedBundleState = {
  * - Primary transport: `POST /v1/home/bundle/stream` (NDJSON, line-by-line hydration).
  * - Automatic 2-tier fallback on older servers returning 404/405/501:
  *   `bundleStream` -> `POST /v1/home/bundle` -> legacy per-row fetching.
- * - Transient 429/503/network errors never trigger per-row fan-out and preserve already-rendered rows.
- * - GPS resolution merges nearby stops without wiping already-hydrated rows.
- * - Periodic refresh uses `loadSettings().refreshInterval` (default 30s) and refreshes visible rows only.
+ * - Uncapped ownership (`requestedStopCodes`/`requestedRouteCodes`) guarantees off-screen rows
+ *   never trigger legacy per-row fan-out; outgoing batches partition cleanly at 20 stops / 10 routes.
+ * - GPS discovery commits only on successful metadata receipt, guards stale responses with a
+ *   generation ID, and retries on periodic refresh after transient failures.
+ * - Truncated streams (EOF without `done`) or timed-out rows preserve already-hydrated rows
+ *   and leave missing/failed items eligible for bounded retry.
  */
 export function useHomeBundle({
   stopCodes,
@@ -120,14 +175,15 @@ export function useHomeBundle({
   const [nearbyInFlight, setNearbyInFlight] = useState(false)
   const [bundleError, setBundleError] = useState<unknown>(null)
 
-  const visibleStops = useMemo(() => normalizeStops(stopCodes, 20), [stopCodes])
-  const visibleRoutes = useMemo(() => normalizeRoutes(routeCodes, 10), [routeCodes])
+  const visibleStops = useMemo(() => normalizeStops(stopCodes), [stopCodes])
+  const visibleRoutes = useMemo(() => normalizeRoutes(routeCodes), [routeCodes])
+  // Uncapped ownership so 20+ favorites + pinned + recents never fall through to legacy fan-out.
   const scopeStops = useMemo(
-    () => normalizeStops(allStopCodes ?? stopCodes, 25),
+    () => normalizeStops(allStopCodes ?? stopCodes),
     [allStopCodes, stopCodes],
   )
   const scopeRoutes = useMemo(
-    () => normalizeRoutes(allRouteCodes ?? routeCodes, 10),
+    () => normalizeRoutes(allRouteCodes ?? routeCodes),
     [allRouteCodes, routeCodes],
   )
 
@@ -140,24 +196,38 @@ export function useHomeBundle({
     return Math.max(5, sec) * 1000
   }, [])
 
-  // Mutable refs for incremental delta coordination without stale closures
   const mountedRef = useRef(true)
   const transportRef = useRef<TransportMode>(transport)
   transportRef.current = transport
 
+  const stateRef = useRef<HydratedBundleState>(state)
+  stateRef.current = state
+
   const activeControllersRef = useRef<Set<AbortController>>(new Set())
   const stopHydratedAtRef = useRef<Record<string, number>>({})
   const routeHydratedAtRef = useRef<Record<string, number>>({})
+  const routeHydratedDayRef = useRef<Record<string, string>>({})
   const inFlightStopsRef = useRef<Set<string>>(new Set())
   const inFlightRoutesRef = useRef<Set<string>>(new Set())
   const initialBootstrapDoneRef = useRef(false)
   const lastFetchedLocKeyRef = useRef<string | null>(null)
+  const inFlightLocKeyRef = useRef<string | null>(null)
+  const failedLocKeyRef = useRef<string | null>(null)
+  const gpsGenRef = useRef(0)
+  const lastSeenLocKeyRef = useRef<string>(locKey)
+  if (lastSeenLocKeyRef.current !== locKey) {
+    lastSeenLocKeyRef.current = locKey
+    failedLocKeyRef.current = null
+    gpsGenRef.current += 1
+  }
   const visibleStopsRef = useRef<string[]>(visibleStops)
   visibleStopsRef.current = visibleStops
   const visibleRoutesRef = useRef<string[]>(visibleRoutes)
   visibleRoutesRef.current = visibleRoutes
   const locationRef = useRef<[number, number] | null>(location)
   locationRef.current = location
+  const locKeyRef = useRef<string>(locKey)
+  locKeyRef.current = locKey
   const nearbyCodesRef = useRef<string[]>([])
 
   const abortAllActive = useCallback(() => {
@@ -178,25 +248,42 @@ export function useHomeBundle({
   }, [abortAllActive])
 
   const applyLegacyBundleResponse = useCallback(
-    (result: HomeBundleResponse, sentMs: number, hadLocation: boolean) => {
+    (
+      result: HomeBundleResponse,
+      sentMs: number,
+      hadLocation: boolean,
+      targetLocKey: string | null,
+      batchGpsGen: number,
+    ) => {
       const now = Date.now()
+      const { dayKey } = getIstanbulDayInfo(now)
       recordBundleTime(result.server_time?.timestamp_ms, sentMs, now)
-      for (const code of Object.keys(result.stops ?? {})) {
-        stopHydratedAtRef.current[code] = now
+
+      for (const [code, item] of Object.entries(result.stops ?? {})) {
+        stopHydratedAtRef.current[code] = item.error
+          ? now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
+          : now
       }
-      for (const code of Object.keys(result.routes ?? {})) {
-        routeHydratedAtRef.current[code] = now
+      for (const [code, item] of Object.entries(result.routes ?? {})) {
+        routeHydratedAtRef.current[code] = item.error
+          ? now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
+          : now
+        routeHydratedDayRef.current[code] = dayKey
       }
-      if (hadLocation || (result.nearby && result.nearby.length > 0)) {
+
+      const gpsStillCurrent = !hadLocation || batchGpsGen === gpsGenRef.current
+      if (hadLocation && gpsStillCurrent && targetLocKey) {
+        lastFetchedLocKeyRef.current = targetLocKey
+      }
+      const applyNearby = gpsStillCurrent && (hadLocation || (result.nearby && result.nearby.length > 0))
+      if (applyNearby) {
         nearbyCodesRef.current = (result.nearby ?? []).map((s) => s.stop_code)
       }
       setState((prev) => ({
         server_time: result.server_time ?? prev.server_time,
         stops: { ...prev.stops, ...(result.stops ?? {}) },
-        nearby: hadLocation || (result.nearby && result.nearby.length > 0)
-          ? (result.nearby ?? [])
-          : prev.nearby,
-        nearbyLoaded: prev.nearbyLoaded || hadLocation || (result.nearby?.length ?? 0) > 0,
+        nearby: applyNearby ? (result.nearby ?? []) : prev.nearby,
+        nearbyLoaded: prev.nearbyLoaded || applyNearby,
         routes: { ...prev.routes, ...(result.routes ?? {}) },
         global_notices: result.global_notices?.length ? result.global_notices : prev.global_notices,
         official_announcements:
@@ -205,13 +292,13 @@ export function useHomeBundle({
             : prev.official_announcements,
       }))
     },
-    [],
+    [refreshIntervalMs],
   )
 
   const runBatch = useCallback(
     async (
       payload: HomeBundleRequest,
-      opts: { isNearbyBatch?: boolean } = {},
+      opts: { isNearbyBatch?: boolean; targetLocKey?: string | null; gpsGen?: number } = {},
     ): Promise<void> => {
       if (!enabled || transportRef.current === 'legacy') return
 
@@ -225,38 +312,60 @@ export function useHomeBundle({
 
       const sentMs = Date.now()
       const hadLocation = payload.lat != null && payload.lon != null
+      const batchGpsGen = opts.gpsGen ?? gpsGenRef.current
+      const targetLocKey = opts.targetLocKey ?? (hadLocation ? locKeyRef.current : null)
+      if (hadLocation && targetLocKey) {
+        inFlightLocKeyRef.current = targetLocKey
+      }
       const currentMode = transportRef.current
 
       try {
         if (currentMode === 'stream' && canStream) {
+          let sawDone = false
+          let doneTimedOut = 0
+          let receivedItems = 0
+
           const handleFrame = (frame: HomeBundleStreamFrame) => {
             if (!mountedRef.current || controller.signal.aborted) return
             const now = Date.now()
             if (frame.type === 'meta') {
               recordBundleTime(frame.server_time?.timestamp_ms, sentMs, now)
-              if (hadLocation || (frame.nearby && frame.nearby.length > 0)) {
+              const gpsStillCurrent = !hadLocation || batchGpsGen === gpsGenRef.current
+              if (hadLocation && gpsStillCurrent && targetLocKey) {
+                lastFetchedLocKeyRef.current = targetLocKey
+                failedLocKeyRef.current = null
+              }
+              const applyNearby =
+                gpsStillCurrent && (hadLocation || (frame.nearby && frame.nearby.length > 0))
+              if (applyNearby) {
                 nearbyCodesRef.current = (frame.nearby ?? []).map((s) => s.stop_code)
               }
               setState((prev) => ({
                 ...prev,
                 server_time: frame.server_time ?? prev.server_time,
-                nearby: hadLocation || (frame.nearby && frame.nearby.length > 0)
-                  ? (frame.nearby ?? [])
-                  : prev.nearby,
-                nearbyLoaded: prev.nearbyLoaded || hadLocation || (frame.nearby?.length ?? 0) > 0,
+                nearby: applyNearby ? (frame.nearby ?? []) : prev.nearby,
+                nearbyLoaded: prev.nearbyLoaded || applyNearby,
                 global_notices:
                   payload.include_global_notices && frame.global_notices
                     ? frame.global_notices
                     : prev.global_notices,
               }))
             } else if (frame.type === 'stop') {
-              stopHydratedAtRef.current[frame.code] = now
+              receivedItems += 1
+              stopHydratedAtRef.current[frame.code] = frame.data?.error
+                ? now - refreshIntervalMs + ERROR_RETRY_BACKOFF_MS
+                : now
               setState((prev) => ({
                 ...prev,
                 stops: { ...prev.stops, [frame.code]: frame.data },
               }))
             } else if (frame.type === 'route') {
-              routeHydratedAtRef.current[frame.code] = now
+              receivedItems += 1
+              const { dayKey } = getIstanbulDayInfo(now)
+              routeHydratedAtRef.current[frame.code] = frame.data?.error
+                ? now - ROUTE_REFRESH_TTL_MS + ERROR_RETRY_BACKOFF_MS
+                : now
+              routeHydratedDayRef.current[frame.code] = dayKey
               setState((prev) => ({
                 ...prev,
                 routes: { ...prev.routes, [frame.code]: frame.data },
@@ -266,12 +375,25 @@ export function useHomeBundle({
                 ...prev,
                 official_announcements: frame.data ?? prev.official_announcements,
               }))
+            } else if (frame.type === 'done') {
+              sawDone = true
+              doneTimedOut = frame.timed_out ?? 0
             }
           }
 
           await api.home.bundleStream(payload, handleFrame, { signal: controller.signal })
           if (mountedRef.current && !controller.signal.aborted) {
-            setBundleError(null)
+            if (!sawDone) {
+              // Truncated stream (EOF before terminal `done` frame): keep received rows,
+              // leave missing codes unhydrated for retry, and surface error if nothing succeeded.
+              if (receivedItems === 0 && (payload.stop_codes.length > 0 || (payload.route_codes?.length ?? 0) > 0)) {
+                setBundleError(new Error('Stream ended unexpectedly before completion'))
+              }
+            } else if (doneTimedOut > 0 && receivedItems === 0) {
+              setBundleError(new Error('Bundle stream timed out'))
+            } else {
+              setBundleError(null)
+            }
           }
           return
         }
@@ -279,7 +401,7 @@ export function useHomeBundle({
         if (canBundle) {
           const result = await api.home.bundle(payload, { signal: controller.signal })
           if (mountedRef.current && !controller.signal.aborted) {
-            applyLegacyBundleResponse(result, sentMs, hadLocation)
+            applyLegacyBundleResponse(result, sentMs, hadLocation, targetLocKey, batchGpsGen)
             setBundleError(null)
           }
         }
@@ -295,7 +417,13 @@ export function useHomeBundle({
             try {
               const fallbackRes = await api.home.bundle(payload, { signal: controller.signal })
               if (mountedRef.current && !controller.signal.aborted) {
-                applyLegacyBundleResponse(fallbackRes, Date.now(), hadLocation)
+                applyLegacyBundleResponse(
+                  fallbackRes,
+                  Date.now(),
+                  hadLocation,
+                  targetLocKey,
+                  batchGpsGen,
+                )
                 setBundleError(null)
               }
               return
@@ -321,9 +449,15 @@ export function useHomeBundle({
           return
         }
         // Transient error (429 / 503 / network): do NOT switch to legacy fan-out!
+        if (hadLocation && targetLocKey) {
+          failedLocKeyRef.current = targetLocKey
+        }
         setBundleError(err)
       } finally {
         activeControllersRef.current.delete(controller)
+        if (hadLocation && targetLocKey && inFlightLocKeyRef.current === targetLocKey) {
+          inFlightLocKeyRef.current = null
+        }
         for (const c of payload.stop_codes) inFlightStopsRef.current.delete(c)
         for (const r of payload.route_codes ?? []) inFlightRoutesRef.current.delete(r)
         if (mountedRef.current) {
@@ -332,7 +466,7 @@ export function useHomeBundle({
         }
       }
     },
-    [enabled, canStream, canBundle, applyLegacyBundleResponse],
+    [enabled, canStream, canBundle, refreshIntervalMs, applyLegacyBundleResponse],
   )
 
   // ── Effect 1: Initial viewport load + incremental scroll delta batches ────
@@ -348,7 +482,8 @@ export function useHomeBundle({
     const missingRoutes = visibleRoutes.filter((code) => {
       if (inFlightRoutesRef.current.has(code)) return false
       const ts = routeHydratedAtRef.current[code]
-      return ts === undefined || now - ts >= ROUTE_REFRESH_TTL_MS
+      if (ts === undefined || now - ts >= ROUTE_REFRESH_TTL_MS) return true
+      return isRouteHorizonExpired(stateRef.current.routes[code], routeHydratedDayRef.current[code], now)
     })
 
     const isInitial = !initialBootstrapDoneRef.current
@@ -358,30 +493,50 @@ export function useHomeBundle({
 
     if (isInitial) {
       initialBootstrapDoneRef.current = true
-      lastFetchedLocKeyRef.current = locKey
     }
 
     const loc = locationRef.current
-    const payload: HomeBundleRequest = {
-      stop_codes: missingStops,
-      route_codes: missingRoutes,
-      lat: isInitial && loc ? loc[0] : null,
-      lon: isInitial && loc ? loc[1] : null,
-      radius_m: 500,
-      nearby_limit: 5,
-      include_nearby_arrivals: isInitial && loc !== null,
-      include_global_notices: isInitial,
-      include_official_announcements: isInitial,
+    const curLocKey = locKeyRef.current
+    const curGpsGen = gpsGenRef.current
+    const batches = partitionBatches(missingStops, missingRoutes)
+    if (batches.length === 0 && isInitial) {
+      batches.push({ stops: [], routes: [] })
     }
-    void runBatch(payload, { isNearbyBatch: isInitial && loc !== null })
+
+    batches.forEach((batch, idx) => {
+      const first = isInitial && idx === 0
+      const payload: HomeBundleRequest = {
+        stop_codes: batch.stops,
+        route_codes: batch.routes,
+        lat: first && loc ? loc[0] : null,
+        lon: first && loc ? loc[1] : null,
+        radius_m: 500,
+        nearby_limit: 5,
+        include_nearby_arrivals: first && loc !== null,
+        include_global_notices: first,
+        include_official_announcements: first,
+      }
+      void runBatch(payload, {
+        isNearbyBatch: first && loc !== null,
+        targetLocKey: first && loc ? curLocKey : null,
+        gpsGen: curGpsGen,
+      })
+    })
   }, [active, visibleStops, visibleRoutes, locKey, refreshIntervalMs, runBatch])
 
   // ── Effect 2: Non-destructive GPS location delta (preserves existing rows) ─
   useEffect(() => {
     if (!active || !initialBootstrapDoneRef.current) return
-    if (!location || locKey === lastFetchedLocKeyRef.current) return
-    lastFetchedLocKeyRef.current = locKey
+    if (
+      !location ||
+      locKey === lastFetchedLocKeyRef.current ||
+      locKey === inFlightLocKeyRef.current ||
+      locKey === failedLocKeyRef.current
+    ) {
+      return
+    }
 
+    const curGpsGen = gpsGenRef.current
     const alreadyHydrated = Object.keys(stopHydratedAtRef.current).slice(0, 25)
     const payload: HomeBundleRequest = {
       stop_codes: [],
@@ -395,7 +550,11 @@ export function useHomeBundle({
       include_global_notices: false,
       include_official_announcements: false,
     }
-    void runBatch(payload, { isNearbyBatch: true })
+    void runBatch(payload, {
+      isNearbyBatch: true,
+      targetLocKey: locKey,
+      gpsGen: curGpsGen,
+    })
   }, [active, location, locKey, runBatch])
 
   // ── Effect 3: Periodic cache-first refresh of currently visible rows only ──
@@ -408,25 +567,43 @@ export function useHomeBundle({
       const now = Date.now()
       const currentStops = normalizeStops(
         [...visibleStopsRef.current, ...nearbyCodesRef.current.slice(0, 5)],
-        20,
       ).filter((c) => !inFlightStopsRef.current.has(c))
       const staleRoutes = visibleRoutesRef.current.filter((r) => {
         if (inFlightRoutesRef.current.has(r)) return false
         const ts = routeHydratedAtRef.current[r]
-        return ts === undefined || now - ts >= ROUTE_REFRESH_TTL_MS
+        if (ts === undefined || now - ts >= ROUTE_REFRESH_TTL_MS) return true
+        return isRouteHorizonExpired(stateRef.current.routes[r], routeHydratedDayRef.current[r], now)
       })
-      if (currentStops.length === 0 && staleRoutes.length === 0) return
+      const loc = locationRef.current
+      const curLocKey = locKeyRef.current
+      const needsGpsRetry = loc !== null && lastFetchedLocKeyRef.current !== curLocKey
 
-      const payload: HomeBundleRequest = {
-        stop_codes: currentStops,
-        route_codes: staleRoutes,
-        lat: null,
-        lon: null,
-        include_nearby_arrivals: false,
-        include_global_notices: true,
-        include_official_announcements: false,
+      if (currentStops.length === 0 && staleRoutes.length === 0 && !needsGpsRetry) return
+
+      const batches = partitionBatches(currentStops, staleRoutes)
+      if (batches.length === 0 && needsGpsRetry) {
+        batches.push({ stops: [], routes: [] })
       }
-      void runBatch(payload)
+      const curGpsGen = gpsGenRef.current
+      batches.forEach((batch, idx) => {
+        const first = idx === 0
+        const payload: HomeBundleRequest = {
+          stop_codes: batch.stops,
+          route_codes: batch.routes,
+          lat: first && needsGpsRetry && loc ? loc[0] : null,
+          lon: first && needsGpsRetry && loc ? loc[1] : null,
+          radius_m: 500,
+          nearby_limit: 5,
+          include_nearby_arrivals: first && needsGpsRetry,
+          include_global_notices: first,
+          include_official_announcements: false,
+        }
+        void runBatch(payload, {
+          isNearbyBatch: first && needsGpsRetry,
+          targetLocKey: first && needsGpsRetry ? curLocKey : null,
+          gpsGen: curGpsGen,
+        })
+      })
     }, refreshIntervalMs)
     return () => clearInterval(timer)
   }, [active, refreshIntervalMs, runBatch])
@@ -434,22 +611,36 @@ export function useHomeBundle({
   const refetch = useCallback(async () => {
     if (!active) return
     const loc = locationRef.current
+    const curLocKey = locKeyRef.current
+    const curGpsGen = gpsGenRef.current
     const stopsToFetch = normalizeStops(
       [...visibleStopsRef.current, ...nearbyCodesRef.current.slice(0, 5)],
-      20,
     )
-    const payload: HomeBundleRequest = {
-      stop_codes: stopsToFetch,
-      route_codes: visibleRoutesRef.current,
-      lat: loc ? loc[0] : null,
-      lon: loc ? loc[1] : null,
-      radius_m: 500,
-      nearby_limit: 5,
-      include_nearby_arrivals: loc !== null,
-      include_global_notices: true,
-      include_official_announcements: true,
+    const batches = partitionBatches(stopsToFetch, visibleRoutesRef.current)
+    if (batches.length === 0) {
+      batches.push({ stops: [], routes: [] })
     }
-    await runBatch(payload, { isNearbyBatch: loc !== null })
+    await Promise.all(
+      batches.map((batch, idx) => {
+        const first = idx === 0
+        const payload: HomeBundleRequest = {
+          stop_codes: batch.stops,
+          route_codes: batch.routes,
+          lat: first && loc ? loc[0] : null,
+          lon: first && loc ? loc[1] : null,
+          radius_m: 500,
+          nearby_limit: 5,
+          include_nearby_arrivals: first && loc !== null,
+          include_global_notices: first,
+          include_official_announcements: first,
+        }
+        return runBatch(payload, {
+          isNearbyBatch: first && loc !== null,
+          targetLocKey: first && loc ? curLocKey : null,
+          gpsGen: curGpsGen,
+        })
+      }),
+    )
   }, [active, runBatch])
 
   const hasAnyData =

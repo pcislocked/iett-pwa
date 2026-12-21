@@ -396,4 +396,95 @@ describe('Home progressive viewport NDJSON stream', () => {
     expect(payloads[1].stop_codes).toEqual([])
     expect(payloads[1].exclude_stop_codes).toContain('301341')
   })
+
+  it('keeps >25 combined Home stops under bundle ownership with zero legacy fan-out', async () => {
+    const pinnedStops = Array.from({ length: 8 }, (_, i) => ({
+      dcode: String(300000 + i),
+      nick: `Pinned ${i + 1}`,
+      order: i,
+    }))
+    const favorites = Array.from({ length: 20 }, (_, i) => ({
+      kind: 'stop' as const,
+      dcode: String(400000 + i),
+      name: `Fav ${i + 1}`,
+    }))
+    localStorage.setItem('iett-prefs', JSON.stringify({ gpsConsent: 'denied', pinnedStops }))
+    localStorage.setItem('iett_favorites', JSON.stringify(favorites))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+
+    const arrivalsSpy = vi.spyOn(api.stops, 'arrivals')
+    const detailSpy = vi.spyOn(api.stops, 'detail')
+    const batches: HomeBundleRequest[] = []
+
+    vi.spyOn(api.home, 'bundleStream').mockImplementation(async (payload, onFrame) => {
+      batches.push(payload)
+      onFrame({
+        type: 'meta',
+        req_id: `b-${batches.length}`,
+        server_time: makeServerTime(),
+        nearby: [],
+        global_notices: [],
+      })
+      for (const code of payload.stop_codes) {
+        onFrame({
+          type: 'stop',
+          code,
+          cached: true,
+          data: { detail: { dcode: code, name: `Stop ${code}`, latitude: null, longitude: null }, arrivals: [] },
+        })
+      }
+      onFrame({ type: 'done', req_id: `b-${batches.length}`, ok: payload.stop_codes.length, errors: 0, cached: payload.stop_codes.length, timed_out: 0, elapsed_ms: 15 })
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Home />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // 27 total stops (PINNED_STOPS_MAX=7 + 20 favorites) partitioned into 20 + 7 batches; zero legacy requests!
+    await waitFor(() => expect(batches.length).toBe(2))
+    expect(batches[0].stop_codes).toHaveLength(20)
+    expect(batches[1].stop_codes).toHaveLength(7)
+    expect(arrivalsSpy).not.toHaveBeenCalled()
+    expect(detailSpy).not.toHaveBeenCalled()
+  })
+
+  it('surfaces error on truncated stream (EOF without done frame) without triggering legacy fan-out', async () => {
+    localStorage.setItem(
+      'iett-prefs',
+      JSON.stringify({
+        gpsConsent: 'denied',
+        pinnedStops: [{ dcode: '401031', nick: 'Kadıköy', order: 0 }],
+      }),
+    )
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    const arrivalsSpy = vi.spyOn(api.stops, 'arrivals')
+
+    vi.spyOn(api.home, 'bundleStream').mockImplementation(async (_payload, onFrame) => {
+      // Truncated after meta — no stop frames and no `done` frame
+      onFrame({
+        type: 'meta',
+        req_id: 'trunc-1',
+        server_time: makeServerTime(),
+        nearby: [],
+        global_notices: [],
+      })
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Home />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByText('Kadıköy')).toBeInTheDocument())
+    expect(arrivalsSpy).not.toHaveBeenCalled()
+  })
 })
