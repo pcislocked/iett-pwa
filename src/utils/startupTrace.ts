@@ -136,6 +136,24 @@ let errorItemKeys = new Set<string>()
 let timedOutTotal = 0
 let hadAnyBatchSuccess = false
 let hadAnyBatchError = false
+let strongestDegradedReason: StartupTerminalDegradedReason | null = null
+
+const DEGRADED_PRIORITY: Record<StartupTerminalDegradedReason, number> = {
+  'fallback-legacy': 1,
+  'rate-limited': 2,
+  busy: 3,
+  truncated: 4,
+}
+
+function recordDegradedReason(reason: StartupTerminalDegradedReason | undefined): void {
+  if (!reason) return
+  if (
+    !strongestDegradedReason ||
+    DEGRADED_PRIORITY[reason] > DEGRADED_PRIORITY[strongestDegradedReason]
+  ) {
+    strongestDegradedReason = reason
+  }
+}
 
 let holdTimer: ReturnType<typeof setTimeout> | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
@@ -391,6 +409,7 @@ export function cancelStartupColdBatch(): void {
     timedOutTotal = 0
     hadAnyBatchSuccess = false
     hadAnyBatchError = false
+    strongestDegradedReason = null
   }
 }
 
@@ -408,6 +427,9 @@ export function completeStartupColdBatch(opts: {
   if (opts.timedOut && opts.timedOut > 0) {
     timedOutTotal += opts.timedOut
   }
+  recordDegradedReason(
+    opts.degradedReason ?? (opts.fallbackToLegacy ? 'fallback-legacy' : undefined),
+  )
 
   activeColdBatches = Math.max(0, activeColdBatches - 1)
   if (activeColdBatches > 0) return
@@ -419,23 +441,24 @@ export function completeStartupColdBatch(opts: {
 
   const totalReceived = receivedStopCodes.size + receivedRouteCodes.size
   const delayedCount = timedOutTotal + errorItemKeys.size
+  const terminalDegraded = strongestDegradedReason
 
-  if (opts.fallbackToLegacy || opts.degradedReason === 'fallback-legacy') {
+  if (terminalDegraded === 'fallback-legacy') {
     if (gpsDelayed) awaitingLateNearby = true
     markStartupSpan('boot:ready-legacy', { readyMs, gpsDelayed })
     updateSnapshot({
       phase: 'fallback-legacy',
-      tone: 'muted',
+      tone: 'amber',
       fading: false,
       gpsDelayed,
       delayedCount: 0,
       readyMs,
     })
-    scheduleFadeOut(READY_HOLD_MS)
+    scheduleFadeOut(DEGRADED_HOLD_MS)
     return
   }
 
-  if (opts.degradedReason === 'truncated') {
+  if (terminalDegraded === 'truncated') {
     if (gpsDelayed) awaitingLateNearby = true
     markStartupSpan('boot:truncated-final', { readyMs, totalReceived, delayedCount })
     updateSnapshot({
@@ -450,20 +473,24 @@ export function completeStartupColdBatch(opts: {
     return
   }
 
-  if (hadAnyBatchError && !hadAnyBatchSuccess && totalReceived === 0) {
-    if (opts.degradedReason === 'busy' || opts.degradedReason === 'rate-limited') {
-      markStartupSpan(`boot:${opts.degradedReason}-final`, { readyMs })
-      updateSnapshot({
-        phase: opts.degradedReason,
-        tone: 'amber',
-        fading: false,
-        gpsDelayed: false,
-        delayedCount: 0,
-        readyMs,
-      })
-      scheduleFadeOut(DEGRADED_HOLD_MS)
-      return
+  if (terminalDegraded === 'busy' || terminalDegraded === 'rate-limited') {
+    if (gpsDelayed && (hadAnyBatchSuccess || totalReceived > 0)) {
+      awaitingLateNearby = true
     }
+    markStartupSpan(`boot:${terminalDegraded}-final`, { readyMs, totalReceived })
+    updateSnapshot({
+      phase: terminalDegraded,
+      tone: 'amber',
+      fading: false,
+      gpsDelayed: false,
+      delayedCount,
+      readyMs,
+    })
+    scheduleFadeOut(DEGRADED_HOLD_MS)
+    return
+  }
+
+  if (hadAnyBatchError && !hadAnyBatchSuccess && totalReceived === 0) {
     markStartupSpan('boot:failed', { readyMs })
     updateSnapshot({
       phase: isOfflineNow() ? 'offline' : 'failed',
@@ -569,6 +596,7 @@ export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): voi
   timedOutTotal = 0
   hadAnyBatchSuccess = false
   hadAnyBatchError = false
+  strongestDegradedReason = null
   snapshot = coldBootEligible
     ? {
         phase: isOfflineNow() ? 'offline' : 'booting',

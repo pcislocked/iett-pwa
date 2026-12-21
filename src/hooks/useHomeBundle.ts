@@ -570,6 +570,14 @@ export function useHomeBundle({
               } else {
                 settleCold(true, { timedOut: missing || 1, degradedReason: 'truncated' })
               }
+              if (
+                opts.isNearbyBatch &&
+                !isColdBatch &&
+                nearbyCountFromMeta > 0 &&
+                isStartupAwaitingLateNearby()
+              ) {
+                notifyStartupLateNearbyReady(nearbyCountFromMeta)
+              }
             } else if (doneTimedOut > 0 && receivedItems === 0) {
               setBundleError(new Error('Bundle stream timed out'))
               settleCold(true, { timedOut: doneTimedOut })

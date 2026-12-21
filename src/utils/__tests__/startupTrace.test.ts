@@ -135,6 +135,18 @@ describe('startupTrace cold-start state machine', () => {
     registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
     completeStartupColdBatch({ ok: true, fallbackToLegacy: true, degradedReason: 'fallback-legacy' })
     expect(getStartupStatusSnapshot().phase).toBe('fallback-legacy')
+    expect(getStartupStatusSnapshot().tone).toBe('amber')
+
+    // Multi-batch: earlier degraded batch is preserved even when the final batch succeeds
+    resetStartupTraceForTests({ initialHome: true })
+    registerStartupColdBatches({ stopCodes: ['301341', '301342'], batchCount: 2 })
+    notifyStartupItem('stop', '301341', false)
+    completeStartupColdBatch({ ok: false, degradedReason: 'busy' })
+    expect(isStartupColdBootActive()).toBe(true)
+    notifyStartupItem('stop', '301342', false)
+    completeStartupColdBatch({ ok: true })
+    expect(getStartupStatusSnapshot().phase).toBe('busy')
+    expect(getStartupStatusSnapshot().tone).toBe('amber')
   })
 
   it('recovers cleanly from StrictMode cancel on Home and dismisses when leaving Home mid-boot', () => {

@@ -2,6 +2,27 @@
   "updatedAt": "2026-12-21",
   "releases": [
     {
+      "version": "0.5.2.1",
+      "date": "2026-12-21",
+      "title": {
+        "tr": "Açılış Durum Göstergesi ve Sürüm Bandı Düzeltmesi",
+        "en": "Cold-Start Status Indicator & Rollback Banner Fix"
+      },
+      "changes": {
+        "tr": [
+          "Ana sayfa ilk açıldığında başlık üstünde durak/hat yükleme aşamalarını, bağlantı gecikmelerini ve toplam açılış süresini gösteren kompakt durum göstergesi eklendi (3 saniye sonra kaybolur, ekranı kaydırmaz).",
+          "Konum (GPS) geç gelse bile ana sayfa hazır olmayı beklemez; yakın duraklar sonradan geldiğinde kısa bilgi verir.",
+          "Geçici sürüm geri almalarında (rollback) yanlışlıkla \"Uygulama güncellendi\" yerine önceki sürüme geçici dönüş bildirimi gösterilmesi sağlandı."
+        ],
+        "en": [
+          "Added a compact zero-shift cold-start status indicator at the top of the Home header showing loading progress, degraded network/server states, and total startup duration before fading out.",
+          "Delayed GPS fixes no longer block Home startup completion, with a brief follow-up notice when nearby stops arrive later.",
+          "Fixed version banner handling during temporary rollbacks so downgrades display a neutral rollback notice instead of \"App updated\"."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.1"
+    },
+    {
       "version": "0.5.2",
       "date": "2026-12-21",
       "title": {
