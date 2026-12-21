@@ -198,6 +198,9 @@
       <sub><i>Branch-trip schedule pairing numbered departure badges with sub-route explanations.</i></sub>
     </td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td align="center" valign="top" width="50%">
       <img src="screenshots/20-route-stops.webp" alt="Hat durak listesi" width="280" /><br />
@@ -272,6 +275,9 @@
       <sub><i>Pinned stops overview with live inline arrival countdowns.</i></sub>
     </td>
   </tr>
+</table>
+
+<table>
   <tr>
     <td align="center" valign="top" width="50%">
       <img src="screenshots/28-announcements-hub.webp" alt="İETT Duyuruları ve Uyarılar" width="280" /><br />
