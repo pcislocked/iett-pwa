@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { applyTheme, type Theme } from '@/hooks/useTheme'
+import { readStoredSatellite } from '@/hooks/useMapTiles'
 import i18n from '@/i18n'
 import { clampRefreshInterval, loadSettings, sanitizeApiBase, saveSettings, type Settings } from '@/utils/settings'
 import { getRecent, type RecentSearch } from '@/hooks/useRecentSearches'
@@ -496,7 +497,7 @@ export function useUserPrefs() {
     const recents = getRecent()
     const theme = (typeof localStorage !== 'undefined' && localStorage.getItem('iett-pwa-theme')) || 'amoled'
     const language = (typeof localStorage !== 'undefined' && localStorage.getItem('iett-pwa-lang')) || i18n.language || 'tr'
-    const satellite = typeof localStorage !== 'undefined' && (localStorage.getItem('map-satellite') === '1' || localStorage.getItem('iett_satellite') === 'true')
+    const satellite = readStoredSatellite()
     const settings = loadSettings()
 
     let favorites: Favorite[] = []

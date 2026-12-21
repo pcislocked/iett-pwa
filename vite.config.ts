@@ -165,10 +165,10 @@ export default defineConfig({
             urlPattern: /arcgisonline\.com|cartocdn\.com|cartodb\.com|openstreetmap\.org|openfreemap\.org/,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'map-tiles-v2',
+              cacheName: 'map-tiles-v3',
               expiration: { maxEntries: 2000, maxAgeSeconds: 2592000 },
               cacheableResponse: {
-                statuses: [0, 200],
+                statuses: [200],
               },
             },
           },

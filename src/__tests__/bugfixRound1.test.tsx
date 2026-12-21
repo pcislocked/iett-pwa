@@ -690,11 +690,11 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(JSON.parse(localStorage.getItem('iett-prefs') || '{}').mapColorFilter).toBe(false)
 
     const satToggle = screen.getByTestId('toggle-satellite-map')
-    expect(satToggle.getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(satToggle)
     expect(satToggle.getAttribute('aria-checked')).toBe('true')
-    expect(localStorage.getItem('map-satellite')).toBe('1')
-    expect(localStorage.getItem('iett_satellite')).toBe('true')
+    fireEvent.click(satToggle)
+    expect(satToggle.getAttribute('aria-checked')).toBe('false')
+    expect(localStorage.getItem('map-satellite')).toBe('0')
+    expect(localStorage.getItem('iett_satellite')).toBe('false')
     expect(screen.queryByText(/Otomatik Konum/i)).toBeNull()
   })
 

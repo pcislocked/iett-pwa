@@ -210,7 +210,7 @@ function BusDetailSheet({
   const [mapReady, setMapReady] = useState(false)
   
   const { config, href } = useBoardNavigation()
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+  const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
     satelliteOverride: config.isHeadless ? config.satellite ?? false : null,
     themeOverride: config.theme,
   })
@@ -407,7 +407,7 @@ function BusDetailSheet({
             )}
             {mapReady && (
               <MapContainer center={mapCenter} zoom={15} minZoom={MAP_MIN_ZOOM} maxZoom={MAP_MAX_ZOOM} maxBounds={ISTANBUL_BOUNDS} style={{ height: '100%', width: '100%' }} zoomControl={false} className={mapClassName}>
-                <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} {...(currentSubdomains ? { subdomains: currentSubdomains } : {})} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
+                <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} {...(currentSubdomains ? { subdomains: currentSubdomains } : {})} crossOrigin={tileCrossOrigin} referrerPolicy={tileReferrerPolicy} eventHandlers={tileEventHandlers} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
                 {bounds && <FitBoundsEffect bounds={bounds} />}
                 <Polyline
                   positions={[[effectiveLat!, effectiveLon!], [stopLat, stopLon]]}
@@ -608,7 +608,7 @@ export default function StopPage() {
     embedConfig.wakelock !== null ? embedConfig.wakelock : prefs.keepScreenAwake || isKiosk
   useWakeLock({ enabled: effectiveWakeLock })
 
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+  const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
     satelliteOverride: isKiosk ? embedConfig.satellite ?? false : embedConfig.satellite,
     themeOverride: embedConfig.theme,
   })
@@ -1638,6 +1638,9 @@ export default function StopPage() {
                 attribution={isKiosk ? currentAttribution.replace(/<a\b[^>]*>(.*?)<\/a>/gi, '$1') : currentAttribution}
                 url={currentUrl}
                 {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
+                crossOrigin={tileCrossOrigin}
+                referrerPolicy={tileReferrerPolicy}
+                eventHandlers={tileEventHandlers}
                 keepBuffer={1}
                 updateWhenIdle={true}
                 updateWhenZooming={false}

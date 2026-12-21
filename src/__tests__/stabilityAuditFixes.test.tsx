@@ -146,7 +146,7 @@ describe('Phase 2 stability & crash audit fixes', () => {
     expect(() => addRecent({ kind: 'stop', code: '100', name: 'X' })).not.toThrow()
     expect(() => clearRecent()).not.toThrow()
     const { result: tileRes } = renderHook(() => useMapTiles())
-    expect(tileRes.current.satellite).toBe(false)
+    expect(tileRes.current.satellite).toBe(true)
     expect(() => tileRes.current.toggleSatellite()).not.toThrow()
   })
 

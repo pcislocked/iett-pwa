@@ -1,18 +1,23 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 export const TILE_URLS = {
   light: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
   dark: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
   satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  fallbackLight: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+  fallbackDark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
 }
 
 export const TILE_ATTRIBUTION = {
   carto: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>',
   satellite: 'Tiles &copy; Esri',
+  esriBase: 'Tiles &copy; Esri',
 }
 
 export const CARTO_SUBDOMAINS = ['a', 'b', 'c', 'd']
+export const TILE_CROSS_ORIGIN = 'anonymous' as const
+export const TILE_REFERRER_POLICY = 'strict-origin-when-cross-origin' as const
 
 export function getCartoApiKey(): string {
   if (typeof window !== 'undefined') {
@@ -37,13 +42,45 @@ export function buildCartoTileUrl(style: CartoTileStyle, apiKey: string): string
 
 const SATELLITE_STORAGE_KEY = 'map-satellite'
 const LEGACY_SATELLITE_KEY = 'iett_satellite'
-const satelliteListeners = new Set<(enabled: boolean) => void>()
+const DEFAULT_SATELLITE_MODE = true
+const CARTO_ERROR_FALLBACK_THRESHOLD = 3
 
-function readStoredSatellite(): boolean {
+const satelliteListeners = new Set<(enabled: boolean) => void>()
+const cartoFallbackListeners = new Set<(failed: boolean) => void>()
+
+let cartoFallbackActive = false
+let consecutiveCartoErrors = 0
+let cartoLoadedOnce = false
+
+function setCartoFallback(failed: boolean): void {
+  if (cartoFallbackActive === failed) return
+  cartoFallbackActive = failed
+  cartoFallbackListeners.forEach((listener) => {
+    try {
+      listener(failed)
+    } catch {
+      // Ignore subscriber errors
+    }
+  })
+}
+
+export function resetCartoFallbackForTests(): void {
+  cartoFallbackActive = false
+  consecutiveCartoErrors = 0
+  cartoLoadedOnce = false
+}
+
+export function readStoredSatellite(): boolean {
   try {
-    return localStorage.getItem(SATELLITE_STORAGE_KEY) === '1' || localStorage.getItem(LEGACY_SATELLITE_KEY) === 'true'
+    const primary = localStorage.getItem(SATELLITE_STORAGE_KEY)
+    if (primary === '0') return false
+    if (primary === '1') return true
+    const legacy = localStorage.getItem(LEGACY_SATELLITE_KEY)
+    if (legacy === 'false') return false
+    if (legacy === 'true') return true
+    return DEFAULT_SATELLITE_MODE
   } catch {
-    return false
+    return DEFAULT_SATELLITE_MODE
   }
 }
 
@@ -66,6 +103,7 @@ export function applySatelliteMode(enabled: boolean): void {
 export function useMapTiles(options?: { satelliteOverride?: boolean | null; themeOverride?: 'dark' | 'amoled' | 'light' | null }) {
   const { theme } = useTheme()
   const [storedSatellite, setSatellite] = useState<boolean>(readStoredSatellite)
+  const [cartoFallback, setCartoFallbackState] = useState<boolean>(cartoFallbackActive)
   const satellite = options?.satelliteOverride != null ? options.satelliteOverride : storedSatellite
   const effectiveTheme = options?.themeOverride ?? theme
   const satelliteRef = useRef(storedSatellite)
@@ -76,6 +114,7 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
 
   useEffect(() => {
     satelliteListeners.add(syncListener)
+    cartoFallbackListeners.add(setCartoFallbackState)
 
     const onStorage = (e: StorageEvent) => {
       if (e.key === SATELLITE_STORAGE_KEY || e.key === LEGACY_SATELLITE_KEY) {
@@ -86,6 +125,7 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
 
     return () => {
       satelliteListeners.delete(syncListener)
+      cartoFallbackListeners.delete(setCartoFallbackState)
       window.removeEventListener('storage', onStorage)
     }
   }, [syncListener])
@@ -101,12 +141,41 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
 
   const cartoKey = getCartoApiKey()
   const cartoStyle: CartoTileStyle = effectiveTheme === 'light' ? 'voyager' : 'dark_all'
+  const usingCarto = !satellite && !cartoFallback
+
   const currentUrl = satellite
     ? TILE_URLS.satellite
-    : buildCartoTileUrl(cartoStyle, cartoKey)
+    : cartoFallback
+      ? (effectiveTheme === 'light' ? TILE_URLS.fallbackLight : TILE_URLS.fallbackDark)
+      : buildCartoTileUrl(cartoStyle, cartoKey)
 
-  const currentAttribution = satellite ? TILE_ATTRIBUTION.satellite : TILE_ATTRIBUTION.carto
-  const currentSubdomains: string | string[] = satellite || cartoKey ? 'abc' : CARTO_SUBDOMAINS
+  const currentAttribution = satellite
+    ? TILE_ATTRIBUTION.satellite
+    : cartoFallback
+      ? TILE_ATTRIBUTION.esriBase
+      : TILE_ATTRIBUTION.carto
+
+  const currentSubdomains: string | string[] =
+    satellite || cartoFallback || cartoKey ? 'abc' : CARTO_SUBDOMAINS
+
+  const tileEventHandlers = useMemo(
+    () => ({
+      tileload: () => {
+        if (usingCarto) {
+          cartoLoadedOnce = true
+          consecutiveCartoErrors = 0
+        }
+      },
+      tileerror: () => {
+        if (!usingCarto || cartoLoadedOnce) return
+        consecutiveCartoErrors += 1
+        if (consecutiveCartoErrors >= CARTO_ERROR_FALLBACK_THRESHOLD) {
+          setCartoFallback(true)
+        }
+      },
+    }),
+    [usingCarto],
+  )
 
   const mapClassName = satellite ? 'map-satellite' : 'map-base'
   const tileClassName = satellite ? 'leaflet-tiles-satellite' : 'leaflet-tiles-base'
@@ -115,6 +184,10 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
     currentUrl,
     currentAttribution,
     currentSubdomains,
+    tileCrossOrigin: TILE_CROSS_ORIGIN,
+    tileReferrerPolicy: TILE_REFERRER_POLICY,
+    tileEventHandlers,
+    cartoFallback,
     satellite,
     toggleSatellite,
     setSatelliteMode,

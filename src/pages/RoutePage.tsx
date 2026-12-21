@@ -473,7 +473,7 @@ export default function RoutePage() {
   const favorited = isFavorite(favItem)
 
   
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
+  const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
     satelliteOverride: isKiosk ? config.satellite ?? false : null,
     themeOverride: config.theme,
   })
@@ -690,6 +690,9 @@ export default function RoutePage() {
                   attribution={currentAttribution}
                   url={currentUrl}
                   {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
+                  crossOrigin={tileCrossOrigin}
+                  referrerPolicy={tileReferrerPolicy}
+                  eventHandlers={tileEventHandlers}
                   keepBuffer={2}
                   updateWhenIdle={true}
                   updateWhenZooming={false}

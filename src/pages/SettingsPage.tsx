@@ -142,8 +142,16 @@ function MockLocationPicker({
   initialLon: number
   onPick: (lat: number, lon: number) => void
 }) {
-  const { currentUrl, currentAttribution, currentSubdomains, mapClassName, tileClassName } =
-    useMapTiles()
+  const {
+    currentUrl,
+    currentAttribution,
+    currentSubdomains,
+    tileCrossOrigin,
+    tileReferrerPolicy,
+    tileEventHandlers,
+    mapClassName,
+    tileClassName,
+  } = useMapTiles()
   const customIcon = L.divIcon({
     className: '',
     html: `<div style="background:#f97316;border-radius:50%;width:18px;height:18px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(249,115,22,0.35)"></div>`,
@@ -188,6 +196,9 @@ function MockLocationPicker({
           attribution={currentAttribution}
           url={currentUrl}
           {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
+          crossOrigin={tileCrossOrigin}
+          referrerPolicy={tileReferrerPolicy}
+          eventHandlers={tileEventHandlers}
           keepBuffer={2}
           updateWhenIdle={true}
           updateWhenZooming={false}

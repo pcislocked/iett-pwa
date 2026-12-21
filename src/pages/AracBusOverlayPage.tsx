@@ -126,7 +126,7 @@ export default function AracBusOverlayPage() {
   const { kapino } = useParams<{ kapino: string }>()
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { currentUrl, currentAttribution, currentSubdomains, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
+  const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   const { prefs } = useUserPrefs()
 
   const [viewState, setViewState] = useState<ViewState>('booting')
@@ -513,6 +513,9 @@ export default function AracBusOverlayPage() {
                   attribution={currentAttribution}
                   url={currentUrl}
                   {...(currentSubdomains ? { subdomains: currentSubdomains } : {})}
+                  crossOrigin={tileCrossOrigin}
+                  referrerPolicy={tileReferrerPolicy}
+                  eventHandlers={tileEventHandlers}
                   keepBuffer={2}
                   updateWhenIdle={true}
                   updateWhenZooming={false}
