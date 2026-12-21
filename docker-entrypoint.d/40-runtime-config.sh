@@ -10,7 +10,7 @@ CLEAN_KEY="$(printf '%s' "$RAW_KEY" | tr -d '\000-\037\177' | sed 's/\\/\\\\/g; 
 if [ -n "$CLEAN_KEY" ]; then
   printf 'window.__RUNTIME_CONFIG__ = {"cartoApiKey": "%s"};\nwindow.dispatchEvent(new Event("iett:runtime-config"));\n' "$CLEAN_KEY" > "$OUT_FILE"
 else
-  printf 'window.__RUNTIME_CONFIG__ = {};\nwindow.dispatchEvent(new Event("iett:runtime-config"));\n' "$OUT_FILE"
+  printf 'window.__RUNTIME_CONFIG__ = {};\nwindow.dispatchEvent(new Event("iett:runtime-config"));\n' > "$OUT_FILE"
 fi
 
 # Optionally inject shared internal proxy token for iett-middle (always overwrites/strips

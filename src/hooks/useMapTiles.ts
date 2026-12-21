@@ -124,14 +124,18 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
     }
     const onRuntimeConfig = () => {
       const nextKey = getCartoApiKey()
-      if (nextKey) {
-        consecutiveCartoErrors = 0
-        setCartoFallback(false)
-      }
-      setRuntimeCartoKey(nextKey)
+      setRuntimeCartoKey((prev) => {
+        if (nextKey && nextKey !== prev) {
+          consecutiveCartoErrors = 0
+          setCartoFallback(false)
+        }
+        return nextKey
+      })
     }
     window.addEventListener('storage', onStorage)
     window.addEventListener('iett:runtime-config', onRuntimeConfig)
+    // Catch runtime-config.js completions that landed between initial render and effect mount.
+    onRuntimeConfig()
 
     return () => {
       satelliteListeners.delete(syncListener)

@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
+import i18n from '@/i18n'
+import { api } from '@/api/client'
 import { useMapTiles, resetCartoFallbackForTests } from '@/hooks/useMapTiles'
 import {
   buildCanonicalHomeBundleKey,
@@ -170,5 +172,76 @@ describe('v0.5.2.3 PWA performance optimizations', () => {
     expect(fired).toHaveBeenCalledTimes(1)
 
     unsub()
+  })
+
+  it('PWA-1: 40-runtime-config.sh redirects both key and empty-key branches to OUT_FILE', () => {
+    const sh = fs.readFileSync(
+      path.join(PWA_ROOT, 'docker-entrypoint.d/40-runtime-config.sh'),
+      'utf-8',
+    )
+    const redirectMatches = sh.match(/>\s*"\$OUT_FILE"/g) ?? []
+    expect(redirectMatches.length).toBe(2)
+  })
+
+  it('PWA-2: Leaflet theme overrides in index.css outrank (0,1,0) lazy leaflet.css selectors', () => {
+    const css = fs.readFileSync(path.join(PWA_ROOT, 'src/index.css'), 'utf-8')
+    expect(css).toContain(':root .leaflet-container')
+    expect(css).toContain('.leaflet-container .leaflet-popup-content-wrapper')
+    expect(css).toContain('.leaflet-container .leaflet-popup-content')
+    expect(css).toContain('.leaflet-container .leaflet-popup-tip-container')
+  })
+
+  it('PWA-1: duplicate iett:runtime-config event with same key does not reset tripped CARTO fallback', () => {
+    localStorage.setItem('map-satellite', '0')
+    window.__RUNTIME_CONFIG__ = { cartoApiKey: 'cb1_same_key' }
+    const { result } = renderHook(() => useMapTiles({ themeOverride: 'dark' }))
+
+    act(() => {
+      result.current.tileEventHandlers.tileerror()
+      result.current.tileEventHandlers.tileerror()
+      result.current.tileEventHandlers.tileerror()
+    })
+    expect(result.current.cartoFallback).toBe(true)
+
+    act(() => {
+      window.dispatchEvent(new Event('iett:runtime-config'))
+    })
+    expect(result.current.cartoFallback).toBe(true)
+  })
+
+  it('PWA-4: adoptedEarly stream propagates TimeoutError reason instead of silent AbortError', async () => {
+    const earlyController = new AbortController()
+    const earlyPromise = new Promise<Response>((_resolve, reject) => {
+      earlyController.signal.addEventListener('abort', () => {
+        reject(earlyController.signal.reason)
+      })
+    })
+    const timeoutErr = new DOMException('Timed out', 'TimeoutError')
+    const userCtrl = new AbortController()
+    userCtrl.abort(timeoutErr)
+
+    await expect(
+      api.home.bundleStream(
+        { stop_codes: ['301341'] },
+        () => {},
+        { signal: userCtrl.signal },
+        undefined,
+        { promise: earlyPromise, controller: earlyController },
+      ),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('Sunucuya baglanilamadi'),
+      cause: expect.objectContaining({ name: 'TimeoutError' }),
+    })
+  })
+
+  it('PWA-6: lazy i18n backend loads en and ku Braille resources on demand', async () => {
+    await i18n.changeLanguage('en')
+    expect(i18n.t('nav.settings')).toBe('Settings')
+
+    await i18n.changeLanguage('ku')
+    expect(i18n.t('nav.settings')).toBe('\u2800')
+
+    await i18n.changeLanguage('tr')
+    expect(i18n.t('nav.settings')).toBe('Ayarlar')
   })
 })

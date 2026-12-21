@@ -36,8 +36,9 @@
         } catch (e) {}
         try {
           var search = location.search || '';
-          var isEmbedOrKiosk = /[?&](?:kiosk|embed)=1(?:&|$)/.test(search);
+          var isEmbedOrKiosk = /[?&](?:kiosk|embed)=(?:1|true|yes|on)(?:&|$)/i.test(search);
           if (
+            window.self === window.top &&
             location.pathname === '/' &&
             !isEmbedOrKiosk &&
             navigator.onLine !== false &&
@@ -83,7 +84,7 @@
                       }
                     }
                     validPinned.sort(function(a, b) { return a.order - b.order; });
-                    var seenPinned = {};
+                    var seenPinned = Object.create(null);
                     var pinnedCount = 0;
                     for (var pj = 0; pj < validPinned.length && pinnedCount < 7; pj++) {
                       var pd = validPinned[pj].dcode;
@@ -149,7 +150,7 @@
             var routesSeed = allRoutes.slice(0, remSlots);
             var stopRe = /^\d{4,10}$/;
             var normStops = [];
-            var seenS = {};
+            var seenS = Object.create(null);
             for (var si = 0; si < stopsSeed.length; si++) {
               var sc = String(stopsSeed[si]).trim();
               if (stopRe.test(sc) && !seenS[sc]) {
@@ -158,7 +159,7 @@
               }
             }
             var normRoutes = [];
-            var seenR = {};
+            var seenR = Object.create(null);
             for (var rj = 0; rj < routesSeed.length; rj++) {
               var rc = String(routesSeed[rj]).trim().toUpperCase();
               if (rc && !seenR[rc]) {

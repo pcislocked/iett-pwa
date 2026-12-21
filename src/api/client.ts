@@ -692,10 +692,10 @@ export const api = {
         const userSignal = init?.signal ?? undefined
         // Stream timeout (22s) stays above backend 16s hard deadline and below Nginx 25s read timeout.
         const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, 22_000)
-        const onFinalAbort = early ? () => early.controller.abort() : null
+        const onFinalAbort = early ? () => early.controller.abort(finalSignal?.reason) : null
         if (early && finalSignal && onFinalAbort) {
           if (finalSignal.aborted) {
-            early.controller.abort()
+            early.controller.abort(finalSignal.reason)
           } else {
             finalSignal.addEventListener('abort', onFinalAbort, { once: true })
           }
