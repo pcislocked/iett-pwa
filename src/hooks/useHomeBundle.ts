@@ -189,9 +189,15 @@ export function useHomeBundle({
   const canStream = typeof api.home?.bundleStream === 'function'
   const canBundle = typeof api.home?.bundle === 'function'
 
+  const locKey = location ? `${location[0].toFixed(4)},${location[1].toFixed(4)}` : 'none'
+
   const initialSnapshot = useMemo(
     () => queryClient.getQueryData<CachedBundleSnapshot>(HOME_BUNDLE_STATE_KEY),
     [queryClient],
+  )
+  const snapshotLocMatches = Boolean(
+    initialSnapshot?._meta?.lastFetchedLocKey &&
+      initialSnapshot._meta.lastFetchedLocKey === locKey,
   )
   const [transport, setTransport] = useState<TransportMode>(() =>
     canStream ? 'stream' : canBundle ? 'bundle' : 'legacy',
@@ -201,8 +207,8 @@ export function useHomeBundle({
       ? {
           server_time: initialSnapshot.server_time,
           stops: initialSnapshot.stops,
-          nearby: initialSnapshot.nearby,
-          nearbyLoaded: initialSnapshot.nearbyLoaded,
+          nearby: snapshotLocMatches ? initialSnapshot.nearby : [],
+          nearbyLoaded: snapshotLocMatches ? initialSnapshot.nearbyLoaded : false,
           routes: initialSnapshot.routes,
           global_notices: initialSnapshot.global_notices,
           official_announcements: initialSnapshot.official_announcements,
@@ -225,7 +231,6 @@ export function useHomeBundle({
     [allRouteCodes, routeCodes],
   )
 
-  const locKey = location ? `${location[0].toFixed(4)},${location[1].toFixed(4)}` : 'none'
   const active = enabled && transport !== 'legacy'
   const unsupported = transport === 'legacy'
 
@@ -255,7 +260,7 @@ export function useHomeBundle({
   const inFlightRoutesRef = useRef<Set<string>>(new Set())
   const initialBootstrapDoneRef = useRef(Boolean(initialSnapshot?._meta))
   const lastFetchedLocKeyRef = useRef<string | null>(
-    initialSnapshot?._meta?.lastFetchedLocKey ?? null,
+    snapshotLocMatches ? (initialSnapshot?._meta?.lastFetchedLocKey ?? null) : null,
   )
   const inFlightLocKeyRef = useRef<string | null>(null)
   const failedLocKeyRef = useRef<string | null>(null)
@@ -274,7 +279,22 @@ export function useHomeBundle({
   locationRef.current = location
   const locKeyRef = useRef<string>(locKey)
   locKeyRef.current = locKey
-  const nearbyCodesRef = useRef<string[]>([...(initialSnapshot?._meta?.nearbyCodes ?? [])])
+  const nearbyCodesRef = useRef<string[]>(
+    snapshotLocMatches ? [...(initialSnapshot?._meta?.nearbyCodes ?? [])] : [],
+  )
+
+  // Invalidate stale nearby stops whenever the user moves to a different location
+  // (preserves pinned/favorite stops and routes without skeleton flashes).
+  useEffect(() => {
+    if (lastFetchedLocKeyRef.current && lastFetchedLocKeyRef.current !== locKey) {
+      nearbyCodesRef.current = []
+      setState((prev) =>
+        prev.nearby.length > 0 || prev.nearbyLoaded
+          ? { ...prev, nearby: [], nearbyLoaded: false }
+          : prev,
+      )
+    }
+  }, [locKey])
 
   const abortAllActive = useCallback(() => {
     for (const ctrl of activeControllersRef.current) {

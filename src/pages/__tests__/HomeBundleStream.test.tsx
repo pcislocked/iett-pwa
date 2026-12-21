@@ -494,4 +494,99 @@ describe('Home progressive viewport NDJSON stream', () => {
     await waitFor(() => expect(screen.getByText('Kadıköy')).toBeInTheDocument())
     expect(arrivalsSpy).not.toHaveBeenCalled()
   })
+
+  it('invalidates cached nearby stops when remounting at a different location', async () => {
+    localStorage.setItem(
+      'iett-prefs',
+      JSON.stringify({
+        gpsConsent: 'granted',
+        pinnedStops: [{ dcode: '301341', nick: 'Kavacık', order: 0 }],
+      }),
+    )
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      geolocation: {
+        getCurrentPosition: vi.fn((success: (pos: GeolocationPosition) => void) => {
+          success({
+            coords: { latitude: 40.9915, longitude: 29.0239, accuracy: 20 } as GeolocationCoordinates,
+            timestamp: Date.now(),
+          } as GeolocationPosition)
+        }),
+        watchPosition: vi.fn(() => 1),
+        clearWatch: vi.fn(),
+      },
+    })
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 60_000 } } })
+    // Seed cached snapshot from an OLD neighborhood (41.0912, 29.0884)
+    client.setQueryData(['home-bundle-v2-state'], {
+      server_time: makeServerTime(),
+      stops: {
+        '301341': {
+          detail: { dcode: '301341', name: 'Kavacık', latitude: 41.09, longitude: 29.08 },
+          arrivals: [
+            {
+              route_code: '15F', destination: '', eta_minutes: 3, eta_raw: '17:03',
+              plate: null, kapino: null, lat: null, lon: null, speed_kmh: null, last_seen_ts: null, amenities: null,
+            },
+          ],
+        },
+      },
+      nearby: [
+        {
+          stop_code: '999001', stop_name: 'Old Neighborhood Stop', latitude: 41.0912, longitude: 29.0884,
+          district: 'Beykoz', direction: null, distance_m: 80,
+        },
+      ],
+      nearbyLoaded: true,
+      routes: {},
+      global_notices: [],
+      official_announcements: null,
+      _meta: {
+        stopHydratedAt: { '301341': Date.now() },
+        routeHydratedAt: {},
+        routeHydratedDay: {},
+        lastFetchedLocKey: '41.0912,29.0884',
+        nearbyCodes: ['999001'],
+      },
+    })
+
+    vi.spyOn(api.home, 'bundleStream').mockImplementation(async (payload, onFrame) => {
+      onFrame({
+        type: 'meta',
+        req_id: 'new-loc',
+        server_time: makeServerTime(),
+        nearby: [
+          {
+            stop_code: '401031', stop_name: 'Kadıköy Yeni Yakın', latitude: 40.9915, longitude: 29.0239,
+            district: 'Kadıköy', direction: 'ÜSKÜDAR', distance_m: 60,
+          },
+        ],
+        global_notices: [],
+      })
+      for (const code of payload.stop_codes) {
+        onFrame({
+          type: 'stop',
+          code,
+          cached: true,
+          data: { detail: { dcode: code, name: `Stop ${code}`, latitude: null, longitude: null }, arrivals: [] },
+        })
+      }
+      onFrame({ type: 'done', req_id: 'new-loc', ok: 1, errors: 0, cached: 0, timed_out: 0, elapsed_ms: 20 })
+    })
+
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <Home />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // Pinned stop restored at 0ms while stale old-neighborhood nearby stop is NOT shown
+    expect(screen.getByText('15F:3dk')).toBeInTheDocument()
+    expect(screen.queryByText('Old Neighborhood Stop')).not.toBeInTheDocument()
+    expect(await screen.findByText('Kadıköy Yeni Yakın')).toBeInTheDocument()
+  })
 })
