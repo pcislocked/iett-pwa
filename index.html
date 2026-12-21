@@ -34,12 +34,187 @@
             document.documentElement.setAttribute('data-ios', 'true');
           }
         } catch (e) {}
+        try {
+          var search = location.search || '';
+          var isEmbedOrKiosk = /[?&](?:kiosk|embed)=(?:1|true|yes|on)(?:&|$)/i.test(search);
+          if (
+            window.self === window.top &&
+            location.pathname === '/' &&
+            !isEmbedOrKiosk &&
+            navigator.onLine !== false &&
+            typeof fetch === 'function' &&
+            typeof AbortController === 'function'
+          ) {
+            var base = '';
+            try {
+              var rawSettings = localStorage.getItem('iett_settings');
+              if (rawSettings) {
+                var sObj = JSON.parse(rawSettings);
+                var rawBase = sObj && typeof sObj.apiBase === 'string' ? sObj.apiBase.trim().replace(/\/+$/, '') : '';
+                if (rawBase) {
+                  if (rawBase.charAt(0) === '/' && rawBase.indexOf('//') !== 0) {
+                    base = rawBase;
+                  } else {
+                    var parsedBase = new URL(rawBase);
+                    var host = (parsedBase.hostname || '').toLowerCase();
+                    var isLocal = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+                    var insecure = location.protocol === 'https:' && parsedBase.protocol === 'http:' && !isLocal;
+                    if (!parsedBase.username && !parsedBase.password && host !== 'iettapi.pcislocked.net' && !insecure && (parsedBase.protocol === 'http:' || parsedBase.protocol === 'https:')) {
+                      base = (parsedBase.origin + parsedBase.pathname).replace(/\/+$/, '');
+                    }
+                  }
+                }
+              }
+            } catch (e) {}
+
+            var allStops = [];
+            var allRoutes = [];
+            var loc = null;
+            try {
+              var rawPrefs = localStorage.getItem('iett-prefs');
+              if (rawPrefs) {
+                var pObj = JSON.parse(rawPrefs);
+                if (pObj && typeof pObj === 'object') {
+                  if (Array.isArray(pObj.pinnedStops)) {
+                    var validPinned = [];
+                    for (var pi = 0; pi < pObj.pinnedStops.length; pi++) {
+                      var ps = pObj.pinnedStops[pi];
+                      if (ps && typeof ps === 'object' && typeof ps.dcode === 'string' && typeof ps.nick === 'string') {
+                        validPinned.push({ dcode: ps.dcode, order: typeof ps.order === 'number' ? ps.order : pi });
+                      }
+                    }
+                    validPinned.sort(function(a, b) { return a.order - b.order; });
+                    var seenPinned = Object.create(null);
+                    var pinnedCount = 0;
+                    for (var pj = 0; pj < validPinned.length && pinnedCount < 7; pj++) {
+                      var pd = validPinned[pj].dcode;
+                      if (!seenPinned[pd]) {
+                        seenPinned[pd] = true;
+                        allStops.push(pd);
+                        pinnedCount++;
+                      }
+                    }
+                  }
+                  if (pObj.gpsConsent === 'denied') {
+                    var ml = pObj.mockLocation;
+                    if (Array.isArray(ml) && ml.length === 2 && typeof ml[0] === 'number' && typeof ml[1] === 'number') {
+                      loc = [ml[0], ml[1]];
+                    } else {
+                      loc = [41.019553, 29.00823];
+                    }
+                  }
+                }
+              }
+            } catch (e) {}
+
+            try {
+              var rawFavs = localStorage.getItem('iett_favorites');
+              if (rawFavs) {
+                var favs = JSON.parse(rawFavs);
+                if (Array.isArray(favs)) {
+                  var validFavCount = 0;
+                  for (var fi = 0; fi < favs.length && validFavCount < 10; fi++) {
+                    var fv = favs[fi];
+                    if (!fv || typeof fv !== 'object' || typeof fv.name !== 'string') continue;
+                    if (fv.kind === 'stop' && typeof fv.dcode === 'string' && fv.dcode.length > 0) {
+                      allStops.push(fv.dcode);
+                      validFavCount++;
+                    } else if (fv.kind === 'route' && typeof fv.hat_kodu === 'string' && fv.hat_kodu.length > 0) {
+                      allRoutes.push(fv.hat_kodu);
+                      validFavCount++;
+                    }
+                  }
+                }
+              }
+            } catch (e) {}
+
+            try {
+              var rawRec = localStorage.getItem('iett_recent');
+              if (rawRec) {
+                var recs = JSON.parse(rawRec);
+                if (Array.isArray(recs)) {
+                  var validRecCount = 0;
+                  for (var ri = 0; ri < recs.length && validRecCount < 5; ri++) {
+                    var rv = recs[ri];
+                    if (!rv || typeof rv !== 'object' || (rv.kind !== 'stop' && rv.kind !== 'route') || typeof rv.code !== 'string' || !rv.code.length || typeof rv.name !== 'string') continue;
+                    if (rv.kind === 'stop') allStops.push(rv.code);
+                    else allRoutes.push(rv.code);
+                    validRecCount++;
+                  }
+                }
+              }
+            } catch (e) {}
+
+            var stopsSeed = allStops.slice(0, 8);
+            var remSlots = Math.max(0, 8 - stopsSeed.length);
+            var routesSeed = allRoutes.slice(0, remSlots);
+            var stopRe = /^\d{4,10}$/;
+            var normStops = [];
+            var seenS = Object.create(null);
+            for (var si = 0; si < stopsSeed.length; si++) {
+              var sc = String(stopsSeed[si]).trim();
+              if (stopRe.test(sc) && !seenS[sc]) {
+                seenS[sc] = true;
+                normStops.push(sc);
+              }
+            }
+            var normRoutes = [];
+            var seenR = Object.create(null);
+            for (var rj = 0; rj < routesSeed.length; rj++) {
+              var rc = String(routesSeed[rj]).trim().toUpperCase();
+              if (rc && !seenR[rc]) {
+                seenR[rc] = true;
+                normRoutes.push(rc);
+              }
+            }
+
+            var payload = {
+              stop_codes: normStops,
+              route_codes: normRoutes,
+              lat: loc ? loc[0] : null,
+              lon: loc ? loc[1] : null,
+              radius_m: 500,
+              nearby_limit: 5,
+              include_nearby_arrivals: loc !== null,
+              include_global_notices: true,
+              include_official_announcements: true
+            };
+            var url = base + '/v1/home/bundle/stream';
+            var bodyStr = JSON.stringify(payload);
+            var ctrl = new AbortController();
+            var reqPromise = fetch(url, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/x-ndjson',
+                'X-IETT-Client': 'iett-pwa'
+              },
+              body: bodyStr,
+              signal: ctrl.signal
+            });
+            reqPromise.catch(function() {});
+            window.__IETT_EARLY_BUNDLE__ = {
+              url: url,
+              key: bodyStr,
+              controller: ctrl,
+              promise: reqPromise,
+              sentWallMs: Date.now(),
+              sentPerfMs: typeof performance !== 'undefined' && performance.now ? performance.now() : 0
+            };
+          }
+        } catch (e) {}
       })();
     </script>
   </head>
   <body class="bg-[var(--color-bg)] text-[var(--color-text-1)] antialiased">
     <div id="root"></div>
-    <script src="/runtime-config.js"></script>
+    <script
+      id="iett-runtime-config"
+      async
+      src="/runtime-config.js"
+      onload="this.dataset.loaded='1';window.dispatchEvent(new Event('iett:runtime-config'))"
+      onerror="this.dataset.loaded='1';window.dispatchEvent(new Event('iett:runtime-config'))"
+    ></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

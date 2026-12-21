@@ -159,8 +159,8 @@
   .pb-6-safe { padding-bottom: 1.5rem; padding-bottom: max(1.5rem, env(safe-area-inset-bottom, 0px)); }
 }
 
-/* Leaflet */
-.leaflet-container { background: var(--color-surface-card); font-family: inherit; }
+/* Leaflet — keep specificity above (0,1,0) because lazy vendor-map CSS loads after index.css */
+:root .leaflet-container { background: var(--color-surface-card); font-family: inherit; }
 
 /* Reset pane-level filter so individual tile layer rules take effect cleanly.
    Filters are attached strictly to TileLayer className (which remounts via key={currentUrl})
@@ -197,15 +197,15 @@
   }
 }
 
-.leaflet-popup-content-wrapper {
+.leaflet-container .leaflet-popup-content-wrapper {
   background: var(--color-surface-card); color: var(--color-text-1);
   border: 1px solid var(--color-border); border-radius: 0 !important;
   box-shadow: none; padding: 0;
 }
-.leaflet-popup-content { margin: 0; min-width: 160px; }
-.leaflet-popup-tip-container { display: none; }
-.leaflet-popup-close-button { color: var(--color-text-3) !important; top: 6px !important; right: 8px !important; font-size: 18px !important; }
-.leaflet-popup-close-button:hover { color: var(--color-text-1) !important; }
+.leaflet-container .leaflet-popup-content { margin: 0; min-width: 160px; }
+.leaflet-container .leaflet-popup-tip-container { display: none; }
+.leaflet-container .leaflet-popup-close-button { color: var(--color-text-3) !important; top: 6px !important; right: 8px !important; font-size: 18px !important; }
+.leaflet-container .leaflet-popup-close-button:hover { color: var(--color-text-1) !important; }
 .popup-card { padding: 10px 14px 12px; min-width: 160px; }
 .popup-route { display: inline-block; font-weight: 800; font-size: 13px; color: #fff; padding: 2px 8px; margin-bottom: 5px; }
 .popup-name { font-size: 12px; color: var(--color-text-2); margin: 0 0 3px; line-height: 1.35; }

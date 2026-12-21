@@ -104,6 +104,7 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
   const { theme } = useTheme()
   const [storedSatellite, setSatellite] = useState<boolean>(readStoredSatellite)
   const [cartoFallback, setCartoFallbackState] = useState<boolean>(cartoFallbackActive)
+  const [runtimeCartoKey, setRuntimeCartoKey] = useState<string>(getCartoApiKey)
   const satellite = options?.satelliteOverride != null ? options.satelliteOverride : storedSatellite
   const effectiveTheme = options?.themeOverride ?? theme
   const satelliteRef = useRef(storedSatellite)
@@ -121,12 +122,26 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
         syncListener(readStoredSatellite())
       }
     }
+    const onRuntimeConfig = () => {
+      const nextKey = getCartoApiKey()
+      setRuntimeCartoKey((prev) => {
+        if (nextKey && nextKey !== prev) {
+          consecutiveCartoErrors = 0
+          setCartoFallback(false)
+        }
+        return nextKey
+      })
+    }
     window.addEventListener('storage', onStorage)
+    window.addEventListener('iett:runtime-config', onRuntimeConfig)
+    // Catch runtime-config.js completions that landed between initial render and effect mount.
+    onRuntimeConfig()
 
     return () => {
       satelliteListeners.delete(syncListener)
       cartoFallbackListeners.delete(setCartoFallbackState)
       window.removeEventListener('storage', onStorage)
+      window.removeEventListener('iett:runtime-config', onRuntimeConfig)
     }
   }, [syncListener])
 
@@ -139,7 +154,7 @@ export function useMapTiles(options?: { satelliteOverride?: boolean | null; them
     applySatelliteMode(!satelliteRef.current)
   }, [])
 
-  const cartoKey = getCartoApiKey()
+  const cartoKey = getCartoApiKey() || runtimeCartoKey
   const cartoStyle: CartoTileStyle = effectiveTheme === 'light' ? 'voyager' : 'dark_all'
   const usingCarto = !satellite && !cartoFallback
 

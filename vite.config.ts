@@ -178,18 +178,27 @@ export default defineConfig({
   ],
   build: {
     cssCodeSplit: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/react-router-dom/')) {
-            return 'vendor-react'
-          }
-          if (id.includes('node_modules/leaflet/') || id.includes('node_modules/react-leaflet/')) {
-            return 'vendor-map'
-          }
-          if (id.includes('node_modules/framer-motion/')) {
-            return 'vendor-motion'
-          }
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-map',
+              test: /[\\/]node_modules[\\/](leaflet|react-leaflet|@react-leaflet)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-motion',
+              test: /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/,
+              priority: 10,
+            },
+          ],
         },
       },
     },

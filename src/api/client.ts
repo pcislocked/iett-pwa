@@ -28,8 +28,12 @@ function readRuntimeBase(): string {
   }
 }
 
-function getConfiguredBase(): string {
+export function getConfiguredApiBase(): string {
   return readRuntimeBase() || STATIC_BASE
+}
+
+function getConfiguredBase(): string {
+  return getConfiguredApiBase()
 }
 
 function isAbortError(error: unknown): boolean {
@@ -677,37 +681,54 @@ export const api = {
       onFrame: (frame: HomeBundleStreamFrame) => void,
       init?: RequestInit,
       onResponseHeaders?: (headers: Headers) => void,
+      adoptedEarly?: { promise: Promise<Response>; controller: AbortController } | null,
     ): Promise<void> => {
       const path = '/v1/home/bundle/stream'
       const configuredBase = getConfiguredBase()
-      const execute = async (url: string): Promise<void> => {
+      const execute = async (
+        url: string,
+        early?: { promise: Promise<Response>; controller: AbortController } | null,
+      ): Promise<void> => {
         const userSignal = init?.signal ?? undefined
         // Stream timeout (22s) stays above backend 16s hard deadline and below Nginx 25s read timeout.
         const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, 22_000)
+        const onFinalAbort = early ? () => early.controller.abort(finalSignal?.reason) : null
+        if (early && finalSignal && onFinalAbort) {
+          if (finalSignal.aborted) {
+            early.controller.abort(finalSignal.reason)
+          } else {
+            finalSignal.addEventListener('abort', onFinalAbort, { once: true })
+          }
+        }
         try {
-          const mergedHeaders: Record<string, string> = {
-            'Content-Type': 'application/json',
-            Accept: 'application/x-ndjson',
-            [PWA_CLIENT_HEADER]: PWA_CLIENT_HEADER_VALUE,
-          }
-          if (init?.headers instanceof Headers) {
-            init.headers.forEach((value, key) => {
-              mergedHeaders[key] = value
-            })
-          } else if (Array.isArray(init?.headers)) {
-            for (const [key, value] of init.headers) {
-              mergedHeaders[key] = value
+          let res: Response
+          if (early) {
+            res = await early.promise
+          } else {
+            const mergedHeaders: Record<string, string> = {
+              'Content-Type': 'application/json',
+              Accept: 'application/x-ndjson',
+              [PWA_CLIENT_HEADER]: PWA_CLIENT_HEADER_VALUE,
             }
-          } else if (init?.headers) {
-            Object.assign(mergedHeaders, init.headers)
+            if (init?.headers instanceof Headers) {
+              init.headers.forEach((value, key) => {
+                mergedHeaders[key] = value
+              })
+            } else if (Array.isArray(init?.headers)) {
+              for (const [key, value] of init.headers) {
+                mergedHeaders[key] = value
+              }
+            } else if (init?.headers) {
+              Object.assign(mergedHeaders, init.headers)
+            }
+            res = await fetch(url, {
+              ...init,
+              method: 'POST',
+              headers: mergedHeaders,
+              body: JSON.stringify(payload),
+              ...(finalSignal ? { signal: finalSignal } : {}),
+            })
           }
-          const res = await fetch(url, {
-            ...init,
-            method: 'POST',
-            headers: mergedHeaders,
-            body: JSON.stringify(payload),
-            ...(finalSignal ? { signal: finalSignal } : {}),
-          })
           if (!res.ok) {
             const text = await res.text().catch(() => '')
             if (res.status === 429) {
@@ -725,17 +746,20 @@ export const api = {
           }
           throw error
         } finally {
+          if (finalSignal && onFinalAbort) {
+            finalSignal.removeEventListener('abort', onFinalAbort)
+          }
           clear()
         }
       }
 
       try {
         try {
-          await execute(`${configuredBase}${path}`)
+          await execute(`${configuredBase}${path}`, adoptedEarly)
         } catch (error) {
           if (isAbortError(error)) throw error
           if (configuredBase && isNetworkError(error)) {
-            await execute(path)
+            await execute(path, null)
             return
           }
           throw error
