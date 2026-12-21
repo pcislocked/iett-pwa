@@ -713,19 +713,19 @@ export default function Home() {
           </div>
 
           {favorites.length > HOME_FAVORITES_LIMIT && (
-            <div className="px-4 pt-2.5 pb-1">
+            <div className="px-4 pt-2 pb-1">
               <Link
                 to={boardHref('/favorites')}
                 data-testid="home-all-favorites-link"
-                className="w-full px-4 py-3.5 min-h-[52px] rounded-xl border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/15 active:bg-brand-500/20 flex items-center justify-between gap-3 transition-colors"
+                className="w-full px-3.5 py-2 min-h-[40px] rounded-lg border border-brand-500/35 bg-brand-500/10 hover:bg-brand-500/15 active:bg-brand-500/20 flex items-center justify-between gap-2 transition-colors"
               >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span className="text-base leading-none shrink-0" aria-hidden="true">⭐</span>
-                  <span className="text-sm font-bold text-text-primary truncate">
+                <span className="inline-flex items-center gap-2 min-w-0">
+                  <span className="text-xs leading-none shrink-0" aria-hidden="true">⭐</span>
+                  <span className="text-xs font-semibold text-text-primary truncate">
                     {t('home.allFavoritesLabel', { defaultValue: 'Tüm Favorileri Aç' })}
                   </span>
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold shrink-0" style={{ color: 'var(--wp-accent)' }}>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold shrink-0" style={{ color: 'var(--wp-accent)' }}>
                   <span>
                     {t('home.moreFavoritesCount', {
                       count: favorites.length - HOME_FAVORITES_LIMIT,
@@ -734,7 +734,7 @@ export default function Home() {
                     })}
                   </span>
                   <svg
-                    className="w-4 h-4 shrink-0"
+                    className="w-3.5 h-3.5 shrink-0"
                     aria-hidden="true"
                     fill="none"
                     viewBox="0 0 24 24"
