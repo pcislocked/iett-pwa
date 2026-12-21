@@ -27,6 +27,7 @@ import { triggerHaptic } from '@/utils/haptics'
 import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import { useCompactViewport } from '@/hooks/useCompactViewport'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { loadSettings } from '@/utils/settings'
 import { DpadMapController } from '@/components/DpadMapController'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
 import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
@@ -976,10 +977,11 @@ export default function StopPage() {
 
   useBottomBar(bottomBarTabs)
 
+  const defaultRefreshMs = useMemo(() => loadSettings().refreshInterval * 1000, [])
   const { data: arrivals, loading, error, stale, refresh: refreshArrivals, forceRefresh: forceRefreshArrivals, lastUpdated, iettUpdatedAt } = useArrivals(
     dcode ?? '',
     undefined,
-    embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : 20_000,
+    embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : defaultRefreshMs,
   )
 
   const maxGpsTime = useMemo(() => {

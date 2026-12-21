@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiHttpError, type HomeBundleResponse } from '@/api/client'
 import Home from '@/pages/Home'
 
-describe('Home bundle errors', () => {
+describe('Home bundle fallback & errors', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
@@ -18,6 +18,9 @@ describe('Home bundle errors', () => {
     }))
     const fetch = vi.fn().mockRejectedValue(new Error('offline'))
     vi.stubGlobal('fetch', fetch)
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(
+      new ApiHttpError('/v1/home/bundle/stream', status === 429 || status === 503 ? 404 : status, ''),
+    )
     const bundle = vi.spyOn(api.home, 'bundle').mockRejectedValue(new ApiHttpError('/v1/home/bundle', status, ''))
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -62,6 +65,7 @@ describe('Home bundle errors', () => {
       global_notices: [],
       official_announcements: { page: 0, total_items: 0, items: [] },
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue(bundleResponse)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -108,6 +112,7 @@ describe('Home bundle errors', () => {
       global_notices: [],
       official_announcements: { page: 0, total_items: 0, items: [] },
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue(bundleResponse)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
     render(
@@ -142,6 +147,7 @@ describe('Home bundle errors', () => {
         arrivals: [],
       }
     }
+    vi.spyOn(api.home, 'bundleStream').mockRejectedValue(new ApiHttpError('/v1/home/bundle/stream', 404, ''))
     const bundle = vi.spyOn(api.home, 'bundle').mockResolvedValue({
       server_time: {
         status: 'ok', iso: '', time: '', timestamp: Date.now() / 1000, timezone: 'Europe/Istanbul',

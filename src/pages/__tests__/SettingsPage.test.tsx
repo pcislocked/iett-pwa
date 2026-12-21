@@ -216,7 +216,7 @@ describe('SettingsPage', () => {
   it('allows clearing refreshInterval input without snapping back and clamps on blur', () => {
     renderSettings('/settings/advanced')
 
-    const input = screen.getByDisplayValue('20') as HTMLInputElement
+    const input = screen.getByDisplayValue('30') as HTMLInputElement
     fireEvent.change(input, { target: { value: '' } })
     expect(input.value).toBe('')
 

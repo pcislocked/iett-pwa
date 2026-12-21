@@ -11,6 +11,7 @@ import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
 import { triggerHaptic } from '@/utils/haptics'
 import { useLocationManager } from '@/hooks/useLocationManager'
 import { useHomeBundle } from '@/hooks/useHomeBundle'
+import { useViewportBundleCodes } from '@/hooks/useViewportBundleCodes'
 import { STOP_NAME_BACKFILLED_EVENT } from '@/utils/stopNameUtils'
 import { etaTextClass } from '@/utils/etaColor'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -275,17 +276,27 @@ export default function Home() {
   }, [visibleFavorites, recents])
 
   const {
+    registerRowRef,
+    visibleStopCodes,
+    visibleRouteCodes,
+  } = useViewportBundleCodes(bundleStopCodes, bundleRouteCodes)
+
+  const {
     bundle,
     bundleActive,
     bundleLoading,
+    bundleStreaming,
+    nearbyStreaming,
     bundleError,
     unsupported: bundleUnsupported,
     requestedStopCodes: bundleRequestedStops,
     requestedRouteCodes: bundleRequestedRoutes,
     refetch: refetchBundle,
   } = useHomeBundle({
-    stopCodes: bundleStopCodes,
-    routeCodes: bundleRouteCodes,
+    stopCodes: visibleStopCodes,
+    routeCodes: visibleRouteCodes,
+    allStopCodes: bundleStopCodes,
+    allRouteCodes: bundleRouteCodes,
     location,
     enabled: !isKiosk,
   })
@@ -357,7 +368,9 @@ export default function Home() {
     return legacyNearbyStops
   }, [bundleNearby, legacyNearbyStops])
 
-  const nearbyLoading = bundleActive ? bundleLoading && nearbyStops.length === 0 : apiLoading
+  const nearbyLoading = bundleActive
+    ? (bundleLoading || nearbyStreaming) && nearbyStops.length === 0
+    : apiLoading
   const nearbyError = bundleActive ? (bundleError && !bundle ? t('common.error') : null) : apiError
   const bundleStopScope = useMemo(() => new Set(bundleRequestedStops), [bundleRequestedStops])
   const bundleRouteScope = useMemo(() => new Set(bundleRequestedRoutes), [bundleRequestedRoutes])
@@ -365,9 +378,12 @@ export default function Home() {
     if (!bundleActive) return false
     if (entry) return true
     const inScope = kind === 'stop' ? bundleStopScope.has(code) : bundleRouteScope.has(code)
-    if (!inScope) return false
-    return bundleLoading || (!!bundleError && !bundleUnsupported)
+    // All rows in Home bundle scope stay managed by the viewport stream (off-screen rows
+    // hydrate on scroll and transient errors never trigger per-row legacy fan-out).
+    if (inScope) return !bundleUnsupported
+    return bundleLoading || bundleStreaming || (!!bundleError && !bundleUnsupported)
   }
+  const isRowPending = (entry: unknown) => bundleActive && !entry && !bundleError
   const compactRows = prefs.homeCompactRows
 
   return (
@@ -548,17 +564,18 @@ export default function Home() {
               const entry = bundle?.stops?.[p.dcode]
               const useBundled = shouldUseBundle('stop', p.dcode, entry)
               return (
-                <PinnedStopRow
-                  key={p.dcode}
-                  dcode={p.dcode}
-                  nick={p.nick}
-                  icon="📌"
-                  compact={compactRows}
-                  skipAutoFetch={useBundled}
-                  preloadedDetail={entry?.detail ?? null}
-                  preloadedArrivals={entry?.arrivals ?? null}
-                  preloadedLoading={bundleLoading && !entry}
-                />
+                <div key={p.dcode} ref={registerRowRef('stop', p.dcode)}>
+                  <PinnedStopRow
+                    dcode={p.dcode}
+                    nick={p.nick}
+                    icon="📌"
+                    compact={compactRows}
+                    skipAutoFetch={useBundled}
+                    preloadedDetail={entry?.detail ?? null}
+                    preloadedArrivals={entry?.arrivals ?? null}
+                    preloadedLoading={isRowPending(entry)}
+                  />
+                </div>
               )
             })}
           </div>
@@ -609,19 +626,20 @@ export default function Home() {
             const entry = bundle?.stops?.[s.stop_code]
             const useBundled = shouldUseBundle('stop', s.stop_code, entry)
             return (
-              <PinnedStopRow
-                key={s.stop_code}
-                dcode={s.stop_code}
-                nick={s.stop_name}
-                icon="📍"
-                distLabel={distanceLabel(s.distance_m)}
-                direction={s.direction}
-                compact={compactRows}
-                skipAutoFetch={useBundled}
-                preloadedDetail={entry?.detail ?? null}
-                preloadedArrivals={entry?.arrivals ?? null}
-                preloadedLoading={bundleLoading && !entry}
-              />
+              <div key={s.stop_code} ref={registerRowRef('stop', s.stop_code)}>
+                <PinnedStopRow
+                  dcode={s.stop_code}
+                  nick={s.stop_name}
+                  icon="📍"
+                  distLabel={distanceLabel(s.distance_m)}
+                  direction={s.direction}
+                  compact={compactRows}
+                  skipAutoFetch={useBundled}
+                  preloadedDetail={entry?.detail ?? null}
+                  preloadedArrivals={entry?.arrivals ?? null}
+                  preloadedLoading={isRowPending(entry)}
+                />
+              </div>
             )
           })
         ) : (
@@ -653,31 +671,33 @@ export default function Home() {
                 const entry = bundle?.stops?.[f.dcode]
                 const useBundled = shouldUseBundle('stop', f.dcode, entry)
                 return (
-                  <PinnedStopRow
-                    key={`fav-stop-${f.dcode}`}
-                    dcode={f.dcode}
-                    nick={f.name}
-                    icon="⭐"
-                    compact={compactRows}
-                    skipAutoFetch={useBundled}
-                    preloadedDetail={entry?.detail ?? null}
-                    preloadedArrivals={entry?.arrivals ?? null}
-                    preloadedLoading={bundleLoading && !entry}
-                  />
+                  <div key={`fav-stop-${f.dcode}`} ref={registerRowRef('stop', f.dcode)}>
+                    <PinnedStopRow
+                      dcode={f.dcode}
+                      nick={f.name}
+                      icon="⭐"
+                      compact={compactRows}
+                      skipAutoFetch={useBundled}
+                      preloadedDetail={entry?.detail ?? null}
+                      preloadedArrivals={entry?.arrivals ?? null}
+                      preloadedLoading={isRowPending(entry)}
+                    />
+                  </div>
                 )
               }
               const routeKey = f.hat_kodu ? f.hat_kodu.toUpperCase() : ''
               const routeEntry = routeKey ? bundle?.routes?.[routeKey] : undefined
               const useBundledRoute = routeKey ? shouldUseBundle('route', routeKey, routeEntry) : false
               return (
-                <RouteTickerRow
-                  key={`fav-route-${f.hat_kodu}`}
-                  code={f.hat_kodu}
-                  name={f.name}
-                  icon="🚌"
-                  skipAutoFetch={useBundledRoute}
-                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
-                />
+                <div key={`fav-route-${f.hat_kodu}`} ref={routeKey ? registerRowRef('route', routeKey) : undefined}>
+                  <RouteTickerRow
+                    code={f.hat_kodu}
+                    name={f.name}
+                    icon="🚌"
+                    skipAutoFetch={useBundledRoute}
+                    preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
+                  />
+                </div>
               )
             })}
           </div>
@@ -734,32 +754,35 @@ export default function Home() {
                 const entry = bundle?.stops?.[r.code]
                 const useBundled = shouldUseBundle('stop', r.code, entry)
                 return (
-                  <PinnedStopRow
-                    key={`${r.kind}-${r.code}`}
-                    dcode={r.code}
-                    nick={r.name}
-                    icon="📍"
-                    compact={compactRows}
-                    skipAutoFetch={useBundled}
-                    preloadedDetail={entry?.detail ?? null}
-                    preloadedArrivals={entry?.arrivals ?? null}
-                    preloadedLoading={bundleLoading && !entry}
-                  />
+                  <div key={`${r.kind}-${r.code}`} ref={registerRowRef('stop', r.code)}>
+                    <PinnedStopRow
+                      dcode={r.code}
+                      nick={r.name}
+                      icon="📍"
+                      compact={compactRows}
+                      skipAutoFetch={useBundled}
+                      preloadedDetail={entry?.detail ?? null}
+                      preloadedArrivals={entry?.arrivals ?? null}
+                      preloadedLoading={isRowPending(entry)}
+                    />
+                  </div>
                 )
               }
-              const routeEntry = r.code ? bundle?.routes?.[r.code.toUpperCase()] : undefined
-              const useBundledRoute = r.code
-                ? shouldUseBundle('route', r.code.toUpperCase(), routeEntry)
+              const routeKey = r.code ? r.code.toUpperCase() : ''
+              const routeEntry = routeKey ? bundle?.routes?.[routeKey] : undefined
+              const useBundledRoute = routeKey
+                ? shouldUseBundle('route', routeKey, routeEntry)
                 : false
               return (
-                <RouteTickerRow
-                  key={`${r.kind}-${r.code}`}
-                  code={r.code}
-                  name={r.name}
-                  icon="🚌"
-                  skipAutoFetch={useBundledRoute}
-                  preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
-                />
+                <div key={`${r.kind}-${r.code}`} ref={routeKey ? registerRowRef('route', routeKey) : undefined}>
+                  <RouteTickerRow
+                    code={r.code}
+                    name={r.name}
+                    icon="🚌"
+                    skipAutoFetch={useBundledRoute}
+                    preloaded={routeEntry ?? (bundleError ? { schedule: [], metadata: [] } : null)}
+                  />
+                </div>
               )
             })}
           </div>

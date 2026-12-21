@@ -4,6 +4,7 @@
  * then same origin as a final fallback.
  */
 
+import { consumeNdjsonStream } from '@/utils/ndjsonStream'
 import { loadSettings, sanitizeApiBase } from '@/utils/settings'
 
 export const PWA_CLIENT_HEADER = 'X-IETT-Client'
@@ -534,6 +535,7 @@ export interface MetrobusSummaryResponse {
 export interface HomeBundleRequest {
   stop_codes: string[]
   route_codes?: string[]
+  exclude_stop_codes?: string[]
   lat?: number | null
   lon?: number | null
   radius_m?: number
@@ -547,6 +549,7 @@ export interface HomeStopBundleItem {
   detail: StopDetail | null
   arrivals: Arrival[]
   arrivals_updated_at?: string | null
+  total_arrivals?: number
   error?: string | null
 }
 
@@ -564,6 +567,41 @@ export interface HomeBundleResponse {
   global_notices: GlobalNotice[]
   official_announcements?: OfficialAnnouncementsResponse | null
 }
+
+export type HomeBundleStreamFrame =
+  | {
+      type: 'meta'
+      req_id: string
+      server_time: ServerTimeResponse
+      nearby: NearbyStop[]
+      global_notices: GlobalNotice[]
+    }
+  | {
+      type: 'stop'
+      code: string
+      cached?: boolean
+      data: HomeStopBundleItem
+    }
+  | {
+      type: 'route'
+      code: string
+      cached?: boolean
+      data: HomeRouteBundleItem
+    }
+  | {
+      type: 'official'
+      cached?: boolean
+      data: OfficialAnnouncementsResponse | null
+    }
+  | {
+      type: 'done'
+      req_id: string
+      ok: number
+      errors: number
+      cached: number
+      timed_out: number
+      elapsed_ms: number
+    }
 
 // ─── API calls ────────────────────────────────────────────────────────────────
 
@@ -632,6 +670,80 @@ export const api = {
   home: {
     bundle: (payload: HomeBundleRequest, init?: RequestInit) =>
       post<HomeBundleResponse>('/v1/home/bundle', payload, init),
+    bundleStream: async (
+      payload: HomeBundleRequest,
+      onFrame: (frame: HomeBundleStreamFrame) => void,
+      init?: RequestInit,
+    ): Promise<void> => {
+      const path = '/v1/home/bundle/stream'
+      const configuredBase = getConfiguredBase()
+      const execute = async (url: string): Promise<void> => {
+        const userSignal = init?.signal ?? undefined
+        // Stream timeout (22s) stays above backend 16s hard deadline and below Nginx 25s read timeout.
+        const { signal: finalSignal, didTimeout, clear } = combineSignals(userSignal, 22_000)
+        try {
+          const mergedHeaders: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Accept: 'application/x-ndjson',
+            [PWA_CLIENT_HEADER]: PWA_CLIENT_HEADER_VALUE,
+          }
+          if (init?.headers instanceof Headers) {
+            init.headers.forEach((value, key) => {
+              mergedHeaders[key] = value
+            })
+          } else if (Array.isArray(init?.headers)) {
+            for (const [key, value] of init.headers) {
+              mergedHeaders[key] = value
+            }
+          } else if (init?.headers) {
+            Object.assign(mergedHeaders, init.headers)
+          }
+          const res = await fetch(url, {
+            ...init,
+            method: 'POST',
+            headers: mergedHeaders,
+            body: JSON.stringify(payload),
+            ...(finalSignal ? { signal: finalSignal } : {}),
+          })
+          if (!res.ok) {
+            const text = await res.text().catch(() => '')
+            if (res.status === 429) {
+              console.warn('[RateLimit] HTTP 429 Too Many Requests on %s:', path, text)
+            }
+            throw new ApiHttpError(path, res.status, text)
+          }
+          await consumeNdjsonStream<HomeBundleStreamFrame>(res, onFrame, finalSignal)
+        } catch (error) {
+          if (isAbortError(error) && didTimeout()) {
+            throw typeof DOMException !== 'undefined'
+              ? new DOMException('Request timed out', 'TimeoutError')
+              : new Error('TimeoutError')
+          }
+          throw error
+        } finally {
+          clear()
+        }
+      }
+
+      try {
+        try {
+          await execute(`${configuredBase}${path}`)
+        } catch (error) {
+          if (isAbortError(error)) throw error
+          if (configuredBase && isNetworkError(error)) {
+            await execute(path)
+            return
+          }
+          throw error
+        }
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        if (isNetworkError(error)) {
+          throw new Error(NETWORK_ERROR_TEXT, { cause: error })
+        }
+        throw error
+      }
+    },
   },
   metrobus: {
     summary: (dayType?: 'H' | 'C' | 'P', init?: RequestInit) => {
