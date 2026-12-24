@@ -29,6 +29,16 @@
       "isIgnorable": true,
       "isSingleShow": false,
       "content": "Kötüye kullanım nedeniyle anonim dış API erişimi kapatılmıştır; normal uygulama kullanımı etkilenmez. Yapay zeka asistanları için iettapi.pcislocked.net/mcp uç noktası açılmıştır. Kendi projeleriniz için iett-middle'ı self-host edebilir veya API anahtarı talep edebilirsiniz."
+    },
+    {
+      "id": 20261224,
+      "date": "2026-12-24",
+      "startDate": "2026-12-24T00:00:00+03:00",
+      "endDate": "2026-12-28T23:59:59+03:00",
+      "title": "Filo Haritası Kesintisi",
+      "isIgnorable": true,
+      "isSingleShow": false,
+      "content": "İETT servis arızası nedeniyle Filo Haritası şu an güncellenememektedir. Sorunun farkındayız; durak ve hat sayfalarındaki canlı veriler normal çalışmaktadır."
     }
   ]
 }
