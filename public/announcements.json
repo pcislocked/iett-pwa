@@ -35,10 +35,10 @@
       "date": "2026-12-24",
       "startDate": "2026-12-24T00:00:00+03:00",
       "endDate": "2026-12-28T23:59:59+03:00",
-      "title": "Genel Filo Haritası Kesintisi",
+      "title": "Filo Haritası Kesintisi",
       "isIgnorable": true,
       "isSingleShow": false,
-      "content": "İBB / İETT genel filo servisindeki arıza nedeniyle Filo Haritası ekranındaki toplu araç konumları şu an güncellenememektedir. Sorunun farkındayız; İETT servisi düzeldiğinde otomatik olarak normale dönecektir. Durak ve hat sayfalarındaki canlı varış süreleri ile hat içi araç konumları sorunsuz çalışmaya devam etmektedir."
+      "content": "İETT servis arızası nedeniyle Filo Haritası şu an güncellenememektedir. Sorunun farkındayız; durak ve hat sayfalarındaki canlı veriler normal çalışmaktadır."
     }
   ]
 }
