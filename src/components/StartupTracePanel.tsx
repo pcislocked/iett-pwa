@@ -292,20 +292,10 @@ export default function StartupTracePanel() {
       typeof window !== 'undefined' &&
       (Boolean(window.matchMedia?.('(display-mode: standalone)').matches) ||
         Boolean((window.navigator as { standalone?: boolean } | undefined)?.standalone))
-    const conn =
-      typeof navigator !== 'undefined'
-        ? (navigator as Navigator & {
-            connection?: { effectiveType?: string; downlink?: number; saveData?: boolean }
-          }).connection
-        : undefined
-    const effectiveType = conn?.effectiveType ?? '—'
     return {
       viewport,
       dpr,
       displayMode: isStandalone ? 'standalone' : 'browser',
-      effectiveType,
-      downlink: conn?.downlink ?? null,
-      saveData: conn?.saveData ?? false,
     }
   }, [])
 
@@ -582,7 +572,7 @@ export default function StartupTracePanel() {
           {t('settings.diagEnvCacheTitle', { defaultValue: 'CacheStorage & Cihaz Ortamı' })}
         </h3>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-surface-border bg-surface px-2.5 py-2">
             <p className="text-[10px] text-text-muted uppercase">
               {t('settings.diagViewport', { defaultValue: 'Ekran' })}
@@ -597,14 +587,6 @@ export default function StartupTracePanel() {
             </p>
             <p className="text-xs font-mono font-semibold text-text-primary mt-0.5">
               {environment.displayMode}
-            </p>
-          </div>
-          <div className="rounded-xl border border-surface-border bg-surface px-2.5 py-2">
-            <p className="text-[10px] text-text-muted uppercase">
-              {t('settings.diagNetwork', { defaultValue: 'Ağ' })}
-            </p>
-            <p className="text-xs font-mono font-semibold text-text-primary mt-0.5">
-              {environment.effectiveType}
             </p>
           </div>
         </div>

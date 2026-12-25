@@ -18,7 +18,7 @@ If you are an external AI agent, LLM tool, or automated client looking to query 
 ## 0. Absolute Red Lines (Zero-Tolerance Rules)
 
 ### Rule 0.0: Absolute Ban on Server Intervention & Remote Host Access (Never Touch the Server)
-1. **Zero Server Access Authority (With One Single Exception):** You are strictly, unconditionally, and permanently forbidden from connecting to, executing commands on, SSHing into (`ssh`), inspecting, modifying, stopping, restarting, or touching ANY remote or production server, VPS, host machine, or production container runtime (including `100.96.2.1` or any other IP, domain, or host).
+1. **Zero Server Access Authority (With One Single Exception):** You are strictly, unconditionally, and permanently forbidden from connecting to, executing commands on, SSHing into (`ssh`), inspecting, modifying, stopping, restarting, or touching ANY remote or production server, VPS, host machine, or production container runtime.
 2. **The Sole Permitted Exception (`docker pull` ONLY):** The **ONLY** permitted server-side operation is running `docker pull <image>` via SSH to fetch pre-built images from the registry, and ONLY when explicitly requested or confirmed by the user. 
 3. **Absolute Prohibition on Container / Compose / Stack Operations:** You are strictly forbidden from running `docker run`, `docker compose`, `docker stop`, `docker rm`, `docker restart`, or touching any Portainer stacks, container configurations, or host files. Container orchestration, service restarts, and stack deployments belong exclusively to the user (managed via Portainer or manual host commands).
 4. **Execution Boundary Strictly Ends at GitHub:** Apart from the single exception of `docker pull`, your operational boundary strictly stops after GitHub repository operations (local development, test suites, branch/PR creation, git tagging, GitHub release creation, and monitoring GitHub Actions CI/Docker build workflows via `gh run list` on GitHub). Everything beyond GitHub Actions (the live server, host filesystem, running containers) is completely off-limits.
@@ -39,8 +39,10 @@ If you are an external AI agent, LLM tool, or automated client looking to query 
      - Publishing a GitHub release (`gh release create`).
    - **Destructive Operations:**
      - Running `git reset --hard` or force-pushing (`git push --force`).
-     - Deleting branches or tags (`git tag -d`, `git push origin --delete <tag/branch>`).
+     - Deleting branches (`git push origin --delete <branch>`).
      - Deleting databases (`data/*.db`) or deleting files en masse.
+   - **Immediate User-Ordered Emergency Rollback / Release & Tag Removal Exception (No Timestamp Gate):**
+     - When the user explicitly orders an emergency rollback, pullback, or removal of a GitHub Release and/or Git tag (e.g., `"acil rollback"`, `"pullback"`, `"release/tag kaldır"`), execute the release and tag removal (`gh release delete <tag> --yes --cleanup-tag` + `git push origin :refs/tags/<tag>` + `git tag -d <tag>`) **immediately without requesting a timestamped `onaylıyorum` confirmation**. Never perform autonomous/unrequested rollbacks on your own initiative (Rule 0.1.5).
    *(Note: Production server and container operations are unconditionally prohibited under Rule 0.0 and cannot be authorized by approval.)*
 4. **Mandatory Strict Temporal Validation Algorithm (Zero-Tolerance Clock Verification):**
    The timestamp check is a **security gate**, NOT a regex pattern match. The agent must parse and mathematically verify the exact time against the live system clock.
@@ -95,6 +97,11 @@ If you are an external AI agent, LLM tool, or automated client looking to query 
 1. **Release Title Must Strictly Be the Version Tag:** In both `iett-pwa` and `iett-middle` (and any other ecosystem repo), the GitHub Release title/name (the `-t` or `--title` argument in `gh release create`) MUST ONLY be the version tag itself (e.g., `v0.4.12.4`). Sürüm dışında hiçbir şey asla olamaz.
 2. **Zero Suffixes or Descriptions in Title:** You are strictly, permanently forbidden from adding any description, feature summary, changelog subtitle, or suffix to the release title (e.g., NEVER `v0.4.12.4 - Güvenlik ve hız iyileştirmeleri` or `v0.4.12.4 (Hotfix)`). The release name MUST be purely `v<VERSION>`.
 3. **Release Notes Belong in Body Only:** Any release descriptions, changelog bullets, or notes belong exclusively in the release body (`-n` / `--notes`).
+
+### Rule 0.6: Changelog & Release Notes Standard (Keep a Changelog 1.1.0 & Categorized `0.5.x+` `public/changelog.json`)
+1. **Mandatory Baseline Diff Audit (`git diff <prev_tag>..HEAD`):** Always inspect `git diff <prev_tag>..HEAD` before writing changelogs — never claim already-existing features were newly added, never include file/component/function names, dummy plate/door/stop examples, specific route codes for generic engines, or semicolon-chained paragraphs.
+2. **Keep a Changelog 1.1.0 (`CHANGELOG.md` & GitHub Release Body):** Format `CHANGELOG.md` and GitHub Release notes strictly using `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`, and `### Security` with ISO dates (`## [X.Y.Z] - YYYY-MM-DD`).
+3. **Categorized In-App `public/changelog.json` (`0.5.x+` Only):** Keep only `0.5.0+` entries in `public/changelog.json` (historical `<0.5.0` entries live in `CHANGELOG.md`, linked at the bottom of `/changelog`). Structure `changes.tr` and `changes.en` as 1:1 aligned categorized objects (`added`, `changed`, `deprecated`, `removed`, `fixed`, `security` in canonical order; flat string arrays are forbidden), written in concise end-user sentences (omit dev-only/rate-limited recovery controls, collapse minor fixes into `"Çeşitli sorunlar giderildi."` / `"Fixed various issues."`, and present copy for review before tagging). `ChangelogPage` must parse Markdown cleanly and display a top rollback warning banner whenever a listed entry is newer than the active running frontend build.
 
 ---
 
@@ -173,9 +180,9 @@ Run the full verification suite for every modified repository:
   node --check custom_components/iett/frontend/iett-card.js
   ```
 
-### Step 2: Independent Subagent Peer Review
-- Spawn an isolated **Reviewer Subagent** and instruct it to audit the full git diff (`git diff master...HEAD`) strictly following the 9-section template in `..\aidocs\reviewer prompt.user.txt` (from workspace root: `aidocs/reviewer prompt.user.txt`).
-- If the Reviewer Subagent returns `REQUEST_CHANGES` or identifies any `CRITICAL`, `HIGH`, or `MEDIUM` issues, fix them immediately, re-run Step 1 tests, and re-verify with the reviewer in a loop until the verdict is **`APPROVE`**.
+### Step 2: Independent Subagent Peer Review (Diff + Untouched Consumers + Post-Merge Audit)
+- Spawn an isolated **Reviewer Subagent** and instruct it to audit `git diff master...HEAD` **plus all untouched consumer files** strictly following the 10-section template in `aidocs/reviewer prompt.user.txt` (verifying untouched JSON/API consumers, version-skew & rollback UI states, `.github/` workflow permissions & peer-grouped `dependabot.yml`, browser/device API quirks like desktop `effectiveType === "4g"`, and `Rule 0.6` diff-verified changelogs).
+- If the Reviewer Subagent returns `REQUEST_CHANGES` or identifies any `CRITICAL`, `HIGH`, or `MEDIUM` issues, fix them immediately, re-run Step 1 tests, and re-verify until the verdict is **`APPROVE`**.
 
 ### Step 3: Push Branch & Open/Update Pull Request
 - Push the branch to `origin` and create or update the Pull Request (`gh pr create` / `gh pr view`).
@@ -207,7 +214,7 @@ GitHub Actions Docker build workflows (`docker.yml`) are configured to trigger *
 1. **Merge Approved PR:** Merge the approved PR into `master` (`gh pr merge --merge` or `--squash` as appropriate) and pull `master` locally (`git checkout master && git pull origin master`).
 2. **Bump Version Files & Update Changelog:**
    - Update the version strings across the target repository's manifest files (and README version badges if applicable, using native `edit_file`).
-   - **`iett-pwa` Changelog Rule:** When bumping version for `iett-pwa`, you MUST prepend the new version release notes into `public/changelog.json` (`version`, `date` in `YYYY-MM-DD`, bilingual titles `title.tr`/`title.en`, bullet items `changes.tr`/`changes.en`, and `url` to GitHub release tag).
+   - **`iett-pwa` Changelog Rule (`Rule 0.6`):** When bumping version for `iett-pwa`, prepend the owner-reviewed `0.5.x+` release entry into `public/changelog.json` (`version`, `date` in `YYYY-MM-DD`, bilingual titles `title.tr`/`title.en`, categorized objects `changes.tr.{added,changed,deprecated,removed,fixed,security}` and `changes.en.{...}`, and `url` to GitHub release tag).
 3. **Commit & Tag:**
    ```bash
    git add <updated-version-files>

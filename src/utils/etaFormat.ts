@@ -2,7 +2,10 @@
  * ETA text localization and arrival/route telemetry formatting helpers.
  */
 
-export type EtaTranslateFn = (key: string, opts?: Record<string, unknown>) => string
+export type EtaTranslateFn = (
+  key: string,
+  opts: { defaultValue: string; [key: string]: unknown },
+) => string
 
 const MINUTES_RAW_RE = /\b(\d+)\s*dk\b\.?/gi
 const APPROACHING_RAW_RE = /yakla[şsŞS][ıiİI]yor/gi

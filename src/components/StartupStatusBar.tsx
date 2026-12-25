@@ -9,7 +9,7 @@ import {
 
 function buildStatusLabel(
   status: StartupStatusSnapshot,
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: (key: string, opts: { defaultValue: string; [key: string]: unknown }) => string,
 ): string | null {
   const {
     phase,

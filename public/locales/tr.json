@@ -460,7 +460,6 @@
     "diagNoCaches": "CacheStorage boş veya desteklenmiyor.",
     "diagViewport": "Ekran",
     "diagDisplayMode": "Görünüm Kipi",
-    "diagNetwork": "Ağ",
     "diagBuildTime": "Derleme",
     "helpAndTipsSoon": "Yardım & İpuçları (Yakında)",
     "helpAndTipsSoonSub": "Ekran görüntülü kullanım rehberi yakında eklenecek"
@@ -726,9 +725,18 @@
     "title": "Sürüm Geçmişi",
     "subtitle": "Uygulama güncellemeleri ve yenilikler",
     "currentBadge": "Aktif Sürüm",
+    "rolledBackBadge": "Geri Çekildi",
+    "rollbackNoticeTitle": "Geçici sürüm geri dönüşü (Aktif: v{{current}})",
+    "rollbackNoticeBody": "Sürüm geçmişinde daha yeni bir kayıt (v{{latest}}) bulunuyor; uygulama şu anda v{{current}} sürümünde çalışıyor.",
     "viewOnGithub": "GitHub üzerinde incele",
-    "allReleasesOnGithub": "Tüm sürümleri GitHub Releases sayfasında incele",
-    "empty": "Henüz sürüm kaydı bulunamadı."
+    "allReleasesOnGithub": "Tüm sürüm geçmişini GitHub üzerinde görüntüle",
+    "empty": "Henüz sürüm kaydı bulunamadı.",
+    "catAdded": "Yeni",
+    "catChanged": "Değişti",
+    "catDeprecated": "Kullanımdan Kaldırılacak",
+    "catRemoved": "Kaldırıldı",
+    "catFixed": "Düzeltildi",
+    "catSecurity": "Güvenlik"
   },
   "errorBoundary": {
     "title": "Bir şeyler ters gitti",

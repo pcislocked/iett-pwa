@@ -5,9 +5,24 @@ updates:
     schedule:
       interval: "weekly"
     groups:
+      i18n:
+        patterns:
+          - "i18next"
+          - "react-i18next"
+          - "i18next-*"
+      vitest:
+        patterns:
+          - "vitest"
+          - "@vitest/*"
       dependencies:
         patterns:
           - "*"
+        exclude-patterns:
+          - "i18next"
+          - "react-i18next"
+          - "i18next-*"
+          - "vitest"
+          - "@vitest/*"
         update-types:
           - "minor"
           - "patch"

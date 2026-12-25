@@ -1,10 +1,21 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import i18n from 'i18next'
-import ChangelogPage from '../ChangelogPage'
+import ChangelogPage, { type ChangelogCategory } from '../ChangelogPage'
 import { LAST_SEEN_VERSION_KEY } from '@/hooks/useVersionBanner'
 import { getCurrentAppVersion } from '@/utils/appUpdate'
+
+const CHANGELOG_CATEGORIES: readonly ChangelogCategory[] = [
+  'added',
+  'changed',
+  'deprecated',
+  'removed',
+  'fixed',
+  'security',
+] as const
 
 describe('ChangelogPage Component', () => {
   beforeEach(() => {
@@ -32,7 +43,11 @@ describe('ChangelogPage Component', () => {
     expect(title).toHaveTextContent(/Sürüm Geçmişi|Changelog/i)
 
     await waitFor(() => {
-      expect(screen.getByTestId('changelog-item-0.4.11')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-item-0.5.2.3')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-full-github-link')).toHaveAttribute(
+        'href',
+        'https://github.com/pcislocked/iett-pwa/blob/master/CHANGELOG.md',
+      )
     })
   })
 
@@ -66,7 +81,7 @@ describe('ChangelogPage Component', () => {
     })
   })
 
-  it('fetches and renders releases from changelog.json in TR and EN, highlights active version, and filters unsafe URLs', async () => {
+  it('fetches and renders categorized releases from changelog.json in TR and EN, highlights active version, and filters unsafe URLs', async () => {
     vi.stubGlobal('__APP_VERSION__', '0.5.3')
     const mockPayload = {
       releases: [
@@ -74,7 +89,24 @@ describe('ChangelogPage Component', () => {
           version: '0.5.3',
           date: '2026-12-25',
           title: { tr: 'Özel Test Sürümü', en: 'Custom Test Release' },
-          changes: { tr: ['Yenilik 1', 'Düzeltme 2'], en: ['Feature 1', 'Fix 2'] },
+          changes: {
+            tr: {
+              added: ['Yenilik 1'],
+              changed: ['Değişiklik 1'],
+              deprecated: ['Eski Özellik 1'],
+              removed: ['Kaldırılan 1'],
+              fixed: ['Düzeltme 2'],
+              security: ['Güvenlik 1'],
+            },
+            en: {
+              added: ['Feature 1'],
+              changed: ['Change 1'],
+              deprecated: ['Deprecated 1'],
+              removed: ['Removed 1'],
+              fixed: ['Fix 2'],
+              security: ['Security 1'],
+            },
+          },
           url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.3',
         },
         {
@@ -105,8 +137,14 @@ describe('ChangelogPage Component', () => {
       expect(screen.getByText('Özel Test Sürümü')).toBeInTheDocument()
       expect(screen.getByText('25/12/2026')).toBeInTheDocument()
       expect(screen.getByText('Aktif Sürüm')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-cat-0.5.3-added')).toHaveTextContent('Yeni')
+      expect(screen.getByTestId('changelog-cat-0.5.3-changed')).toHaveTextContent('Değişti')
+      expect(screen.getByTestId('changelog-cat-0.5.3-deprecated')).toHaveTextContent('Kullanımdan Kaldırılacak')
+      expect(screen.getByTestId('changelog-cat-0.5.3-removed')).toHaveTextContent('Kaldırıldı')
+      expect(screen.getByTestId('changelog-cat-0.5.3-fixed')).toHaveTextContent('Düzeltildi')
+      expect(screen.getByTestId('changelog-cat-0.5.3-security')).toHaveTextContent('Güvenlik')
       expect(screen.getByText('Aralık 2026')).toBeInTheDocument()
-      expect(screen.getByRole('heading', { level: 2, name: 'v0.5.2' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 2, name: 'v0.5.2' })).toBeNull()
     })
 
     // Valid https link rendered once; unsafe javascript: URL blocked
@@ -128,6 +166,8 @@ describe('ChangelogPage Component', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Custom Test Release')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-cat-0.5.3-added')).toHaveTextContent('New')
+      expect(screen.getByTestId('changelog-cat-0.5.3-fixed')).toHaveTextContent('Fixed')
       expect(screen.getByText('Feature 1')).toBeInTheDocument()
       expect(screen.getByText('English note')).toBeInTheDocument()
     })
@@ -155,9 +195,15 @@ describe('ChangelogPage Component', () => {
       {
         tag_name: 'v0.5.2',
         name: 'GitHub Release 0.5.2',
-        body: 'Intro line\n- Bullet one\n* Bullet two',
+        body: '### Added\n- Bullet one\n### Fixed\n* Bullet two',
         published_at: '2026-12-20T10:00:00Z',
         html_url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2',
+      },
+      {
+        tag_name: 'v0.4.13',
+        name: 'Pre-0.5.x release',
+        body: '- Should be filtered out',
+        published_at: '2026-12-01T10:00:00Z',
       },
       {
         tag_name: 'v0.5.1',
@@ -195,19 +241,26 @@ describe('ChangelogPage Component', () => {
     expect(screen.queryByText('Duplicate 0.5.3')).not.toBeInTheDocument()
     expect(screen.getByText('Bullet one')).toBeInTheDocument()
     expect(screen.getByText('Bullet two')).toBeInTheDocument()
-    expect(screen.getByText('Sürüm v0.5.1')).toBeInTheDocument()
-    expect(sessionStorage.getItem('iett:github-releases-cache')).toContain('0.5.2')
+    expect(screen.queryByTestId('changelog-item-0.4.13')).not.toBeInTheDocument()
+    expect(sessionStorage.getItem('iett:github-releases-cache:v2')).toContain('0.5.2')
   })
 
-  it('uses cached GitHub releases from sessionStorage without hitting api.github.com and tolerates cache quota errors', async () => {
+  it('uses cached GitHub releases from sessionStorage without hitting api.github.com and purges legacy v1 cache', async () => {
+    sessionStorage.setItem('iett:github-releases-cache', '[{"version":"0.5.9"}]')
     sessionStorage.setItem(
-      'iett:github-releases-cache',
+      'iett:github-releases-cache:v2',
       JSON.stringify([
+        {
+          version: '0.5.0',
+          date: '2026-12-06',
+          title: { tr: 'Önbellek Sürümü', en: 'Cached Release' },
+          changes: { tr: ['Önbellekten **kalın** ve `kod` geldi'], en: ['From cache'] },
+        },
         {
           version: '0.4.10',
           date: '2026-10-20',
-          title: { tr: 'Önbellek Sürümü', en: 'Cached Release' },
-          changes: { tr: ['Önbellekten geldi'], en: ['From cache'] },
+          title: { tr: 'Eski Sürüm', en: 'Legacy Release' },
+          changes: { tr: ['Gizlenmeli'], en: ['Should be hidden'] },
         },
       ]),
     )
@@ -227,9 +280,13 @@ describe('ChangelogPage Component', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByTestId('changelog-item-0.4.10')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-item-0.5.0')).toBeInTheDocument()
       expect(screen.getByText('Önbellek Sürümü')).toBeInTheDocument()
+      expect(screen.getByText('kalın').tagName).toBe('STRONG')
+      expect(screen.getByText('kod').tagName).toBe('CODE')
+      expect(screen.queryByTestId('changelog-item-0.4.10')).not.toBeInTheDocument()
     })
+    expect(sessionStorage.getItem('iett:github-releases-cache')).toBeNull()
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -247,10 +304,10 @@ describe('ChangelogPage Component', () => {
           new Response(
             JSON.stringify([
               {
-                tag_name: 'v0.4.11',
+                tag_name: 'v0.5.2.3',
                 name: 'Already in fallback',
                 body: '- Existing',
-                published_at: '2026-10-25T00:00:00Z',
+                published_at: '2026-12-21T00:00:00Z',
               },
             ]),
             { status: 200 },
@@ -272,7 +329,7 @@ describe('ChangelogPage Component', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByTestId('changelog-item-0.4.11')).toBeInTheDocument()
+        expect(screen.getByTestId('changelog-item-0.5.2.3')).toBeInTheDocument()
       })
 
       fireEvent.click(screen.getByTestId('changelog-back-btn'))
@@ -292,7 +349,97 @@ describe('ChangelogPage Component', () => {
     )
 
     await waitFor(() => {
-      expect(screen.getByTestId('changelog-item-0.4.11')).toBeInTheDocument()
+      expect(screen.getByTestId('changelog-item-0.5.2.3')).toBeInTheDocument()
     })
+  })
+
+  it('renders top rollback warning banner, Rolled Back badge, suppresses duplicate version subheadings, and parses nested inline Markdown', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.5.2.3')
+    const mockPayload = {
+      releases: [
+        {
+          version: '0.5.3',
+          date: '2026-12-25',
+          title: { tr: 'v0.5.3', en: 'v0.5.3' },
+          changes: {
+            tr: ['**Başlık (`iç-kod`):** `kod` ve [Detay](https://github.com/pcislocked/iett-pwa) ile *italik*'],
+            en: ['**Heading (`inner-code`):** `code` and [Details](https://github.com/pcislocked/iett-pwa) with *italic*'],
+          },
+        },
+        {
+          version: '0.5.2.3',
+          date: '2026-12-21',
+          title: { tr: 'Açılış İyileştirmeleri', en: 'Startup Improvements' },
+          changes: { tr: { changed: ['Hızlandı'] }, en: { changed: ['Faster'] } },
+        },
+      ],
+    }
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('changelog.json')) {
+        return Promise.resolve(new Response(JSON.stringify(mockPayload), { status: 200 }))
+      }
+      return Promise.reject(new Error('offline'))
+    })
+
+    render(
+      <MemoryRouter>
+        <ChangelogPage />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('changelog-rollback-notice')).toHaveTextContent('v0.5.2.3')
+      expect(screen.getByTestId('changelog-rollback-notice')).toHaveTextContent('v0.5.3')
+      expect(screen.getByTestId('changelog-rolled-back-0.5.3')).toHaveTextContent('Geri Çekildi')
+      expect(screen.getByText('Aktif Sürüm')).toBeInTheDocument()
+    })
+    // Redundant "v0.5.3" h2 heading suppressed
+    expect(screen.queryByRole('heading', { level: 2, name: 'v0.5.3' })).toBeNull()
+    expect(screen.getByText('iç-kod').tagName).toBe('CODE')
+    expect(screen.getByText('kod').tagName).toBe('CODE')
+    expect(screen.getByText('italik').tagName).toBe('EM')
+    expect(screen.getByRole('link', { name: /Detay/ })).toHaveAttribute(
+      'href',
+      'https://github.com/pcislocked/iett-pwa',
+    )
+  })
+
+  it('enforces categorized Keep a Changelog 1.1.0 schema and >=0.5.0 scope across public/changelog.json (Rule 0.6)', () => {
+    const changelogPath = path.resolve(__dirname, '../../../public/changelog.json')
+    const raw = JSON.parse(fs.readFileSync(changelogPath, 'utf-8')) as {
+      releases: Array<{
+        version: string
+        date: string
+        changes: { tr: Record<string, unknown>; en: Record<string, unknown> }
+      }>
+    }
+    const allowedSet = new Set<string>(CHANGELOG_CATEGORIES)
+
+    expect(Array.isArray(raw.releases)).toBe(true)
+    expect(raw.releases.length).toBeGreaterThan(0)
+
+    for (const rel of raw.releases) {
+      expect(rel.version.startsWith('0.4.') || rel.version.startsWith('0.3.'), `v${rel.version} must be >=0.5.0`).toBe(false)
+      expect(Array.isArray(rel.changes.tr), `v${rel.version} tr must be categorized object`).toBe(false)
+      expect(Array.isArray(rel.changes.en), `v${rel.version} en must be categorized object`).toBe(false)
+
+      const trKeys = Object.keys(rel.changes.tr)
+      const enKeys = Object.keys(rel.changes.en)
+      expect(trKeys.length, `v${rel.version} must have >=1 category`).toBeGreaterThan(0)
+      expect(enKeys, `v${rel.version} tr/en category keys must align 1:1`).toEqual(trKeys)
+
+      const canonicalFiltered = CHANGELOG_CATEGORIES.filter((k) => trKeys.includes(k))
+      expect(trKeys, `v${rel.version} categories must follow Keep a Changelog order`).toEqual(canonicalFiltered)
+
+      for (const k of trKeys) {
+        expect(allowedSet.has(k), `v${rel.version} invalid category ${k}`).toBe(true)
+        const trArr = rel.changes.tr[k] as string[]
+        const enArr = rel.changes.en[k] as string[]
+        expect(Array.isArray(trArr) && trArr.length > 0).toBe(true)
+        expect(Array.isArray(enArr) && enArr.length === trArr.length).toBe(true)
+      }
+    }
   })
 })

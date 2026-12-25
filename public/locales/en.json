@@ -460,7 +460,6 @@
     "diagNoCaches": "CacheStorage empty or unavailable.",
     "diagViewport": "Viewport",
     "diagDisplayMode": "Display Mode",
-    "diagNetwork": "Network",
     "diagBuildTime": "Build",
     "helpAndTipsSoon": "Help & Tips (Soon)",
     "helpAndTipsSoonSub": "Detailed visual user guide coming soon"
@@ -726,9 +725,18 @@
     "title": "Changelog",
     "subtitle": "Application updates and release notes",
     "currentBadge": "Current",
+    "rolledBackBadge": "Rolled Back",
+    "rollbackNoticeTitle": "Temporary version rollback (Active: v{{current}})",
+    "rollbackNoticeBody": "A newer release (v{{latest}}) is listed below while the app is currently running v{{current}}.",
     "viewOnGithub": "View on GitHub",
-    "allReleasesOnGithub": "Browse all releases on GitHub Releases",
-    "empty": "No release notes found."
+    "allReleasesOnGithub": "View full changelog on GitHub",
+    "empty": "No release notes found.",
+    "catAdded": "New",
+    "catChanged": "Changed",
+    "catDeprecated": "Deprecated",
+    "catRemoved": "Removed",
+    "catFixed": "Fixed",
+    "catSecurity": "Security"
   },
   "errorBoundary": {
     "title": "Something went wrong",

@@ -104,7 +104,7 @@ export function formatCompactRelativeTime(
 export function formatGpsTimestamp(
   lastSeenTs: string | null | undefined,
   mode: 'relative' | 'absolute' | 'both',
-  t: (key: string, opts?: Record<string, unknown>) => string,
+  t: (key: string, opts: { defaultValue: string; [key: string]: unknown }) => string,
   nowMs: number = Date.now(),
   style: 'standard' | 'compact' | 'emoji' = 'standard'
 ): string {

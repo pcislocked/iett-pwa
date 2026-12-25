@@ -5,24 +5,42 @@
       "version": "0.5.3",
       "date": "2026-12-26",
       "title": {
-        "tr": "Canlı Telemetri, Akıllı Depar Kısayolları, 3 Kademeli Görünüm ve Kalıcı Hat Önbelleği",
-        "en": "Live Telemetry, Smart Branch Deep-Links, 3-Tier Density & Persistent Route Cache"
+        "tr": "Depar Belirteçleri, Hat Önbellekleme ve Görünüm İyileştirmeleri",
+        "en": "Branch Indicators, Route Caching & View Improvements"
       },
       "changes": {
-        "tr": [
-          "Durak ve harita araç detay kartlarına standart telemetri ızgarası (GPS Zamanı, Tahmin Türü, Son Geçilen Durak, Bisiklet dahil 5'li donanım şeridi) ve iki durak arası mesafeye duyarlı takılı araç bilgisayarı tespiti eklendi.",
-          "Ana güzergahtan farklı durağa uğrayan gerçek deparlar için tek dokunuşla ilgili deparın durak listesini açan DEPAR kısayolu, yönlü '>' başlıklar ve uzun güzergah adları için çok satırlı sarma eklendi.",
-          "Durak varış listesi için 1:1 canlı önizlemeli 3 görünüm yoğunluğu (Ferah, Standart, Kompakt) ve üst üste binen harita araçları için alt panel seçicisi eklendi.",
-          "Ana Arama ekranına plaka (34 HO 1000 / 34ho1000), kapı numarası (C-233), #durak_kodu ve iett.istanbul bağlantısı çözümleme desteği eklendi; olmayan kapı numaralarında tekrarlı captcha döngüsü giderildi.",
-          "Hat ve durak bilgi pencerelerine sunucu önbellek zamanı ve hız sınırlı Zorla Yenile desteği, iPadOS üst bulanıklık düzeltmesi ve UK / 98D / UM13 için kural tabanlı birleşik ring görünümü eklendi."
-        ],
-        "en": [
-          "Upgraded Stop and Fleet Map vehicle detail cards with a standardized telemetry grid (GPS Time, Prediction Type, Last Stop Passed, uniform 5-chip amenities including Bicycle) and segment-aware stuck onboard computer detection.",
-          "Added clickable BRANCH badges that deep-link directly to that branch variant's stop list (suppressing administrative duplicates identical to the main route), directional '>' titles, and multiline wrapping for long terminal names.",
-          "Introduced 3 graduated arrival list density tiers (Cozy, Standard, Compact) with 1:1 live previews and a bottom-sheet vehicle picker for overlapping map markers.",
-          "Upgraded main Search into a unified omnibox supporting license plates, door numbers, #stop_code shortcuts, and iett.istanbul URLs, and eliminated repeated captcha prompts on nonexistent door numbers.",
-          "Added server cache age and rate-limited Force Refresh to Route/Stop Info modals, fixed iPadOS standalone top-bar blur overlap, and added a declarative unified ring engine for UK, 98D, and UM13."
-        ]
+        "tr": {
+          "added": [
+            "Durak listesine depar belirteçleri eklendi.",
+            "Varyantların yanına araç sayısı gösterimi eklendi.",
+            "Filo haritasındaki araç kartına küçültme düğmesi ve durak ile haritada görev detayından çıkıldığında açık araç kartına geri dönüş eklendi.",
+            "Haritada aynı noktada çakışan otobüsler için araç seçim penceresi eklendi.",
+            "Filo kesintisi olması durumunda uyarı eklendi.",
+            "Varış listesi görünüm seçeneklerine Kompakt ve Standart'a ek olarak Ferah görünüm eklendi.",
+            "Hatları uygulama güncellemesi gerekmeden uzaktan birleştirip düzenleyebilen dinamik hat kuralları altyapısı eklendi.",
+            "Artık hatlar da önbellekleniyor ve detayları hat sayfasındaki Hakkında panelinde gösteriliyor."
+          ],
+          "fixed": [
+            "Arama ekranında plaka aranamamasına sebep olan hata düzeltildi.",
+            "Çeşitli sorunlar giderildi."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added branch indicators to the stop arrival list.",
+            "Added vehicle counts next to route variants.",
+            "Added a minimize button to the Fleet Map vehicle card and automatic return to the open vehicle card after viewing trip details on Stop and Map screens.",
+            "Added a vehicle selector sheet for overlapping buses on the map.",
+            "Added a warning notice during fleet feed outages.",
+            "Added a Cozy view option alongside Standard and Compact in arrival list layout settings.",
+            "Added a dynamic route rules engine capable of merging and adjusting routes remotely without an app update.",
+            "Routes are now cached as well, with cache details displayed in the Route page About panel."
+          ],
+          "fixed": [
+            "Fixed a bug preventing license plate lookups in Search.",
+            "Fixed various issues."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.3"
     },
@@ -34,14 +52,18 @@
         "en": "Startup & Performance Improvements"
       },
       "changes": {
-        "tr": [
-          "Ana sayfa açılış hızı ve durak verilerinin yüklenme süresi belirgin şekilde hızlandırıldı.",
-          "İlk açılışta indirilen uygulama boyutu küçültüldü ve arka plan yüklemeleri optimize edildi."
-        ],
-        "en": [
-          "Significantly improved Home screen startup speed and stop arrival loading responsiveness.",
-          "Reduced initial startup bundle size and optimized background resource loading."
-        ]
+        "tr": {
+          "changed": [
+            "Ana sayfa açılış hızı ve durak verilerinin yüklenme süresi belirgin şekilde hızlandırıldı.",
+            "İlk açılışta indirilen uygulama boyutu küçültüldü ve arka plan yüklemeleri optimize edildi."
+          ]
+        },
+        "en": {
+          "changed": [
+            "Significantly improved Home screen startup speed and stop arrival loading responsiveness.",
+            "Reduced initial startup bundle size and optimized background resource loading."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.3"
     },
@@ -53,16 +75,28 @@
         "en": "Default Satellite Map & Normal Map Loading Fix"
       },
       "changes": {
-        "tr": [
-          "Harita görünümünde varsayılan katman Uydu olarak ayarlandı (daha önce normal haritayı seçen kullanıcıların tercihi korunur).",
-          "Normal harita karolarının yüklenmemesine ve hatalı 403 yanıtlarının tarayıcı önbelleğinde takılı kalmasına yol açan Referrer-Policy / Service Worker önbellek sorunu giderildi; eski harita önbelleği otomatik temizlenir.",
-          "CARTO harita sunucusuna erişilemeyen ağlarda boş ekran yerine otomatik yedek normal harita katmanı devreye girer."
-        ],
-        "en": [
-          "Set Satellite imagery as the default map layer (existing users who explicitly chose the normal map keep their preference).",
-          "Fixed blank normal map tiles caused by Referrer-Policy stripping and poisoned Service Worker cache entries; stale tile caches are automatically purged.",
-          "Added automatic fallback normal map tiles when CARTO is unreachable so maps never render blank."
-        ]
+        "tr": {
+          "added": [
+            "CARTO harita sunucusuna erişilemeyen ağlarda boş ekran yerine otomatik yedek normal harita katmanı devreye girer."
+          ],
+          "changed": [
+            "Harita görünümünde varsayılan katman Uydu olarak ayarlandı (daha önce normal haritayı seçen kullanıcıların tercihi korunur)."
+          ],
+          "fixed": [
+            "Normal harita karolarının yüklenmemesine ve hatalı 403 yanıtlarının tarayıcı önbelleğinde takılı kalmasına yol açan Referrer-Policy / Service Worker önbellek sorunu giderildi; eski harita önbelleği otomatik temizlenir."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added automatic fallback normal map tiles when CARTO is unreachable so maps never render blank."
+          ],
+          "changed": [
+            "Set Satellite imagery as the default map layer (existing users who explicitly chose the normal map keep their preference)."
+          ],
+          "fixed": [
+            "Fixed blank normal map tiles caused by Referrer-Policy stripping and poisoned Service Worker cache entries; stale tile caches are automatically purged."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.2"
     },
@@ -74,16 +108,28 @@
         "en": "Cold-Start Status Indicator & Rollback Banner Fix"
       },
       "changes": {
-        "tr": [
-          "Ana sayfa ilk açıldığında başlık üstünde durak/hat yükleme aşamalarını, bağlantı gecikmelerini ve toplam açılış süresini gösteren kompakt durum göstergesi eklendi (3 saniye sonra kaybolur, ekranı kaydırmaz).",
-          "Konum (GPS) geç gelse bile ana sayfa hazır olmayı beklemez; yakın duraklar sonradan geldiğinde kısa bilgi verir.",
-          "Geçici sürüm geri almalarında (rollback) yanlışlıkla \"Uygulama güncellendi\" yerine önceki sürüme geçici dönüş bildirimi gösterilmesi sağlandı."
-        ],
-        "en": [
-          "Added a compact zero-shift cold-start status indicator at the top of the Home header showing loading progress, degraded network/server states, and total startup duration before fading out.",
-          "Delayed GPS fixes no longer block Home startup completion, with a brief follow-up notice when nearby stops arrive later.",
-          "Fixed version banner handling during temporary rollbacks so downgrades display a neutral rollback notice instead of \"App updated\"."
-        ]
+        "tr": {
+          "added": [
+            "Ana sayfa ilk açıldığında başlık üstünde durak/hat yükleme aşamalarını, bağlantı gecikmelerini ve toplam açılış süresini gösteren kompakt durum göstergesi eklendi (3 saniye sonra kaybolur, ekranı kaydırmaz)."
+          ],
+          "changed": [
+            "Konum (GPS) geç gelse bile ana sayfa hazır olmayı beklemez; yakın duraklar sonradan geldiğinde kısa bilgi verir."
+          ],
+          "fixed": [
+            "Geçici sürüm geri almalarında (rollback) yanlışlıkla \"Uygulama güncellendi\" yerine önceki sürüme geçici dönüş bildirimi gösterilmesi sağlandı."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added a compact zero-shift cold-start status indicator at the top of the Home header showing loading progress, degraded network/server states, and total startup duration before fading out."
+          ],
+          "changed": [
+            "Delayed GPS fixes no longer block Home startup completion, with a brief follow-up notice when nearby stops arrive later."
+          ],
+          "fixed": [
+            "Fixed version banner handling during temporary rollbacks so downgrades display a neutral rollback notice instead of \"App updated\"."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.1"
     },
@@ -95,20 +141,28 @@
         "en": "Faster Home Screen & 10-Favorite Cap"
       },
       "changes": {
-        "tr": [
-          "Önemli: Ana sayfa iletişim yapısındaki değişiklik nedeniyle v0.5.1 öncesi iett-middle sunucuları desteklenmez; tam hız iyileştirmesi için iett-middle v0.5.2+ gerekir.",
-          "v0.5.1 sonrasında hissedilen ana sayfa açılış gecikmesi giderildi: ekranda görünen duraklar ve hatlar artık birbirini beklemeden sırayla ekrana gelir.",
-          "Ana sayfanın hızlı açılması için gösterilen favori sayısı 10 ile sınırlandı; 10'dan fazla favoriniz varsa listenin sonunda büyük bir \"Tüm Favorileri Aç\" düğmesi görünür.",
-          "Konum (GPS) sonradan bulunduğunda ekrandaki durakların kaybolup tekrar yüklenmesi sorunu düzeltildi.",
-          "Ana sayfadan durağa girip çıkarken ekranlar artık beklemeden açılır; varsayılan yenileme süresi 30 saniye yapıldı ve sefer geri sayımları İstanbul saatine göre sabitlendi."
-        ],
-        "en": [
-          "Important: Due to Home communication changes, iett-middle servers older than v0.5.1 are unsupported; iett-middle v0.5.2+ is required for full streaming speedups.",
-          "Fixed the slower Home loading introduced in v0.5.1: visible stops and routes now appear progressively as data arrives instead of waiting for the slowest stop.",
-          "Capped Home favorites at 10 for faster startup, with a large \"Open All Favorites\" button at the bottom of the list when you have more than 10 favorites.",
-          "Fixed the issue where loaded stops briefly disappeared and reloaded when GPS resolved later.",
-          "Made opening stops and returning to Home feel instant, aligned the default refresh interval to 30 seconds, and standardized route countdowns to Istanbul time."
-        ]
+        "tr": {
+          "changed": [
+            "Önemli: Ana sayfa iletişim yapısındaki değişiklik nedeniyle v0.5.1 öncesi iett-middle sunucuları desteklenmez; tam hız iyileştirmesi için iett-middle v0.5.2+ gerekir.",
+            "Ana sayfanın hızlı açılması için gösterilen favori sayısı 10 ile sınırlandı; 10'dan fazla favoriniz varsa listenin sonunda büyük bir \"Tüm Favorileri Aç\" düğmesi görünür.",
+            "Ana sayfadan durağa girip çıkarken ekranlar artık beklemeden açılır; varsayılan yenileme süresi 30 saniye yapıldı ve sefer geri sayımları İstanbul saatine göre sabitlendi."
+          ],
+          "fixed": [
+            "v0.5.1 sonrasında hissedilen ana sayfa açılış gecikmesi giderildi: ekranda görünen duraklar ve hatlar artık birbirini beklemeden sırayla ekrana gelir.",
+            "Konum (GPS) sonradan bulunduğunda ekrandaki durakların kaybolup tekrar yüklenmesi sorunu düzeltildi."
+          ]
+        },
+        "en": {
+          "changed": [
+            "Important: Due to Home communication changes, iett-middle servers older than v0.5.1 are unsupported; iett-middle v0.5.2+ is required for full streaming speedups.",
+            "Capped Home favorites at 10 for faster startup, with a large \"Open All Favorites\" button at the bottom of the list when you have more than 10 favorites.",
+            "Made opening stops and returning to Home feel instant, aligned the default refresh interval to 30 seconds, and standardized route countdowns to Istanbul time."
+          ],
+          "fixed": [
+            "Fixed the slower Home loading introduced in v0.5.1: visible stops and routes now appear progressively as data arrives instead of waiting for the slowest stop.",
+            "Fixed the issue where loaded stops briefly disappeared and reloaded when GPS resolved later."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2"
     },
@@ -120,16 +174,20 @@
         "en": "Settings Theme Alignment & Bus Detail Sheet Animation Fix"
       },
       "changes": {
-        "tr": [
-          "Ayarlar sayfasındaki ayrı mavi-gri koyu tema ezmesi kaldırılarak arka plan, kart, kenarlık ve başlık renkleri uygulamanın genel Koyu, AMOLED ve Açık tema paletleriyle tam uyumlu hale getirildi.",
-          "Veri yedekleme düğmelerindeki sabit koyu hover rengi tema uyumlu yüzey kenarlığı ile değiştirildi.",
-          "Durak ekranında araç detay kartı açılırken arka plandaki harita ve başlığın yukarı kaymasına neden olan odak/taşma animasyon hatası giderildi."
-        ],
-        "en": [
-          "Removed the mismatched slate-blue Settings dark override so Settings backgrounds, cards, borders, and section headings match the shared Dark, AMOLED, and Light app theme tokens.",
-          "Replaced hardcoded dark hover backgrounds on backup export/import buttons with theme-aware surface tokens.",
-          "Fixed the Stop page vehicle detail sheet open/close background map jump caused by unclipped overlay overflow and focus scrolling."
-        ]
+        "tr": {
+          "fixed": [
+            "Ayarlar sayfasındaki ayrı mavi-gri koyu tema ezmesi kaldırılarak arka plan, kart, kenarlık ve başlık renkleri uygulamanın genel Koyu, AMOLED ve Açık tema paletleriyle tam uyumlu hale getirildi.",
+            "Veri yedekleme düğmelerindeki sabit koyu hover rengi tema uyumlu yüzey kenarlığı ile değiştirildi.",
+            "Durak ekranında araç detay kartı açılırken arka plandaki harita ve başlığın yukarı kaymasına neden olan odak/taşma animasyon hatası giderildi."
+          ]
+        },
+        "en": {
+          "fixed": [
+            "Removed the mismatched slate-blue Settings dark override so Settings backgrounds, cards, borders, and section headings match the shared Dark, AMOLED, and Light app theme tokens.",
+            "Replaced hardcoded dark hover backgrounds on backup export/import buttons with theme-aware surface tokens.",
+            "Fixed the Stop page vehicle detail sheet open/close background map jump caused by unclipped overlay overflow and focus scrolling."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.1.1"
     },
@@ -141,20 +199,28 @@
         "en": "Sarı Hat, Metrobüs Corridor, Home Bundle, Embeds & Settings Redesign"
       },
       "changes": {
-        "tr": [
-          "Yeni Sarı Hat uygulama ikonları, isteğe bağlı yükleme adımlı iki aşamalı karşılama ekranı, GPS'siz devam onayı ve Ayarlar → Gelişmiş altından tekrar açma desteği eklendi.",
-          "İstasyon bazlı yön varışları, İstanbul saatine göre sefer sıklığı özeti, duyurular ve doğrudan hat linkleriyle özel Metrobüs koridoru sayfası (/metrobus) ile birleşik UK ring görünümü eklendi.",
-          "Ana sayfa sabitlenen duraklar, yakın duraklar, favoriler, duyurular ve sunucu saati için tek istekli Home Bundle (POST /v1/home/bundle) yapısına geçirildi; 404/405/501 eski sunucu geri dönüşü ve geçici 429/503 hatalarında istek patlaması koruması eklendi.",
-          "Ana sayfada en fazla 20 favori gösterimi ve tüm favorileri kesintisiz listeleyen /favorites sayfasına \"Tüm Favoriler\" bağlantısı eklendi.",
-          "Kategorize ayarlar menüsü, kompakt ana sayfa satırları, doğrulanmış yedek içe aktarma, durak adı tamamlama, uygulama içi Gizlilik Politikası (/privacy), durak/hat embed kipi ve D-pad harita/geri gezinme iyileştirmeleri tamamlandı."
-        ],
-        "en": [
-          "Added Sarı Hat app icons, a two-step welcome flow with optional installation, GPS-free confirmation, and welcome replay under Settings → Advanced.",
-          "Added the dedicated Metrobüs corridor page (/metrobus) with directional station arrivals, Istanbul-time frequency summaries, alerts, direct route links, and the unified UK ring view.",
-          "Migrated Home to the single-request bounded Home Bundle (POST /v1/home/bundle) covering pinned/nearby stops, visible favorites, notices, and server time, with legacy 404/405/501 fallback and 429/503 fan-out suppression.",
-          "Capped Home favorites at 20 with header and overflow \"All Favorites\" links to the full /favorites page with always-visible back and D-pad navigation.",
-          "Added categorized Settings, compact Home rows, validated backup import, stop name backfill, an in-app Privacy Policy (/privacy), stop/route embed modes, and D-pad map/navigation polish."
-        ]
+        "tr": {
+          "added": [
+            "Yeni Sarı Hat uygulama ikonları, isteğe bağlı yükleme adımlı iki aşamalı karşılama ekranı, GPS'siz devam onayı ve Ayarlar → Gelişmiş altından tekrar açma desteği eklendi.",
+            "İstasyon bazlı yön varışları, İstanbul saatine göre sefer sıklığı özeti, duyurular ve doğrudan hat linkleriyle özel Metrobüs koridoru sayfası (/metrobus) ile birleşik UK ring görünümü eklendi.",
+            "Ana sayfada en fazla 20 favori gösterimi ve tüm favorileri kesintisiz listeleyen /favorites sayfasına \"Tüm Favoriler\" bağlantısı eklendi.",
+            "Kategorize ayarlar menüsü, kompakt ana sayfa satırları, doğrulanmış yedek içe aktarma, durak adı tamamlama, uygulama içi Gizlilik Politikası (/privacy), durak/hat embed kipi ve D-pad harita/geri gezinme iyileştirmeleri tamamlandı."
+          ],
+          "changed": [
+            "Ana sayfa sabitlenen duraklar, yakın duraklar, favoriler, duyurular ve sunucu saati için tek istekli Home Bundle (POST /v1/home/bundle) yapısına geçirildi; 404/405/501 eski sunucu geri dönüşü ve geçici 429/503 hatalarında istek patlaması koruması eklendi."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added Sarı Hat app icons, a two-step welcome flow with optional installation, GPS-free confirmation, and welcome replay under Settings → Advanced.",
+            "Added the dedicated Metrobüs corridor page (/metrobus) with directional station arrivals, Istanbul-time frequency summaries, alerts, direct route links, and the unified UK ring view.",
+            "Capped Home favorites at 20 with header and overflow \"All Favorites\" links to the full /favorites page with always-visible back and D-pad navigation.",
+            "Added categorized Settings, compact Home rows, validated backup import, stop name backfill, an in-app Privacy Policy (/privacy), stop/route embed modes, and D-pad map/navigation polish."
+          ],
+          "changed": [
+            "Migrated Home to the single-request bounded Home Bundle (POST /v1/home/bundle) covering pinned/nearby stops, visible favorites, notices, and server time, with legacy 404/405/501 fallback and 429/503 fan-out suppression."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.1"
     },
@@ -166,18 +232,26 @@
         "en": "Zero-Alert Security Cleanup, SW Update Race & Bugfix Rollup"
       },
       "changes": {
-        "tr": [
-          "Tüm Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) ve CodeQL uyarıları temizlenerek güvenlik taraması 0 açık bulguya indirildi.",
-          "Yeni sürüm yayınlandığında tarayıcının eski Service Worker önbelleğinde takılı kalmasına yol açan güncelleme yarışı giderildi.",
-          "iOS Chrome PWA üst başlık/blur koruma şeridi (ios-top-safe) ve çoklu harita uydu katmanı senkronizasyonu düzeltildi.",
-          "Duyuru sıfırlama sırasında sürüm bildiriminin geri sarılması (BUG-1), Araç ekranı GPS zaman açıklaması (BUG-2), İngilizce arayüz eksik çeviri/\"dk\" etiketleri (BUG-3 & BUG-4), durak duyurusu hata kartı ve Yeniden Dene butonu (BUG-5) ile Kapı No sorgu kaynak rozetleri (BUG-6) düzeltildi."
-        ],
-        "en": [
-          "Resolved all Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) and CodeQL alerts to reach 0 open security findings.",
-          "Fixed the Service Worker update activation race that could leave browsers pinned on the previous version after a deploy.",
-          "Fixed iOS Chrome PWA top status-bar blur protection (ios-top-safe) and cross-map satellite tile synchronization.",
-          "Fixed BUG-1 (announcement reset rewinding the update banner), BUG-2 (vehicle GPS timestamp wording), BUG-3 & BUG-4 (30+ missing locale keys and hardcoded 'dk' labels), BUG-5 (honest stop announcements error alert with Retry), and BUG-6 (ARAC vs Cached door-number badges)."
-        ]
+        "tr": {
+          "fixed": [
+            "Yeni sürüm yayınlandığında tarayıcının eski Service Worker önbelleğinde takılı kalmasına yol açan güncelleme yarışı giderildi.",
+            "iOS Chrome PWA üst başlık/blur koruma şeridi (ios-top-safe) ve çoklu harita uydu katmanı senkronizasyonu düzeltildi.",
+            "Duyuru sıfırlama sırasında sürüm bildiriminin geri sarılması (BUG-1), Araç ekranı GPS zaman açıklaması (BUG-2), İngilizce arayüz eksik çeviri/\"dk\" etiketleri (BUG-3 & BUG-4), durak duyurusu hata kartı ve Yeniden Dene butonu (BUG-5) ile Kapı No sorgu kaynak rozetleri (BUG-6) düzeltildi."
+          ],
+          "security": [
+            "Tüm Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) ve CodeQL uyarıları temizlenerek güvenlik taraması 0 açık bulguya indirildi."
+          ]
+        },
+        "en": {
+          "fixed": [
+            "Fixed the Service Worker update activation race that could leave browsers pinned on the previous version after a deploy.",
+            "Fixed iOS Chrome PWA top status-bar blur protection (ios-top-safe) and cross-map satellite tile synchronization.",
+            "Fixed BUG-1 (announcement reset rewinding the update banner), BUG-2 (vehicle GPS timestamp wording), BUG-3 & BUG-4 (30+ missing locale keys and hardcoded 'dk' labels), BUG-5 (honest stop announcements error alert with Retry), and BUG-6 (ARAC vs Cached door-number badges)."
+          ],
+          "security": [
+            "Resolved all Dependabot (Vite 8.4.4, glob, minimatch, fast-uri, serialize-javascript) and CodeQL alerts to reach 0 open security findings."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.5"
     },
@@ -189,14 +263,18 @@
         "en": "Home & Favorites HTTP/2 Connection and Rate-Limit Calibration"
       },
       "changes": {
-        "tr": [
-          "Çoklu favori/sabit durak bulunan kullanıcıların art arda sayfa yenilemesinde yanlış 429 almaması için genel /v1/ Nginx bağlantı tavanı 64'e, hız limiti 40r/s burst=240'a yükseltildi.",
-          "Canlı hat konumları ve araç sorgulama (/v1/routes/*/buses, /v1/arac/) için sıkı 3r/s burst=15 ve limit_conn 24 koruması korundu."
-        ],
-        "en": [
-          "Raised general /v1/ Nginx connection cap to 64 and burst rate to 40r/s burst=240 so rapid Home/Favorites HTTP/2 refreshes no longer trigger false-positive 429s.",
-          "Preserved tight 3r/s burst=15 and limit_conn 24 protection on live route bus positions and ARAC endpoints."
-        ]
+        "tr": {
+          "changed": [
+            "Çoklu favori/sabit durak bulunan kullanıcıların art arda sayfa yenilemesinde yanlış 429 almaması için genel /v1/ Nginx bağlantı tavanı 64'e, hız limiti 40r/s burst=240'a yükseltildi.",
+            "Canlı hat konumları ve araç sorgulama (/v1/routes/*/buses, /v1/arac/) için sıkı 3r/s burst=15 ve limit_conn 24 koruması korundu."
+          ]
+        },
+        "en": {
+          "changed": [
+            "Raised general /v1/ Nginx connection cap to 64 and burst rate to 40r/s burst=240 so rapid Home/Favorites HTTP/2 refreshes no longer trigger false-positive 429s.",
+            "Preserved tight 3r/s burst=15 and limit_conn 24 protection on live route bus positions and ARAC endpoints."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.4"
     },
@@ -208,16 +286,20 @@
         "en": "CGNAT-Friendly Rate Limits, Log Hygiene, and MCP Announcement"
       },
       "changes": {
-        "tr": [
-          "Ortak CGNAT/mobil ağlarda eşzamanlı kullanıcıların yanlış 429 almaması için Nginx hız/bağlantı limitleri gevşetildi (genel /v1/ 20r/s burst=120, canlı hat/araç 3r/s burst=15, limit_conn 24).",
-          "Nginx 429/limit_conn log seviyesi notice'e çekilerek Better Stack hata logu gürültüsü azaltıldı ve PWA yüzeyinde harici X-API-Key kullanımı kapatıldı.",
-          "Uygulama içi API duyurusu yeni yapay zeka asistanları için açılan MCP uç noktası (iettapi.pcislocked.net/mcp) bilgisiyle 2 günlük süreli olacak şekilde güncellendi."
-        ],
-        "en": [
-          "Relaxed Nginx rate and connection limits for shared CGNAT/mobile networks (20r/s burst=120 on general /v1/, 3r/s burst=15 on live route/ARAC endpoints, limit_conn 24).",
-          "Lowered Nginx limit_req/limit_conn error log level to notice to cut Better Stack log noise and rejected external X-API-Key headers on the PWA ingress.",
-          "Updated the in-app announcement (2-day window) to reflect the new public MCP endpoint for AI assistants alongside restricted anonymous REST access."
-        ]
+        "tr": {
+          "changed": [
+            "Ortak CGNAT/mobil ağlarda eşzamanlı kullanıcıların yanlış 429 almaması için Nginx hız/bağlantı limitleri gevşetildi (genel /v1/ 20r/s burst=120, canlı hat/araç 3r/s burst=15, limit_conn 24).",
+            "Nginx 429/limit_conn log seviyesi notice'e çekilerek Better Stack hata logu gürültüsü azaltıldı ve PWA yüzeyinde harici X-API-Key kullanımı kapatıldı.",
+            "Uygulama içi API duyurusu yeni yapay zeka asistanları için açılan MCP uç noktası (iettapi.pcislocked.net/mcp) bilgisiyle 2 günlük süreli olacak şekilde güncellendi."
+          ]
+        },
+        "en": {
+          "changed": [
+            "Relaxed Nginx rate and connection limits for shared CGNAT/mobile networks (20r/s burst=120 on general /v1/, 3r/s burst=15 on live route/ARAC endpoints, limit_conn 24).",
+            "Lowered Nginx limit_req/limit_conn error log level to notice to cut Better Stack log noise and rejected external X-API-Key headers on the PWA ingress.",
+            "Updated the in-app announcement (2-day window) to reflect the new public MCP endpoint for AI assistants alongside restricted anonymous REST access."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.3"
     },
@@ -229,16 +311,28 @@
         "en": "Nginx Proxy Hardening, Runtime DNS, and Tiered Rate Limits"
       },
       "changes": {
-        "tr": [
-          "Nginx arka uç bağlantısı Docker dinamik DNS çözümlemesi (nginx 1.27.5 resolve + keepalive 16) ve hızlı zaman aşımlarıyla (connect 3s, read 18s) güncellendi.",
-          "Yalnızca güvenilir yerel/Docker ağ geçitlerinden gelen CF-Connecting-IP başlıklarını kabul eden istemci IP doğrulaması (geo) ve başlıksuz bot/script engellemesi (strict Sec-Fetch-Site / aynı-origin Referer) eklendi.",
-          "Gerçek kullanıcı trafik analizine göre kalibre edilen kademeli hız/bağlantı limitleri (/v1/routes/*/buses ve /v1/arac/ için 1r/s burst=6, genel /v1/ için 10r/s burst=60, limit_conn 16) ile 403/429 log gürültüsü bastırma eklendi."
-        ],
-        "en": [
-          "Updated nginx backend proxying with runtime Docker DNS resolution (nginx 1.27.5 resolve + keepalive 16) and bounded timeouts (3s connect, 18s read).",
-          "Added trusted-ingress IP validation (geo) overwriting downstream client-IP headers plus strict same-origin Fetch Metadata / Referer enforcement to block headerless scripts.",
-          "Added empirically calibrated tiered rate/connection limits (1r/s burst=6 on live route buses and ARAC, 10r/s burst=60 on general /v1/, limit_conn 16), explicit 404 on docs paths, and 403/429 access log suppression."
-        ]
+        "tr": {
+          "added": [
+            "Gerçek kullanıcı trafik analizine göre kalibre edilen kademeli hız/bağlantı limitleri (/v1/routes/*/buses ve /v1/arac/ için 1r/s burst=6, genel /v1/ için 10r/s burst=60, limit_conn 16) ile 403/429 log gürültüsü bastırma eklendi."
+          ],
+          "changed": [
+            "Nginx arka uç bağlantısı Docker dinamik DNS çözümlemesi (nginx 1.27.5 resolve + keepalive 16) ve hızlı zaman aşımlarıyla (connect 3s, read 18s) güncellendi."
+          ],
+          "security": [
+            "Yalnızca güvenilir yerel/Docker ağ geçitlerinden gelen CF-Connecting-IP başlıklarını kabul eden istemci IP doğrulaması (geo) ve başlıksuz bot/script engellemesi (strict Sec-Fetch-Site / aynı-origin Referer) eklendi."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added empirically calibrated tiered rate/connection limits (1r/s burst=6 on live route buses and ARAC, 10r/s burst=60 on general /v1/, limit_conn 16), explicit 404 on docs paths, and 403/429 access log suppression."
+          ],
+          "changed": [
+            "Updated nginx backend proxying with runtime Docker DNS resolution (nginx 1.27.5 resolve + keepalive 16) and bounded timeouts (3s connect, 18s read)."
+          ],
+          "security": [
+            "Added trusted-ingress IP validation (geo) overwriting downstream client-IP headers plus strict same-origin Fetch Metadata / Referer enforcement to block headerless scripts."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.2"
     },
@@ -250,18 +344,26 @@
         "en": "Same-Origin /v1/ API Migration and Access Security Hotfix"
       },
       "changes": {
-        "tr": [
-          "Resmi PWA derlemeleri artık harici genel API adresi yerine varsayılan olarak aynı-origin göreli /v1/ proxy yolunu kullanır.",
-          "Eski iettapi.pcislocked.net adresini yerel ayarlarda (localStorage) veya yedeklerde saklayan istemciler açılışta otomatik olarak aynı-origin /v1/ yapısına geçirilir.",
-          "Tüm API isteklerine iett-pwa istemci başlığı eklendi; nginx /v1/ proxy katmanı çapraz site, doğrudan tarayıcı gezinmesi ve yetkisiz bot isteklerine karşı hız limiti ve erişim korumasıyla sıkılaştırıldı.",
-          "Sağlık uçları (/health, /healthz, /v1/health) arka uçtaki dinamik Better Stack ve dahili IP doğrulamasına yönlendirildi."
-        ],
-        "en": [
-          "Official PWA builds now default to same-origin relative /v1/ proxying instead of an external public API host.",
-          "Clients with a saved retired iettapi.pcislocked.net URL in localStorage or backups are automatically migrated to same-origin /v1/ on startup.",
-          "Added the iett-pwa client header to API requests and hardened nginx /v1/ proxying with rate limiting plus cross-site, direct-navigation, and unauthorized scraper blocks.",
-          "Proxied health endpoints (/health, /healthz, /v1/health) directly to iett-middle's dynamic Better Stack and internal IP allowlist."
-        ]
+        "tr": {
+          "changed": [
+            "Resmi PWA derlemeleri artık harici genel API adresi yerine varsayılan olarak aynı-origin göreli /v1/ proxy yolunu kullanır.",
+            "Eski iettapi.pcislocked.net adresini yerel ayarlarda (localStorage) veya yedeklerde saklayan istemciler açılışta otomatik olarak aynı-origin /v1/ yapısına geçirilir.",
+            "Sağlık uçları (/health, /healthz, /v1/health) arka uçtaki dinamik Better Stack ve dahili IP doğrulamasına yönlendirildi."
+          ],
+          "security": [
+            "Tüm API isteklerine iett-pwa istemci başlığı eklendi; nginx /v1/ proxy katmanı çapraz site, doğrudan tarayıcı gezinmesi ve yetkisiz bot isteklerine karşı hız limiti ve erişim korumasıyla sıkılaştırıldı."
+          ]
+        },
+        "en": {
+          "changed": [
+            "Official PWA builds now default to same-origin relative /v1/ proxying instead of an external public API host.",
+            "Clients with a saved retired iettapi.pcislocked.net URL in localStorage or backups are automatically migrated to same-origin /v1/ on startup.",
+            "Proxied health endpoints (/health, /healthz, /v1/health) directly to iett-middle's dynamic Better Stack and internal IP allowlist."
+          ],
+          "security": [
+            "Added the iett-pwa client header to API requests and hardened nginx /v1/ proxying with rate limiting plus cross-site, direct-navigation, and unauthorized scraper blocks."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0.1"
     },
@@ -273,280 +375,42 @@
         "en": "Smart Search, Map & Tiny-Screen Experience, and Fixes"
       },
       "changes": {
-        "tr": [
-          "Hat ve durak aramasına Türkçe karakter (ı/i/İ, ş/s, ğ/g, ç/c, ö/o, ü/u), boşluk/tire katlama ('E 58', 'E58' → 'E-58') ve çoklu kelime eşleştirme eklendi; arama kutusundaki çift çarpı (× ×) hatası giderildi.",
-          "Durak sayfasında normal yenileme ve cooldown korumalı 'Zorla Yenile' ayrıldı; önbellekten dönen ve aktif GPS içermeyen verilerde yanlış Canlı GPS ikonu yerine bulut önbellek ikonu gösterildi.",
-          "Koyu/AMOLED modda CARTO Dark Matter, açık modda CARTO Voyager ve uyduda Esri World Imagery haritalarına geçildi; harita bazlı kontrast/doygunluk ayarları, Ayarlar'da 'Harita Renk Filtresi' ve senkronize 'Uydu Haritası Kullan' anahtarları ile runtime CARTO API anahtarı desteği eklendi.",
-          "Tuşlu telefon (Qin F22), akıllı saat ve dar ekranlar için gizlenebilir alt bar, scroll ile soluklaşan arama barı, tam D-pad/Esc/Enter gezinmesi, içe dönük odak çerçevesi, uzun metin kaydırma, en üstte 'Yenile?' çubuğu, Ayarlar select/sayı alanlarından ok tuşuyla çıkış ve standart geri butonları eklendi (harita D-pad navigasyonu geçici olarak devre dışı bırakıldı).",
-          "Durak sayfasına Android bölünmüş ekran mantığıyla akıllı Harita/Liste katlama, alt şerit ezilmesini önleyen düzen, sadeleştirilmiş başlık + hamburger menüsü, ayrı kapatılabilen zaman çubuğu ve hat filtre şeridi (yükseltmede mevcut tercih korunarak, yeni kurulumda kapalı) ile canlı önizlemeli Kompakt liste modu eklendi.",
-          "Arama ekranı sabit başlık/bar hizalaması ve simetrik geçiş eklendi; sayfa geçiş animasyonu tercihi (sistem azaltılmış hareket ayarına duyarlı), son aramaların çıkışta zıplamasını önleyen gecikme ve standart masaüstü sayfa genişliği getirildi.",
-          "iOS/iPadOS cihazlarda alt bar kayması/siyah boşluk hatası, tarayıcı sekmelerinde fazla 20px üst boşluk ve 4:3 küçük ekranlarda yanlış yatay ekran kilidi ('Yine de devam et' seçeneğiyle) düzeltildi.",
-          "Hat sayfası üst başlığı sabitlendi; küçük ekranlar için güzergah açılır listesi, otobüs detay penceresi yerleşimi ve hamburger menü D-pad adımlaması düzeltildi; Araç Takip ekranında aktif görev vurgusu, Duyurular sekme/stil tutarsızlığı ile Leaflet bağlantılarının yeni sekmede açılması sağlandı ve işlevsiz Otomatik Konum ayarı kaldırıldı.",
-          "Arama normalizasyonu ve çift çarpı (× ×) hatalarını bildirdiği için @laserbirdx'e teşekkürler!"
-        ],
-        "en": [
-          "Added Turkish character folding, space/hyphen normalization ('E 58', 'E58' → 'E-58'), and multi-token matching to search, and fixed duplicate clear icons (× ×) in the search bar.",
-          "Separated normal stop refreshes from cooldown-protected Force Refresh, and switched the timebar to a cloud cache icon when displaying cached data without active vehicle GPS timestamps.",
-          "Migrated basemaps to CARTO Dark Matter (dark/AMOLED), CARTO Voyager (light), and Esri World Imagery (satellite) with per-layer contrast/saturation tuning, Settings toggles for Map Color Filter and synced Satellite Mode, and runtime CARTO API key support.",
-          "Added collapsible bottom bar, scroll-fading Home search, compact back buttons, inset focus outlines, prose arrow scrolling, top-edge 'Refresh?' bar, and Settings select/number arrow escape for keypad/smartwatch screens (map D-pad interaction is disabled for v0.5.0 ahead of v0.5.1 rework).",
-          "Added Android-style Stop map/list split collapsing without crushing the bottom strip, simplified Stop header + hamburger menu, independent timebar and route filter ribbon toggles (off on fresh install, preserved on upgrade), and an opt-in Compact arrival density with live Settings preview.",
-          "Aligned the Search fixed header/input with symmetric transitions, added a reduced-motion-aware Page Transitions toggle, deferred recent-search reordering past exit fades, and standardized desktop page widths.",
-          "Fixed iOS/iPadOS bottom AppBar drag/black gap glitches, unwanted 20px browser-tab top padding outside standalone PWAs, and false portrait lock on 4:3 tiny devices (adding a 'Continue anyway' bypass).",
-          "Pinned the RoutePage header, fixed mobile VariantSelect dropdown, BusDetailSheet bottom sheet containment/padding, and hamburger menu D-pad stepping, highlighted the active mission in Vehicle Tracker, cleaned Announcements counts/styles, opened Leaflet links in a new tab, and removed the dead Auto-Locate toggle.",
-          "Special thanks to @laserbirdx on GitHub for reporting the search normalization and duplicate search clear button bugs!"
-        ]
+        "tr": {
+          "added": [
+            "Hat ve durak aramasına Türkçe karakter (ı/i/İ, ş/s, ğ/g, ç/c, ö/o, ü/u), boşluk/tire katlama ('E 58', 'E58' → 'E-58') ve çoklu kelime eşleştirme eklendi; arama kutusundaki çift çarpı (× ×) hatası giderildi.",
+            "Tuşlu telefon (Qin F22), akıllı saat ve dar ekranlar için gizlenebilir alt bar, scroll ile soluklaşan arama barı, tam D-pad/Esc/Enter gezinmesi, içe dönük odak çerçevesi, uzun metin kaydırma, en üstte 'Yenile?' çubuğu, Ayarlar select/sayı alanlarından ok tuşuyla çıkış ve standart geri butonları eklendi (harita D-pad navigasyonu geçici olarak devre dışı bırakıldı).",
+            "Durak sayfasına Android bölünmüş ekran mantığıyla akıllı Harita/Liste katlama, alt şerit ezilmesini önleyen düzen, sadeleştirilmiş başlık + hamburger menüsü, ayrı kapatılabilen zaman çubuğu ve hat filtre şeridi (yükseltmede mevcut tercih korunarak, yeni kurulumda kapalı) ile canlı önizlemeli Kompakt liste modu eklendi.",
+            "Arama ekranı sabit başlık/bar hizalaması ve simetrik geçiş eklendi; sayfa geçiş animasyonu tercihi (sistem azaltılmış hareket ayarına duyarlı), son aramaların çıkışta zıplamasını önleyen gecikme ve standart masaüstü sayfa genişliği getirildi."
+          ],
+          "changed": [
+            "Durak sayfasında normal yenileme ve cooldown korumalı 'Zorla Yenile' ayrıldı; önbellekten dönen ve aktif GPS içermeyen verilerde yanlış Canlı GPS ikonu yerine bulut önbellek ikonu gösterildi.",
+            "Koyu/AMOLED modda CARTO Dark Matter, açık modda CARTO Voyager ve uyduda Esri World Imagery haritalarına geçildi; harita bazlı kontrast/doygunluk ayarları, Ayarlar'da 'Harita Renk Filtresi' ve senkronize 'Uydu Haritası Kullan' anahtarları ile runtime CARTO API anahtarı desteği eklendi.",
+            "Arama normalizasyonu ve çift çarpı (× ×) hatalarını bildirdiği için @laserbirdx'e teşekkürler!"
+          ],
+          "fixed": [
+            "iOS/iPadOS cihazlarda alt bar kayması/siyah boşluk hatası, tarayıcı sekmelerinde fazla 20px üst boşluk ve 4:3 küçük ekranlarda yanlış yatay ekran kilidi ('Yine de devam et' seçeneğiyle) düzeltildi.",
+            "Hat sayfası üst başlığı sabitlendi; küçük ekranlar için güzergah açılır listesi, otobüs detay penceresi yerleşimi ve hamburger menü D-pad adımlaması düzeltildi; Araç Takip ekranında aktif görev vurgusu, Duyurular sekme/stil tutarsızlığı ile Leaflet bağlantılarının yeni sekmede açılması sağlandı ve işlevsiz Otomatik Konum ayarı kaldırıldı."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added Turkish character folding, space/hyphen normalization ('E 58', 'E58' → 'E-58'), and multi-token matching to search, and fixed duplicate clear icons (× ×) in the search bar.",
+            "Added collapsible bottom bar, scroll-fading Home search, compact back buttons, inset focus outlines, prose arrow scrolling, top-edge 'Refresh?' bar, and Settings select/number arrow escape for keypad/smartwatch screens (map D-pad interaction is disabled for v0.5.0 ahead of v0.5.1 rework).",
+            "Added Android-style Stop map/list split collapsing without crushing the bottom strip, simplified Stop header + hamburger menu, independent timebar and route filter ribbon toggles (off on fresh install, preserved on upgrade), and an opt-in Compact arrival density with live Settings preview.",
+            "Aligned the Search fixed header/input with symmetric transitions, added a reduced-motion-aware Page Transitions toggle, deferred recent-search reordering past exit fades, and standardized desktop page widths."
+          ],
+          "changed": [
+            "Separated normal stop refreshes from cooldown-protected Force Refresh, and switched the timebar to a cloud cache icon when displaying cached data without active vehicle GPS timestamps.",
+            "Migrated basemaps to CARTO Dark Matter (dark/AMOLED), CARTO Voyager (light), and Esri World Imagery (satellite) with per-layer contrast/saturation tuning, Settings toggles for Map Color Filter and synced Satellite Mode, and runtime CARTO API key support.",
+            "Special thanks to @laserbirdx on GitHub for reporting the search normalization and duplicate search clear button bugs!"
+          ],
+          "fixed": [
+            "Fixed iOS/iPadOS bottom AppBar drag/black gap glitches, unwanted 20px browser-tab top padding outside standalone PWAs, and false portrait lock on 4:3 tiny devices (adding a 'Continue anyway' bypass).",
+            "Pinned the RoutePage header, fixed mobile VariantSelect dropdown, BusDetailSheet bottom sheet containment/padding, and hamburger menu D-pad stepping, highlighted the active mission in Vehicle Tracker, cleaned Announcements counts/styles, opened Leaflet links in a new tab, and removed the dead Auto-Locate toggle."
+          ]
+        }
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.0"
-    },
-    {
-      "version": "0.4.13.1",
-      "date": "2026-12-03",
-      "title": {
-        "tr": "Tuşlu Telefon (Qin F22) Uyumluluğu ve D-pad Gezinme",
-        "en": "Keypad Phone (Qin F22) Compatibility and D-pad Navigation"
-      },
-      "changes": {
-        "tr": [
-          "Eski Android WebView'larda içeriğin boş görünmesine yol açan ekran yüksekliği hatası düzeltildi; dar ekranlarda alt çubuk sığacak şekilde ayarlandı.",
-          "Donanım D-pad / ok tuşlarıyla odak gezinmesi ve görünür odak halkası eklendi."
-        ],
-        "en": [
-          "Fixed the viewport height collapse that left content blank on older Android WebViews; the bottom bar now fits narrow screens.",
-          "Added hardware D-pad / arrow-key focus navigation with a visible focus ring."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.13.1"
-    },
-    {
-      "version": "0.4.13",
-      "date": "2026-11-26",
-      "title": {
-        "tr": "Kararlılık, Hata Kurtarma ve Önbellek İyileştirmeleri",
-        "en": "Stability, Error Recovery, and Cache Improvements"
-      },
-      "changes": {
-        "tr": [
-          "Rota ve kök seviye ErrorBoundary ile deploy sonrası chunk yenileme kurtarması eklendi.",
-          "İstek iptali (AbortError/AbortController), yerel depolama doğrulaması ve çevrimdışı durak/harita kararlılığı iyileştirildi."
-        ],
-        "en": [
-          "Added root and route ErrorBoundary with post-deploy chunk preload recovery.",
-          "Hardened request cancellation (AbortError/AbortController), localStorage validation, and offline stop/map stability."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.13"
-    },
-    {
-      "version": "0.4.12.6",
-      "date": "2026-11-16",
-      "title": {
-        "tr": "Sürüm Senkronizasyonu ve Kararlılık İyileştirmeleri",
-        "en": "Version Sync and Stability Improvements"
-      },
-      "changes": {
-        "tr": [
-          "Arka uç bağlantı kararlılığı ve yedek servis iyileştirmeleri ile sürüm senkronizasyonu."
-        ],
-        "en": [
-          "Version synchronization with backend stability and fallback improvements."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.6"
-    },
-    {
-      "version": "0.4.12.5",
-      "date": "2026-11-03",
-      "title": {
-        "tr": "PWA Manifest Düzeltmesi",
-        "en": "PWA Manifest Fix"
-      },
-      "changes": {
-        "tr": [
-          "PWA manifest adı ve kısa adı orijinal 'iett-pwa' değerine geri çekildi."
-        ],
-        "en": [
-          "Reverted PWA manifest name and short_name back to original 'iett-pwa'."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.5"
-    },
-    {
-      "version": "0.4.12.4",
-      "date": "2026-11-01",
-      "title": {
-        "tr": "Güvenlik ve Hız İyileştirmeleri",
-        "en": "Security and Performance Improvements"
-      },
-      "changes": {
-        "tr": [
-          "Güvenlik ve hız iyileştirmeleri"
-        ],
-        "en": [
-          "Security and performance improvements"
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.4"
-    },
-    {
-      "version": "0.4.12.3",
-      "date": "2026-10-29",
-      "title": {
-        "tr": "iOS Refresh Spam Düzeltmesi ve İstek Limiti İyileştirmesi",
-        "en": "iOS Refresh Spam Fix & Rate Limit Adjustment"
-      },
-      "changes": {
-        "tr": [
-          "iOS WebKit standalone PWA modunda yaşanan sonsuz sayfa yenileme döngüsü (refresh spam) localStorage cooldown kilidi ve Nginx no-cache başlıklarıyla kalıcı olarak çözüldü.",
-          "Resmi İETT duyuruları uç noktasındaki rate limit dakikada 30 isteğe yükseltildi.",
-          "Uzak PWA duyuru yükleme mekanizması doğrudan GitHub üzerinden anlık cache-busting ile güncellendi."
-        ],
-        "en": [
-          "Permanently resolved iOS WebKit standalone PWA infinite reload loop with localStorage cooldown lock and Nginx no-cache headers.",
-          "Increased official İETT announcements endpoint rate limit to 30 requests per minute.",
-          "Updated remote PWA announcement loader with real-time cache-busting directly from GitHub."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.3"
-    },
-    {
-      "version": "0.4.12.2",
-      "date": "2026-10-28",
-      "title": {
-        "tr": "Duyuru Sistemleri Standardizasyonu, Erişilebilir Renkler ve Yedekleme Entegrasyonu",
-        "en": "Announcement Systems Standardization, Accessible Colors & Full Backup Integration"
-      },
-      "changes": {
-        "tr": [
-          "Tüm duyuru sistemleri (İETT anasayfa, NTCAPI sefer uyarıları ve PWA bildirimleri) AnnouncementCard bileşeni altında standardize edildi.",
-          "Light ve Dark temalarda WCAG AAA uyumlu yüksek kontrastlı tipografi ve kapatma '✕' butonları eşitlendi.",
-          "Uzun duyurular için pürüzsüz arka plan geçişli ve haptik destekli 'Devamını oku / Daha az göster' özelliği eklendi.",
-          "Ayarlar sayfasına kapatılan duyuruları ve sürüm banner'ını yeniden görünür yapan 'Gizlenen Duyuruları Sıfırla' butonu eklendi.",
-          "Ayarlar dışa/içe aktarma (BackupDataV2) sistemine favoriler ve kapatılan duyuru/versiyon durumları eksiksiz entegre edildi.",
-          "Tailwind konfigürasyonuna tam brand renk skalası (200, 300, 400, 700, 800) eklenerek dark mode a11y sınıfları düzeltildi."
-        ],
-        "en": [
-          "Standardized all announcement sources (official İETT homepage, NTCAPI service alerts, and remote PWA notices) under AnnouncementCard.",
-          "Unified dismiss '✕' buttons and ensured WCAG AAA high-contrast typography across light and dark themes.",
-          "Added collapsible 'Read More / Read Less' toggle with theme-adaptive fade gradient and haptic feedback for long texts.",
-          "Added 'Reset Hidden Announcements' button in Settings to un-hide dismissed announcements and restore update banner state.",
-          "Fully integrated favorites and dismissed announcement/version tracking into BackupDataV2 import/export.",
-          "Extended Tailwind brand palette with 200, 300, 400, 700, 800 shades, fixing dark mode accessibility contrast classes."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.2"
-    },
-    {
-      "version": "0.4.12.1",
-      "date": "2026-10-28",
-      "title": {
-        "tr": "Harita Geçiş Düzeltmesi ve Uzaktan Yönetilebilir PWA Duyuru Sistemi",
-        "en": "Map Transition Fix & Remote PWA Announcements System"
-      },
-      "changes": {
-        "tr": [
-          "Harita ekranından çıkışı engelleyen sonsuz render döngüsü ve React Router geçiş tıkanıklığı düzeltildi.",
-          "GitHub üzerinden container rebuild gerektirmeden anında yayınlanabilen uzaktan PWA duyuru sistemi ([iett-pwa]) eklendi.",
-          "Ana ekrandaki resmi duyuru rozetleri standart 'İETT' etiketi olarak sadeleştirildi.",
-          "Changelog güncelleme bildiriminin ilk ziyarette de keşfedilebilmesini sağlayan logic eklendi."
-        ],
-        "en": [
-          "Fixed viewport tracker infinite re-render loop that starved page navigations away from the map screen.",
-          "Added remote PWA announcement banner system ([iett-pwa]) pulled live from GitHub without container rebuilds.",
-          "Standardized official announcement badges on home screen to a clean 'İETT' tag.",
-          "Added banner discovery logic so first-time visitors can explore the new changelog feature."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12.1"
-    },
-    {
-      "version": "0.4.12",
-      "date": "2026-10-28",
-      "title": {
-        "tr": "Harita Ekranı Yenilemesi, Türkçe Hat Desteği ve 72 Saatlik Duyurular",
-        "en": "Map Screen Refresh, Turkish Route Support & 72-Hour Announcements"
-      },
-      "changes": {
-        "tr": [
-          "Haritada durak ve araç yoğunluğu için Birleşik Varlık Seçici (Entity Picker) ve durak önizleme kartı eklendi.",
-          "Bölgedeki durakları arama butonu merkez alt konuma taşındı ve 10m hareket algılama ile liste moduna geçiş eklendi.",
-          "iOS cihazlarda Safari adres çubuğu şeffaflığı ve renk sızmasını önleyen güvenli alan kalkanı eklendi.",
-          "Türkçe karakter içeren hat kodları (15ŞN, 15KÇ vb.) desteklendi ve yön tabelası hat adı zenginleştirildi.",
-          "Ana sayfadaki resmi İETT duyuruları son 72 saate genişletildi."
-        ],
-        "en": [
-          "Added Unified Entity Picker and stop preview card for dense vehicle and stop clusters on the map.",
-          "Moved search stops in area button to bottom-center with 10m movement detection and list mode transition.",
-          "Added iOS safe area blur shield preventing Safari top address bar background bleed.",
-          "Supported route codes with Turkish characters (e.g. 15ŞN) and enriched signboard route names.",
-          "Extended home page official İETT announcements filter window to the last 72 hours."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.12"
-    },
-    {
-      "version": "0.4.11.1",
-      "date": "2026-10-26",
-      "title": {
-        "tr": "Kiosk Duyuru Kartları, Harita İyileştirmeleri ve Sürüm Geçmişi",
-        "en": "Kiosk Announcement Cards, Map Fixes & Changelog"
-      },
-      "changes": {
-        "tr": [
-          "Kiosk modunda duyurular 15 saniyede bir otomatik kayan kartlar haline getirildi.",
-          "Haritada durak ikonlarının 404 vermesi ve tıklanabilirlik sorunları düzeltildi.",
-          "Dikey ekran kilidi (Portrait Lock) ve mobil yatay mod uyarı katmanı eklendi.",
-          "Sürüm geçmişi sayfası ve tek satır pembe güncelleme bildirim çubuğu eklendi."
-        ],
-        "en": [
-          "Kiosk mode announcements now cycle automatically every 15 seconds as sliding cards.",
-          "Fixed stop marker icon 404 and unexpected map click interactions.",
-          "Added portrait orientation lock and mobile landscape rotation guard overlay.",
-          "Added changelog subpage and one-line pink update notification banner."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.11.1"
-    },
-    {
-      "version": "0.4.11",
-      "date": "2026-10-25",
-      "title": {
-        "tr": "Canlı Takip, Rota Önbelleği ve Performans Güncellemesi",
-        "en": "Live Tracking, Route Caching & Performance Update"
-      },
-      "changes": {
-        "tr": [
-          "Son 20 dakikada güncellenmeyen bayat araç konumlarının haritada kalması önlendi.",
-          "Canlı veri yenileme sıklığı ve harita karo önbelleği optimize edildi.",
-          "Ayarlar altına önbellek ve veri sıfırlama araçları eklendi."
-        ],
-        "en": [
-          "Filtered out stale vehicle positions older than 20 minutes from map display.",
-          "Optimized live data refresh rates and map tile caching.",
-          "Added cache cleaning and factory data reset tools in Settings."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.11"
-    },
-    {
-      "version": "0.4.10",
-      "date": "2026-10-18",
-      "title": {
-        "tr": "AMOLED Siyah Tema, Hızlı Arama ve Durak Sabitleme",
-        "en": "AMOLED Black Theme, Quick Search & Pinned Stops"
-      },
-      "changes": {
-        "tr": [
-          "Saf siyah pikselli pil dostu AMOLED tema desteği eklendi.",
-          "Sık kullanılan durakları ana ekrana sabitleme ve sürükle-bırak sıralama desteği eklendi.",
-          "Hızlı hat ve durak arama performansı artırıldı."
-        ],
-        "en": [
-          "Added battery-friendly pure black AMOLED theme support.",
-          "Added pinning frequently used stops to home screen with drag-and-drop reordering.",
-          "Enhanced quick route and stop search performance."
-        ]
-      },
-      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.10"
     }
   ]
 }

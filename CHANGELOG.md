@@ -1,14 +1,36 @@
 # Changelog
 
-All notable changes to iett-pwa are documented here.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
+All notable changes to iett-pwa will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.5.3] - 2026-12-26
 
-### Added, Changed & Fixed
-- **iPadOS Safe-Area, Same-Pathname Transitions & Opt-In Developer Diagnostics:** Removed forced `20px` `.ios-top-shield` blur on iPadOS standalone while preserving iPhone `BUG-14`; stabilized `AnimatedMain` per-pathname `layerKey` to prevent horizontal slide remounts on query updates; gated `startupTrace` & `StartupStatusBar` strictly behind opt-in Developer Diagnostics Mode with a guarded lazy `/settings/diagnostics` waterfall & resource inspector (`0 KB` Home bundle impact, enforced in CI via `scripts/verify-home-bundle.mjs`).
-- **StopPage, 3-Tier Density, Segment-Aware Telemetry & MapPage Parity:** Standardized telemetry grid (`GPS Time`, `Prediction Type` incl. `Scheduled (Not Departed)`, dev-only `Data Source`, dynamic `Last Stop Passed` with full diagnostic reasons in Dev Mode), segment-aware stuck onboard computer thresholds (`next_stop_segment_m`), restored physical mismatch notice with parenthetical cause, 3-tier `ArrivalDensityPicker` (`Cozy` / `Standard` / `Compact`) with `1:1` vertical previews, non-nested sibling clickable `DEPAR` badges with expanded mobile touch targets & `_D0`-identical suppression (`ANA HAT · Dxxxx` in Dev Mode), multiline `>` terminal titles, shared 5-chip `BusAmenityChips` (incl. `Bicycle`), `<=22px` overlapping bus picker, StrictMode-safe one-shot `aracReturnBus` sheet restoration, and full `MapPage` card parity + minimize bar + `sessionStorage` `arac` token reuse.
-- **Unified Search Omnibox, Declarative Route Rules, Cache Coherence & CI Hardening:** Upgraded `/search` for plates, door numbers, `#stop_code`, and `iett.istanbul` URLs; added `sessionStorage`-persisted & clock-safe `60s` delayed fade-in refresh & `404` captcha-loop fix on `AracBusOverlayPage`; added declarative `public/route-rules.json` (`UK`, `98D`, `UM13`), high-frequency-gated `RingTimetableView`, `85C` direction-tab collision guard, `VariantSelect` `(N)` counts, `MetrobusPage` corridor spacing, `MapPage` `/v1/fleet/meta` stale banner, `RouteInfoModal`/`StopInfoModal` `cache_info` + `Zorla Yenile`, Workbox status-200-only `iett-api` caching + Home snapshot pruning, and Node 22 CI alignment with locked `82 / 80 / 78 / 72` V8 coverage gates (`95/95` suites, `745/745` tests).
+### Added
+- Branch (`DEPAR`) indicators on stop arrivals linking directly to that branch's stop list while suppressing administrative variants identical to the main route.
+- Minimizable vehicle detail card on the Fleet Map and automatic return to the open vehicle sheet after closing the full vehicle overlay.
+- Vehicle selector sheet when tapping overlapping bus markers on the Stop map.
+- Cozy stop arrival list layout option alongside the existing Standard and Compact views.
+- Remotely updatable declarative route rules engine for unifying split ring routes, hiding ghost variants or directions, and customizing route legs without an app rebuild.
+- Route cache details and rate-limited Force Refresh in the Route page About panel, active vehicle counts in route variant menus, and a Fleet Map upstream outage banner with optional stale-marker toggle.
+- Opt-in Developer Diagnostics Mode under Settings → Advanced for inspecting session startup traces and feed source metadata.
+
+### Changed
+- Aligned Stop and Fleet Map vehicle popup cards and adjusted inter-stop stale thresholds for long segments.
+- Route headers and arrival destinations now show directional arrows (`>`) when travel direction is known and wrap long terminal names across multiple lines instead of truncating early.
+- Replaced legacy blue/amber route-map direction dots with directional vehicle markers, clarified active vs. off-duty vehicle status badges, and tightened wide-screen Metrobüs corridor track spacing.
+- Delayed the manual force-refresh button on the vehicle detail overlay by 60 seconds across visits to avoid redundant upstream scraping, and restricted Service Worker API caching strictly to HTTP 200 responses.
+- Restructured the in-app Changelog (`/changelog`) around Keep a Changelog 1.1.0 categories (`0.5.x+`) with full Markdown rendering, a top rollback warning banner when running an older build than the latest listed entry, and a direct link to full historical notes on GitHub.
+
+### Fixed
+- Fixed license plate lookup resolution in the main Search screen.
+- Removed the forced top status-bar blur shield on iPadOS standalone PWAs that overlapped page headers while keeping the iPhone standalone safe-area workaround intact.
+- Prevented unintended horizontal page-slide remount animations when query parameters change on the same screen.
+- Stopped repeated captcha retry prompts when querying a nonexistent vehicle door number.
+- Prevented both direction tabs on a route timetable from collapsing onto the same truncated stop name.
+- Distinguished upstream announcement service outages from genuine `"No active announcements"` empty states.
+- Fixed raw Turkish duration labels leaking into English arrival chips and preserved the Home ready timer when late nearby GPS stops arrive.
 
 ## [0.5.2.3] - 2026-12-21
 
