@@ -132,7 +132,24 @@
     "stopCode": "⠀",
     "stopDirection": "⠀",
     "stopLocation": "⠀",
-    "stopName": "⠀"
+    "stopName": "⠀",
+    "approaching": "⠀",
+    "deparBadge": "⠀",
+    "deparWithCode": "⠀",
+    "predictionScheduled": "⠀",
+    "predictionLive": "⠀",
+    "lastStopPassedNamed": "⠀",
+    "lastStopPassedSeq": "⠀",
+    "lastStopPassedTimeOnly": "⠀",
+    "mismatchStuckMission": "⠀",
+    "mismatchWrongOrderOrDir": "⠀",
+    "mismatchGeneralized": "⠀",
+    "announcementsUnavailable": "⠀",
+    "announcementsPartialUnavailable": "⠀",
+    "busesAtMarkerTitle": "⠀",
+    "busesAtMarkerHint": "⠀",
+    "backToBusList": "⠀",
+    "splitTapFootnote": "⠀"
   },
   "routes": {
     "title": "⠀",
@@ -180,7 +197,10 @@
     "ukFromUzuncayir": "⠀",
     "frequencyView": "⠀",
     "allTimesView": "⠀",
-    "metrobusSpecialBanner": "⠀"
+    "metrobusSpecialBanner": "⠀",
+    "departureTag": "⠀",
+    "directionTag": "⠀",
+    "ringLoopLabel": "⠀"
   },
   "map": {
     "enter": "⠀",
@@ -239,7 +259,10 @@
     "searchingStops": "⠀",
     "clearAreaStops": "⠀",
     "showFleet": "⠀",
-    "yourLocation": "⠀"
+    "yourLocation": "⠀",
+    "staleFleetBanner": "⠀",
+    "showStalePositions": "⠀",
+    "hideStalePositions": "⠀"
   },
   "fleet": {
     "lastRoute": "⠀",
@@ -375,7 +398,27 @@
     "mapColorFilter": "⠀",
     "mapColorFilterDesc": "⠀",
     "useSatellite": "⠀",
-    "useSatelliteDesc": "⠀"
+    "useSatelliteDesc": "⠀",
+    "startupTraceTitle": "⠀",
+    "startupTraceDesc": "⠀",
+    "startupTraceReady": "⠀",
+    "startupTracePhase": "⠀",
+    "startupTraceCopyJson": "⠀",
+    "startupTraceCopied": "⠀",
+    "startupTraceDownloadJson": "⠀",
+    "startupTraceEmpty": "⠀",
+    "tipsTitle": "⠀",
+    "tipsSub": "⠀",
+    "tipSplitRowTitle": "⠀",
+    "tipSplitRowDesc": "⠀",
+    "tipRibbonTitle": "⠀",
+    "tipRibbonDesc": "⠀",
+    "tipDividerTitle": "⠀",
+    "tipDividerDesc": "⠀",
+    "tipSearchTitle": "⠀",
+    "tipSearchDesc": "⠀",
+    "tipTimebarTitle": "⠀",
+    "tipTimebarDesc": "⠀"
   },
   "embed": {
     "poweredBy": "⠀",
@@ -421,7 +464,8 @@
     "stop": "⠀",
     "stopNumber": "⠀",
     "route": "⠀",
-    "clearRecent": "⠀"
+    "clearRecent": "⠀",
+    "advancedSearchFootnote": "⠀"
   },
   "route": {
     "variant": "⠀",
@@ -494,7 +538,14 @@
     "sourceCache": "⠀",
     "sourceAracTooltip": "⠀",
     "sourceCacheTooltip": "⠀",
-    "captchaFailed": "⠀"
+    "captchaFailed": "⠀",
+    "statusActiveInFleet": "⠀",
+    "statusActiveInFleetTooltip": "⠀",
+    "statusOffDutyRegistered": "⠀",
+    "statusOffDutyRegisteredTooltip": "⠀",
+    "vehicleNotFoundTitle": "⠀",
+    "vehicleNotFoundDesc": "⠀",
+    "backToQuery": "⠀"
   },
   "favorites": {
     "open": "⠀",
@@ -578,7 +629,21 @@
     "readyGovSlow": "⠀",
     "partialReady": "⠀",
     "failed": "⠀",
-    "lateNearbyReady": "⠀"
+    "lateNearbyReady": "⠀",
+    "lateNearbyCombined": "⠀"
+  },
+  "cache": {
+    "sectionTitle": "⠀",
+    "lastFetched": "⠀",
+    "sourceDisk": "⠀",
+    "sourceMemory": "⠀",
+    "sourceLive": "⠀",
+    "forceRefresh": "⠀",
+    "refreshing": "⠀",
+    "refreshedOk": "⠀",
+    "cooldownActive": "⠀",
+    "rateLimited": "⠀",
+    "refreshFailed": "⠀"
   },
   "announcements": {
     "pwaSectionTitle": "⠀",

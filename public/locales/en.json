@@ -132,7 +132,24 @@
     "stopCode": "Stop Code",
     "stopDirection": "Direction",
     "stopLocation": "Location",
-    "stopName": "Name"
+    "stopName": "Name",
+    "approaching": "Approaching",
+    "deparBadge": "BRANCH",
+    "deparWithCode": "Branch · {{code}}",
+    "predictionScheduled": "Prediction: Scheduled trip (not departed yet)",
+    "predictionLive": "Prediction: Live GPS tracking",
+    "lastStopPassedNamed": "Last Stop Passed: {{stopName}} (#{{seq}}) · {{age}} ({{time}})",
+    "lastStopPassedSeq": "Last Stop Passed: Stop #{{seq}} · {{age}} ({{time}})",
+    "lastStopPassedTimeOnly": "Last Stop Passed: {{age}} ({{time}})",
+    "mismatchStuckMission": "Mission record appears outdated: This vehicle last passed a stop at {{time}} ({{age}}); it may still be stuck on a previous IETT trip.",
+    "mismatchWrongOrderOrDir": "Mission or direction mismatch: Live route telemetry shows this vehicle on the opposite direction or past this stop; its IETT trip record may be stale.",
+    "mismatchGeneralized": "Distance and ETA do not match: The vehicle may be held in heavy traffic, IETT's ETA calculation may be off, or its trip assignment may not have updated yet.",
+    "announcementsUnavailable": "Announcements cannot be checked right now (IETT service error).",
+    "announcementsPartialUnavailable": "Some announcement sources are currently unreachable.",
+    "busesAtMarkerTitle": "{{count}} buses at this point",
+    "busesAtMarkerHint": "Select a vehicle to view its live details",
+    "backToBusList": "← Back to list ({{count}})",
+    "splitTapFootnote": "Tip: Tap the left side of a row for the route page, or tap the ETA badge on the right for live bus position and amenities."
   },
   "routes": {
     "title": "Route",
@@ -180,7 +197,10 @@
     "ukFromUzuncayir": "From Uzunçayır",
     "frequencyView": "Frequency",
     "allTimesView": "All Times",
-    "metrobusSpecialBanner": "Dedicated Metrobüs page available"
+    "metrobusSpecialBanner": "Dedicated Metrobüs page available",
+    "departureTag": "DEPARTURE",
+    "directionTag": "BOUND",
+    "ringLoopLabel": "Ring Loop"
   },
   "map": {
     "enter": "Enter map",
@@ -239,7 +259,10 @@
     "noUpcomingBuses": "No upcoming buses right now",
     "stopPreview": "Stop Preview",
     "showFleet": "🚌 Show Fleet",
-    "yourLocation": "Your Location"
+    "yourLocation": "Your Location",
+    "staleFleetBanner": "IMM global fleet feed is currently unresponsive; showing only live vehicles captured from stop/route queries in the last 15 minutes.",
+    "showStalePositions": "Also show older positions",
+    "hideStalePositions": "Hide older positions"
   },
   "fleet": {
     "lastRoute": "Last: {{code}}",
@@ -375,7 +398,27 @@
     "mapColorFilter": "Map Color Filter",
     "mapColorFilterDesc": "Applies theme-tuned brightness, contrast, and saturation adjustments to map and satellite tiles.",
     "useSatellite": "Use Satellite Map",
-    "useSatelliteDesc": "Uses satellite imagery on maps by default. There is no major difference in data usage since the standard map also downloads raster tiles."
+    "useSatelliteDesc": "Uses satellite imagery on maps by default. There is no major difference in data usage since the standard map also downloads raster tiles.",
+    "startupTraceTitle": "Startup Trace Diagnostics",
+    "startupTraceDesc": "Millisecond waterfall breakdown of the current app session's startup.",
+    "startupTraceReady": "Ready Time",
+    "startupTracePhase": "Phase",
+    "startupTraceCopyJson": "Copy JSON",
+    "startupTraceCopied": "✓ Copied JSON",
+    "startupTraceDownloadJson": "Download JSON",
+    "startupTraceEmpty": "No startup trace recorded for this session.",
+    "tipsTitle": "Shortcuts & Tips",
+    "tipsSub": "Split-row gestures, filters, and search shortcuts",
+    "tipSplitRowTitle": "Split Arrival Row",
+    "tipSplitRowDesc": "On a stop page, tap the left side of a row to open the route, or tap the ETA badge on the right to open the live bus map and amenities.",
+    "tipRibbonTitle": "Multi-Route Filter",
+    "tipRibbonDesc": "Tap multiple route chips in the bottom ribbon on a stop screen to filter arrivals and map markers to just your lines.",
+    "tipDividerTitle": "Draggable Map / List Divider",
+    "tipDividerDesc": "Drag the handle between the map and arrival list to resize or collapse the map.",
+    "tipSearchTitle": "Smart Search (Plate, Door Code, URL)",
+    "tipSearchDesc": "Paste a plate (34 TP 4323), door code (M-4742), #260211, or an iett.istanbul link directly into Search.",
+    "tipTimebarTitle": "Triple Timestamp Bar",
+    "tipTimebarDesc": "Tap the timestamp bar on a stop page to compare app fetch time, relay cache age, and live vehicle GPS clock lag."
   },
   "embed": {
     "poweredBy": "iett-pwa",
@@ -421,7 +464,8 @@
     "stop": "Stop",
     "stopNumber": "Stop #{{code}}",
     "route": "Route",
-    "clearRecent": "Clear"
+    "clearRecent": "Clear",
+    "advancedSearchFootnote": "Tip: Besides route and stop names, you can search by license plate (34 HO 1000), door code (C-233), #stop_code, or paste an iett.istanbul URL."
   },
   "route": {
     "variant": "Route Variant",
@@ -494,7 +538,14 @@
     "sourceCacheTooltip": "Server persistent vehicle cache",
     "captchaFailed": "Captcha verification failed: {{error}}",
     "iettServerDown": "IETT-side error: \"{{msg}}\"",
-    "iettServerDownDefault": "A temporary outage occurred on the IETT server."
+    "iettServerDownDefault": "A temporary outage occurred on the IETT server.",
+    "statusActiveInFleet": "Active in Fleet",
+    "statusActiveInFleetTooltip": "Actively reporting position in the live fleet",
+    "statusOffDutyRegistered": "Off-Duty · Registered",
+    "statusOffDutyRegisteredTooltip": "Not currently visible in the live route fleet; profile and missions can still be queried",
+    "vehicleNotFoundTitle": "Vehicle Not Found",
+    "vehicleNotFoundDesc": "No registered vehicle was found for door code {{kapino}}.",
+    "backToQuery": "Back to Door Number Query"
   },
   "favorites": {
     "open": "Open",
@@ -608,7 +659,21 @@
     "readyGovSlow": "ready · iett slow ({{time}}s)",
     "partialReady": "partially ready · {{count}} delayed ({{time}}s)",
     "failed": "server unreachable ({{time}}s)",
-    "lateNearbyReady": "nearby stops ready"
+    "lateNearbyReady": "nearby stops ready",
+    "lateNearbyCombined": "iett-pwa ready ({{time}}s) · nearby stops ready"
+  },
+  "cache": {
+    "sectionTitle": "Cache Status",
+    "lastFetched": "Last Fetched: {{age}}",
+    "sourceDisk": "Disk cache",
+    "sourceMemory": "Memory cache",
+    "sourceLive": "Live upstream",
+    "forceRefresh": "Force Refresh",
+    "refreshing": "Refreshing…",
+    "refreshedOk": "✓ Cache refreshed",
+    "cooldownActive": "Cooldown ({{time}})",
+    "rateLimited": "Refresh limit reached (try again in {{time}})",
+    "refreshFailed": "Could not refresh cache right now"
   },
   "changelog": {
     "title": "Changelog",
