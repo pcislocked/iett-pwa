@@ -142,6 +142,15 @@ function ThemeSwitcher({ hapticFeedback = true }: { hapticFeedback?: boolean }) 
   )
 }
 
+function MockPickerEvents({ onPick }: { onPick: (lat: number, lon: number) => void }) {
+  useMapEvents({
+    click(e) {
+      onPick(e.latlng.lat, e.latlng.lng)
+    },
+  })
+  return null
+}
+
 function MockLocationPicker({
   initialLat,
   initialLon,
@@ -167,15 +176,6 @@ function MockLocationPicker({
     iconSize: [18, 18],
     iconAnchor: [9, 9],
   })
-
-  function PickerEvents() {
-    useMapEvents({
-      click(e) {
-        onPick(e.latlng.lat, e.latlng.lng)
-      },
-    })
-    return null
-  }
 
   return (
     <div
@@ -213,7 +213,7 @@ function MockLocationPicker({
           updateWhenZooming={false}
         />
         <Marker position={[initialLat, initialLon]} icon={customIcon} />
-        <PickerEvents />
+        <MockPickerEvents onPick={onPick} />
         <DpadMapController onPickCenter={onPick} />
       </MapContainer>
     </div>

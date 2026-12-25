@@ -144,7 +144,7 @@ describe('ChangelogPage Component', () => {
       expect(screen.getByTestId('changelog-cat-0.5.3-fixed')).toHaveTextContent('Düzeltildi')
       expect(screen.getByTestId('changelog-cat-0.5.3-security')).toHaveTextContent('Güvenlik')
       expect(screen.getByText('Aralık 2026')).toBeInTheDocument()
-      expect(screen.getByRole('heading', { level: 2, name: 'v0.5.2' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 2, name: 'v0.5.2' })).toBeNull()
     })
 
     // Valid https link rendered once; unsafe javascript: URL blocked
@@ -241,20 +241,20 @@ describe('ChangelogPage Component', () => {
     expect(screen.queryByText('Duplicate 0.5.3')).not.toBeInTheDocument()
     expect(screen.getByText('Bullet one')).toBeInTheDocument()
     expect(screen.getByText('Bullet two')).toBeInTheDocument()
-    expect(screen.getByText('Sürüm v0.5.1')).toBeInTheDocument()
     expect(screen.queryByTestId('changelog-item-0.4.13')).not.toBeInTheDocument()
-    expect(sessionStorage.getItem('iett:github-releases-cache')).toContain('0.5.2')
+    expect(sessionStorage.getItem('iett:github-releases-cache:v2')).toContain('0.5.2')
   })
 
-  it('uses cached GitHub releases from sessionStorage without hitting api.github.com and tolerates cache quota errors', async () => {
+  it('uses cached GitHub releases from sessionStorage without hitting api.github.com and purges legacy v1 cache', async () => {
+    sessionStorage.setItem('iett:github-releases-cache', '[{"version":"0.5.9"}]')
     sessionStorage.setItem(
-      'iett:github-releases-cache',
+      'iett:github-releases-cache:v2',
       JSON.stringify([
         {
           version: '0.5.0',
           date: '2026-12-06',
           title: { tr: 'Önbellek Sürümü', en: 'Cached Release' },
-          changes: { tr: ['Önbellekten geldi'], en: ['From cache'] },
+          changes: { tr: ['Önbellekten **kalın** ve `kod` geldi'], en: ['From cache'] },
         },
         {
           version: '0.4.10',
@@ -282,8 +282,11 @@ describe('ChangelogPage Component', () => {
     await waitFor(() => {
       expect(screen.getByTestId('changelog-item-0.5.0')).toBeInTheDocument()
       expect(screen.getByText('Önbellek Sürümü')).toBeInTheDocument()
+      expect(screen.getByText('kalın').tagName).toBe('STRONG')
+      expect(screen.getByText('kod').tagName).toBe('CODE')
       expect(screen.queryByTestId('changelog-item-0.4.10')).not.toBeInTheDocument()
     })
+    expect(sessionStorage.getItem('iett:github-releases-cache')).toBeNull()
     expect(fetchSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -348,6 +351,59 @@ describe('ChangelogPage Component', () => {
     await waitFor(() => {
       expect(screen.getByTestId('changelog-item-0.5.2.3')).toBeInTheDocument()
     })
+  })
+
+  it('renders top rollback warning banner, Rolled Back badge, suppresses duplicate version subheadings, and parses nested inline Markdown', async () => {
+    vi.stubGlobal('__APP_VERSION__', '0.5.2.3')
+    const mockPayload = {
+      releases: [
+        {
+          version: '0.5.3',
+          date: '2026-12-25',
+          title: { tr: 'v0.5.3', en: 'v0.5.3' },
+          changes: {
+            tr: ['**Başlık (`iç-kod`):** `kod` ve [Detay](https://github.com/pcislocked/iett-pwa) ile *italik*'],
+            en: ['**Heading (`inner-code`):** `code` and [Details](https://github.com/pcislocked/iett-pwa) with *italic*'],
+          },
+        },
+        {
+          version: '0.5.2.3',
+          date: '2026-12-21',
+          title: { tr: 'Açılış İyileştirmeleri', en: 'Startup Improvements' },
+          changes: { tr: { changed: ['Hızlandı'] }, en: { changed: ['Faster'] } },
+        },
+      ],
+    }
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('changelog.json')) {
+        return Promise.resolve(new Response(JSON.stringify(mockPayload), { status: 200 }))
+      }
+      return Promise.reject(new Error('offline'))
+    })
+
+    render(
+      <MemoryRouter>
+        <ChangelogPage />
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('changelog-rollback-notice')).toHaveTextContent('v0.5.2.3')
+      expect(screen.getByTestId('changelog-rollback-notice')).toHaveTextContent('v0.5.3')
+      expect(screen.getByTestId('changelog-rolled-back-0.5.3')).toHaveTextContent('Geri Çekildi')
+      expect(screen.getByText('Aktif Sürüm')).toBeInTheDocument()
+    })
+    // Redundant "v0.5.3" h2 heading suppressed
+    expect(screen.queryByRole('heading', { level: 2, name: 'v0.5.3' })).toBeNull()
+    expect(screen.getByText('iç-kod').tagName).toBe('CODE')
+    expect(screen.getByText('kod').tagName).toBe('CODE')
+    expect(screen.getByText('italik').tagName).toBe('EM')
+    expect(screen.getByRole('link', { name: /Detay/ })).toHaveAttribute(
+      'href',
+      'https://github.com/pcislocked/iett-pwa',
+    )
   })
 
   it('enforces categorized Keep a Changelog 1.1.0 schema and >=0.5.0 scope across public/changelog.json (Rule 0.6)', () => {

@@ -15,9 +15,11 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      // setState-in-effect is intentionally used for legitimate state resets (e.g. resetting
-      // tab on dcode change, resetting results on short query). Disable the false-positive rule.
+      // React 18 without React Compiler: disable React Compiler static-memoization rules
+      // that flag legitimate state-reset effects, latest-value refs, and wall-clock useMemo helpers.
       'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/refs': 'off',
+      'react-hooks/purity': 'off',
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'warn',

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Route headers and arrival destinations now show directional arrows (`>`) when travel direction is known and wrap long terminal names across multiple lines instead of truncating early.
 - Replaced legacy blue/amber route-map direction dots with directional vehicle markers, clarified active vs. off-duty vehicle status badges, and tightened wide-screen Metrobüs corridor track spacing.
 - Delayed the manual force-refresh button on the vehicle detail overlay by 60 seconds across visits to avoid redundant upstream scraping, and restricted Service Worker API caching strictly to HTTP 200 responses.
+- Restructured the in-app Changelog (`/changelog`) around Keep a Changelog 1.1.0 categories (`0.5.x+`) with full Markdown rendering, a top rollback warning banner when running an older build than the latest listed entry, and a direct link to full historical notes on GitHub.
 
 ### Fixed
 - Fixed license plate lookup resolution in the main Search screen.

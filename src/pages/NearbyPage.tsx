@@ -158,6 +158,15 @@ function NearbyMapView({
   )
 }
 
+function NearbyMapClickHandler({ onPick }: { onPick: (coords: [number, number]) => void }) {
+  useMapEvents({
+    click: (e) => {
+      onPick([e.latlng.lat, e.latlng.lng])
+    },
+  })
+  return null
+}
+
 function NearbyLocationModal({
   currentLat,
   currentLon,
@@ -186,15 +195,6 @@ function NearbyLocationModal({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [onClose])
-
-  function MapClickHandler() {
-    useMapEvents({
-      click: (e) => {
-        setPicked([e.latlng.lat, e.latlng.lng])
-      },
-    })
-    return null
-  }
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -245,7 +245,7 @@ function NearbyLocationModal({
               updateWhenIdle={true}
               updateWhenZooming={false}
             />
-            <MapClickHandler />
+            <NearbyMapClickHandler onPick={setPicked} />
             <DpadMapController onPickCenter={(lat, lon) => setPicked([lat, lon])} />
             <Marker position={picked} icon={pickedIcon} />
           </MapContainer>
