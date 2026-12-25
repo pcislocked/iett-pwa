@@ -3,9 +3,10 @@ import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Marker, useMapEve
 import * as L from 'leaflet'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 
 
-import { api, type BusDetail, type BusPosition, type NearbyStop, type RouteMetadata } from '@/api/client'
+import { api, type BusDetail, type BusPosition, type FleetMeta, type NearbyStop, type RouteMetadata } from '@/api/client'
 import { useFleet } from '@/hooks/useFleet'
 import { useLocationManager } from '@/hooks/useLocationManager'
 
@@ -16,7 +17,7 @@ import CompactBackButton from '@/components/CompactBackButton'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
-import { formatGpsTimestamp } from '@/utils/dateUtils'
+import { formatGpsTimestamp, parseGpsTimestamp } from '@/utils/dateUtils'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
@@ -154,6 +155,7 @@ function AmenityIcons({ bus }: { bus: Partial<BusPosition> | null | undefined })
     { label: t('amenities.wifi', 'Wİ-Fİ'), icon: '🛜', value: bus?.has_wifi },
     { label: t('amenities.ac', 'KLİMA'), icon: '❄️', value: bus?.is_air_conditioned },
     { label: t('amenities.accessible', 'ERİŞİLEBİLİR'), icon: '♿', value: bus?.accessible },
+    { label: t('amenities.bicycle', 'Bisiklet'), icon: '🚲', value: bus?.has_bicycle_rack },
     { label: t('amenities.capacity', 'KAPASİTE'), icon: '👥', value: bus?.full_capacity ? true : null, textOverride: bus?.full_capacity ? t('amenities.capacityCount', { count: bus.full_capacity, defaultValue: '{{count}} Kişi' }) : null },
   ]
   const known = items.filter((i) => i.value != null)
@@ -201,6 +203,7 @@ export default function MapPage() {
   // State
 
   const [fleetVisible, setFleetVisible] = useState(true)
+  const [showStalePositions, setShowStalePositions] = useState(false)
   const [selectedRoutes, setSelectedRoutes] = useState<string[]>([])
   const [selectedStops, setSelectedStops] = useState<{ dcode: string; name: string }[]>([])
 
@@ -259,6 +262,14 @@ export default function MapPage() {
 
   // Fetch Fleet (Lazy)
   const { data: fleet, error: fleetError } = useFleet({ enabled: fleetVisible })
+  const { data: fleetMeta } = useQuery<FleetMeta>({
+    queryKey: ['fleet-meta'],
+    queryFn: ({ signal }) => api.fleet.meta({ signal }),
+    staleTime: 15_000,
+    refetchInterval: 45_000,
+    enabled: fleetVisible,
+  })
+  const isFleetStale = fleetVisible && fleetMeta?.stale === true
 
   // Fetch Route Buses (manual refetch loop for selected routes)
   const [routeBusMap, setRouteBusMap] = useState<Map<string, BusPosition[]>>(new Map())
@@ -353,8 +364,20 @@ export default function MapPage() {
   // Compute Display Buses
   const displayBuses = useMemo(() => {
     const map = new Map<string, BusPosition>()
+    const filterGhosts = isFleetStale && !showStalePositions
+    const nowMs = Date.now()
+    const STALE_FLEET_GHOST_THRESHOLD_MS = 900_000 // 15 minutes
+
     if (fleetVisible && fleet) {
-      for (const b of fleet) map.set(b.kapino, b)
+      for (const b of fleet) {
+        if (filterGhosts) {
+          const seenAt = parseGpsTimestamp(b.last_seen, nowMs) ?? parseIsoDate(b.last_seen)
+          if (!seenAt || nowMs - seenAt.getTime() > STALE_FLEET_GHOST_THRESHOLD_MS) {
+            continue
+          }
+        }
+        map.set(b.kapino, b)
+      }
     }
     for (const buses of routeBusMap.values()) {
       for (const b of buses) {
@@ -365,7 +388,7 @@ export default function MapPage() {
       }
     }
     return Array.from(map.values())
-  }, [fleet, fleetVisible, routeBusMap])
+  }, [fleet, fleetVisible, isFleetStale, showStalePositions, routeBusMap])
 
   // Unified stops combining nearbyStops, areaStops, and selectedStops
   const unifiedStops = useMemo<NearbyStop[]>(() => {
@@ -552,7 +575,34 @@ export default function MapPage() {
 
   return (
     <div className="relative flex flex-col overflow-hidden h-full bg-[#1e1e1e]">
-      <div className="absolute top-3 left-3 z-[1000] safe-area-pt">
+      {isFleetStale && (
+        <div
+          role="status"
+          data-testid="stale-fleet-banner"
+          className="shrink-0 z-[1050] safe-area-pt bg-amber-950/95 border-b border-amber-500/40 px-3 py-2 text-amber-200"
+        >
+          <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p className="flex-1 min-w-[200px] leading-snug">
+              ⚠️ {t('map.staleFleetBanner', {
+                defaultValue:
+                  'İBB genel filo servisi şu an yanıt vermiyor; yalnızca son 15 dakikada durak/hat sorgularından yakalanan canlı araçlar gösteriliyor.',
+              })}
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowStalePositions((prev) => !prev)}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-semibold transition-colors"
+            >
+              {showStalePositions
+                ? t('map.hideStalePositions', { defaultValue: 'Eski konumları gizle' })
+                : t('map.showStalePositions', { defaultValue: 'Eski konumları da göster' })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className={`absolute top-3 left-3 z-[1000] ${isFleetStale ? '' : 'safe-area-pt'}`}>
         <CompactBackButton
           testId="map-back-btn"
           className="!ml-0 bg-surface-card/90 backdrop-blur border border-surface-border shadow-lg"
@@ -887,6 +937,7 @@ export default function MapPage() {
         />
       </div>
 
+      </div>
     </div>
   )
 }

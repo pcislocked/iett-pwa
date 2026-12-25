@@ -274,7 +274,7 @@ export default function MetrobusPage() {
                 </button>
 
                 {/* Balanced-Width Interactive Vertical Line Checkbox Headers (widest 34G -> rarest 34U) */}
-                <div className="w-[68%] max-w-[420px] shrink-0 pr-2 sm:pr-3 py-1.5 grid grid-cols-10 items-center justify-items-center">
+                <div className="w-[64%] max-w-[240px] sm:max-w-[260px] shrink-0 pr-2 sm:pr-3 py-1.5 grid grid-cols-10 items-center justify-items-center">
                   {METROBUS_LINES.map((line) => {
                     const checked = selectedLines.has(line.code)
                     return (
@@ -353,7 +353,7 @@ export default function MetrobusPage() {
                               {t('metrobus.bridgeName', { defaultValue: '15 Temmuz Şehitler Köprüsü' })}
                             </span>
                           </div>
-                          <div className="pointer-events-none absolute inset-y-0 right-0 w-[68%] max-w-[420px] pr-2 sm:pr-3 z-0 grid grid-cols-10 items-stretch">
+                          <div className="pointer-events-none absolute inset-y-0 right-0 w-[64%] max-w-[240px] sm:max-w-[260px] pr-2 sm:pr-3 z-0 grid grid-cols-10 items-stretch">
                             {METROBUS_LINES.map((line) => {
                               const crossesBridge = line.fromIndex <= 37 && line.toIndex >= 38
                               const checked = selectedLines.has(line.code)
@@ -430,7 +430,7 @@ export default function MetrobusPage() {
                         </div>
 
                         {/* Background Balanced-Width 10 Parallel Vertical Line Tracks */}
-                        <div className="pointer-events-none absolute inset-y-0 right-0 w-[68%] max-w-[420px] pr-2 sm:pr-3 z-0 grid grid-cols-10 items-stretch">
+                        <div className="pointer-events-none absolute inset-y-0 right-0 w-[64%] max-w-[240px] sm:max-w-[260px] pr-2 sm:pr-3 z-0 grid grid-cols-10 items-stretch">
                           {METROBUS_LINES.map((line) => {
                             const covered =
                               station.index >= line.fromIndex && station.index <= line.toIndex

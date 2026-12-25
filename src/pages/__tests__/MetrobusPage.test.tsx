@@ -168,4 +168,19 @@ describe('Metrobüs corridor', () => {
     fireEvent.click(screen.getByText(label))
     expect(screen.getByText(`/stops/${code}`)).toBeInTheDocument()
   })
+
+  it('uses tightened wide-screen corridor width across header, bridge, and station grid-cols-10 containers', async () => {
+    renderCorridor()
+    await screen.findByText('15 TEMMUZ ŞEHİTLER KÖPRÜSÜ')
+    const grids = Array.from(document.querySelectorAll('.grid-cols-10'))
+    // 1 sticky header + 1 bridge viaduct row + 44 station rows = 46 containers
+    expect(grids.length).toBe(METROBUS_STATIONS.length + 2)
+    for (const grid of grids) {
+      expect(grid.className).toContain('w-[64%]')
+      expect(grid.className).toContain('max-w-[240px]')
+      expect(grid.className).toContain('sm:max-w-[260px]')
+      expect(grid.className).not.toContain('w-[68%]')
+      expect(grid.className).not.toContain('max-w-[420px]')
+    }
+  })
 })

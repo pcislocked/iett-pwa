@@ -30,6 +30,7 @@ type ViewState =
   | 'manual-submitting'
   | 'loading-data'
   | 'ready'
+  | 'not-found'
   | 'error'
 
 
@@ -67,6 +68,17 @@ function errorText(error: unknown, t: TFunction): string {
 
 function hasSessionError(error: unknown): boolean {
   return error instanceof ApiHttpError && (error.status === 401 || error.status === 403)
+}
+
+function isVehicleNotFoundError(error: unknown): boolean {
+  return error instanceof ApiHttpError && error.status === 404
+}
+
+function isCaptchaRetryableError(error: unknown): boolean {
+  if (error instanceof ApiHttpError) {
+    return error.status === 401 || error.status === 400
+  }
+  return true
 }
 
 function toCaptchaSrc(base64: string): string {
@@ -225,6 +237,13 @@ export default function AracBusOverlayPage() {
         return
       } catch (error) {
         if (!aliveRef.current || signal.aborted) return
+        if (isVehicleNotFoundError(error)) {
+          clearAracSession(kapino)
+          setInlineWarning(null)
+          setFatalError(null)
+          setViewState('not-found')
+          return
+        }
         if (hasSessionError(error)) {
           clearAracSession(kapino)
           setInlineWarning(t('arac.sessionExpired', { defaultValue: 'Oturum süresi doldu. Yeniden captcha akışı başlatılıyor.' }))
@@ -267,8 +286,20 @@ export default function AracBusOverlayPage() {
             await fetchBusData(credentials, signal)
             return // Başarılı, çık
           } catch (err) {
-            if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
-            // Devam et, bir sonraki denemeye geç
+            if (!aliveRef.current || signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
+            if (isVehicleNotFoundError(err)) {
+              clearAracSession(kapino)
+              setInlineWarning(null)
+              setFatalError(null)
+              setViewState('not-found')
+              return
+            }
+            if (!isCaptchaRetryableError(err)) {
+              setViewState('error')
+              setFatalError(errorText(err, t))
+              return
+            }
+            // Captcha mismatch / 401 — retry next attempt
           }
         }
         if (!aliveRef.current || signal.aborted) return
@@ -333,6 +364,18 @@ export default function AracBusOverlayPage() {
       await fetchBusData(credentials, signal)
     } catch (error) {
       if (!aliveRef.current || signal.aborted || (error instanceof Error && error.name === 'AbortError')) return
+      if (isVehicleNotFoundError(error)) {
+        clearAracSession(kapino!)
+        setInlineWarning(null)
+        setFatalError(null)
+        setViewState('not-found')
+        return
+      }
+      if (!isCaptchaRetryableError(error)) {
+        setViewState('error')
+        setFatalError(errorText(error, t))
+        return
+      }
       setViewState('manual-required')
       setInlineWarning(t('arac.captchaFailed', { defaultValue: 'Captcha doğrulanamadı: {{error}}', error: errorText(error, t) }))
       try {
@@ -486,7 +529,29 @@ export default function AracBusOverlayPage() {
           </div>
         )}
 
-        {(viewState === 'error' || fatalError) && (
+        {viewState === 'not-found' && (
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-4" data-testid="arac-not-found">
+            <span className="text-5xl opacity-80" aria-hidden="true">🚌</span>
+            <h2 className="text-lg font-bold text-text-primary">
+              {t('arac.vehicleNotFoundTitle', { defaultValue: 'Araç Bulunamadı' })}
+            </h2>
+            <p className="text-sm text-text-secondary max-w-sm">
+              {t('arac.vehicleNotFoundDesc', {
+                kapino: kapino ?? '',
+                defaultValue: `Bu kapı numarasına ait kayıtlı bir araç bulunamadı (${kapino ?? ''}).`,
+              })}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/arac-sorgu')}
+              className="mt-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-xl text-sm transition-colors"
+            >
+              {t('arac.backToQuery', { defaultValue: 'Kapı No Sorgulamaya Dön' })}
+            </button>
+          </div>
+        )}
+
+        {(viewState === 'error' || fatalError) && viewState !== 'not-found' && (
           <div className="p-4 text-red-600 dark:text-red-200 bg-red-500/10 dark:bg-red-950/20 border-b border-red-500/30 dark:border-red-800/40">
             <p className="text-sm font-semibold">{t('arac.failedToOpen', { defaultValue: 'Bağlantı Hatası' })}</p>
             <p className="text-xs mt-1">{fatalError ?? t('arac.unknownError', { defaultValue: 'Bilinmeyen hata' })}</p>

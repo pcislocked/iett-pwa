@@ -10,6 +10,7 @@ interface VariantSelectProps {
   selectedDirection: string
   onChange: (variantCode: string, directionCode: string) => void
   stops?: RouteStop[] | null
+  variantBusCounts?: Record<string, number>
 }
 
 interface VariantOption {
@@ -18,7 +19,7 @@ interface VariantOption {
   isCanonical: boolean
 }
 
-export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops }: VariantSelectProps) {
+export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops, variantBusCounts }: VariantSelectProps) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
   const [dropdownLayout, setDropdownLayout] = useState<{ maxHeight: number; openUp: boolean }>({
@@ -133,6 +134,11 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
   if (groups.length === 0 || !currentOption) return null
   if (groups.length === 1 && groups[0].options.length <= 1) return null // Hide if only one variant overall
 
+  const formatLabelWithCount = (name: string, code: string): string => {
+    const count = variantBusCounts?.[code] ?? 0
+    return count > 0 ? `${name} (${count})` : name
+  }
+
   return (
     <div className="flex flex-col gap-1.5 mb-3" ref={containerRef}>
       <label className="text-[10px] font-medium text-text-muted uppercase tracking-wider px-1">
@@ -155,7 +161,9 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
           className="w-full bg-surface-card border border-surface-border hover:border-brand-500 rounded-xl px-3 py-2.5 text-sm text-text-primary focus:outline-none transition-colors flex items-center justify-between shadow-sm"
         >
           <div className="flex flex-col items-start truncate">
-            <span className="truncate w-full text-left font-medium">{currentOption.name}</span>
+            <span className="truncate w-full text-left font-medium">
+              {formatLabelWithCount(currentOption.name, currentOption.code)}
+            </span>
           </div>
           <svg className={`w-4 h-4 text-text-secondary transition-transform shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
@@ -240,9 +248,9 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                         } ${!opt.isCanonical ? 'pl-6' : ''}`}
                       >
                         {opt.isCanonical ? (
-                          <span className="font-medium text-sm flex-1">{opt.name}</span>
+                          <span className="font-medium text-sm flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
                         ) : (
-                          <span className="text-xs text-text-secondary flex-1">{opt.name}</span>
+                          <span className="text-xs text-text-secondary flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
                         )}
                         {isSelected && (
                           <svg className="w-4 h-4 text-brand-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">

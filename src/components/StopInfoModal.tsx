@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '@/api/client'
+import { QueryClientContext } from '@tanstack/react-query'
+import { api, type CacheInfo } from '@/api/client'
+import CacheInfoSection from '@/components/CacheInfoSection'
 
 interface Props {
   dcode: string
@@ -8,9 +10,17 @@ interface Props {
   onClose: () => void
 }
 
+interface StopInfoData {
+  ilce: string | null
+  fiziki_durum: string | null
+  akilli_durak: boolean | null
+  cache_info?: CacheInfo | null
+}
+
 export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
   const { t } = useTranslation()
-  const [data, setData] = useState<{ ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null } | null>(null)
+  const queryClient = useContext(QueryClientContext)
+  const [data, setData] = useState<StopInfoData | null>(null)
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
@@ -78,6 +88,27 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
     }
   }, [isOpen, onClose])
 
+  const handleForceRefresh = async (): Promise<CacheInfo | null> => {
+    const res = await api.stops.refreshCache(dcode)
+    const nextCacheInfo = res.cache_info ?? null
+    setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    try {
+      const freshInfo = await api.stops.info(dcode)
+      setData(freshInfo)
+    } catch {
+      // Keep updated cache_info even if info re-fetch fails
+    }
+    if (queryClient) {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['stopDetail', dcode] }),
+        queryClient.invalidateQueries({ queryKey: ['routesAtStop', dcode] }),
+        queryClient.invalidateQueries({ queryKey: ['stopAnnouncements', dcode] }),
+        queryClient.invalidateQueries({ queryKey: ['arrivals', dcode] }),
+      ])
+    }
+    return nextCacheInfo
+  }
+
   if (!isOpen) return null
 
   return (
@@ -126,6 +157,9 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
               <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">{t('stops.smartStatus', { defaultValue: 'Akilli Durak' })}</span>
               <span className="text-base text-text-primary">{data.akilli_durak ? t('common.yes', { defaultValue: 'Var' }) : (data.akilli_durak === false ? t('common.no', { defaultValue: 'Yok' }) : '-')}</span>
             </div>
+            {data.cache_info && (
+              <CacheInfoSection cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
+            )}
           </div>
         ) : (
           <div className="py-4 text-center text-text-secondary">

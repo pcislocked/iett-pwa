@@ -143,20 +143,19 @@ export default function AracQueryPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
                     </svg>
                     {s.source === 'local' ? (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded-sm bg-green-500/20 text-green-400 font-bold uppercase tracking-wider">{t('arac.live', { defaultValue: 'Canlı' })}</span>
-                    ) : s.source === 'cache' ? (
                       <span
-                        title={t('arac.sourceCacheTooltip', { defaultValue: 'Sunucu yerel kayıt önbelleği' })}
-                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-slate-500/20 text-text-secondary font-bold uppercase tracking-wider"
+                        title={t('arac.statusActiveInFleetTooltip', { defaultValue: 'Canlı hat filosunda aktif konum gönderiyor' })}
+                        className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold"
                       >
-                        {t('arac.sourceCache', { defaultValue: 'Kayıtlı' })}
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                        {t('arac.statusActiveInFleet', { defaultValue: 'Aktif Seferde' })}
                       </span>
                     ) : (
                       <span
-                        title={t('arac.sourceAracTooltip', { defaultValue: 'arac.iett.gov.tr canlı araç listesi' })}
-                        className="text-[9px] px-1.5 py-0.5 rounded-sm bg-amber-500/20 text-amber-700 dark:text-amber-400 font-bold uppercase tracking-wider"
+                        title={t('arac.statusOffDutyRegisteredTooltip', { defaultValue: 'Şu an canlı hat filosunda görünmüyor; görev ve araç kartı sorgulanabilir' })}
+                        className="inline-flex items-center text-[10px] px-2 py-0.5 rounded-full bg-slate-500/15 text-text-secondary font-semibold"
                       >
-                        {t('arac.sourceArac', { defaultValue: 'ARAC' })}
+                        {t('arac.statusOffDutyRegistered', { defaultValue: 'Sefer Dışı · Kayıtlı' })}
                       </span>
                     )}
                   </div>

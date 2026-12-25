@@ -296,4 +296,142 @@ describe('RoutePage', () => {
       expect(screen.getByText('Ana Sayfaya Dön')).toBeInTheDocument()
     })
   })
+
+  it('renders disjoint 85C direction tabs with pinned non-truncating KALKIŞ micro-tags', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      {
+        hat_kodu: '85C',
+        direction_name: 'FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU - KAZLIÇEŞME MARMARAY',
+        full_name: 'FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU - KAZLIÇEŞME MARMARAY',
+        variant_code: '85C_G_G0',
+        direction: 0,
+        depar_no: 0,
+      },
+      {
+        hat_kodu: '85C',
+        direction_name: 'KAZLIÇEŞME MARMARAY - FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU',
+        full_name: 'KAZLIÇEŞME MARMARAY - FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU',
+        variant_code: '85C_D_D0',
+        direction: 1,
+        depar_no: 0,
+      },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: '85C_G_G0', direction: 'G', sequence: 1, stop_code: '101', stop_name: 'FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU', latitude: 41.0, longitude: 28.9, district: null },
+      { route_code: '85C_G_G0', direction: 'G', sequence: 15, stop_code: '102', stop_name: 'KAZLIÇEŞME MARMARAY', latitude: 40.99, longitude: 28.91, district: null },
+      { route_code: '85C_D_D0', direction: 'D', sequence: 1, stop_code: '102', stop_name: 'KAZLIÇEŞME MARMARAY', latitude: 40.99, longitude: 28.91, district: null },
+      { route_code: '85C_D_D0', direction: 'D', sequence: 15, stop_code: '101', stop_name: 'FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU', latitude: 41.0, longitude: 28.9, district: null },
+      { route_code: '85C_D_D1', direction: 'D', sequence: 1, stop_code: '103', stop_name: 'CEVİZLİBAĞ', latitude: 41.01, longitude: 28.92, district: null },
+      { route_code: '85C_D_D1', direction: 'D', sequence: 10, stop_code: '101', stop_name: 'FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU', latitude: 41.0, longitude: 28.9, district: null },
+    ])
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce([
+      { route_code: '85C', route_name: '85C', route_variant: '85C_G_G0', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '07:00' },
+      { route_code: '85C', route_name: '85C', route_variant: '85C_D_D0', direction: 'D', day_type: 'H', service_type: 'Normal', departure_time: '07:15' },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/85C']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const dirTabList = await screen.findByRole('tablist', { name: 'Yön seçimi' })
+    const dirTabs = dirTabList.querySelectorAll('[role="tab"]')
+    expect(dirTabs).toHaveLength(2)
+    expect(dirTabs[0]).toHaveTextContent('KAZLIÇEŞME MARMARAY')
+    expect(dirTabs[0]).toHaveTextContent('KALKIŞ')
+    expect(dirTabs[1]).toHaveTextContent('FATİH SULTAN MEHMET ERKEK ÖĞRENCİ YURDU')
+    expect(dirTabs[1]).toHaveTextContent('KALKIŞ')
+  })
+
+  it('renders clean directional bus blips with stop_sequence and trail heading, removes G/D legend, and applies kiosk-map-locked', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      { hat_kodu: '15TY', direction_name: 'TOKATKÖY - ÜSKÜDAR', full_name: 'TOKATKÖY - ÜSKÜDAR', variant_code: '15TY_G_G0', direction: 0, depar_no: 0 },
+      { hat_kodu: '15TY', direction_name: 'ÜSKÜDAR - TOKATKÖY', full_name: 'ÜSKÜDAR - TOKATKÖY', variant_code: '15TY_D_D0', direction: 1, depar_no: 0 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: '15TY_G_G0', direction: 'G', sequence: 1, stop_code: '220601', stop_name: 'TOKATKÖY', latitude: 41.1, longitude: 29.1, district: null },
+      { route_code: '15TY_D_D0', direction: 'D', sequence: 1, stop_code: '220602', stop_name: 'ÜSKÜDAR', latitude: 41.02, longitude: 29.01, district: null },
+    ])
+    vi.mocked(api.routes.buses).mockResolvedValueOnce([
+      {
+        kapino: 'C-100',
+        plate: '34 HO 100',
+        latitude: 41.101,
+        longitude: 29.1,
+        speed: 30,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15TY',
+        route_variant: '15TY_G_G0',
+        route_name: '15TY',
+        direction: 'ÜSKÜDAR',
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 7,
+        trail: [{ lat: 41.1, lon: 29.1, ts: '11:59:30' }],
+      },
+      {
+        kapino: 'C-200',
+        plate: '34 HO 200',
+        latitude: 41.02,
+        longitude: 29.01,
+        speed: 0,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15TY',
+        route_variant: '15TY_D_D0',
+        route_name: '15TY',
+        direction: 'TOKATKÖY',
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: null,
+      },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/15TY']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Harita' }))
+    // Default effectiveDir is 'D' (sorted ['D', 'G']) -> C-200 has null stop_sequence so renders route code fallback
+    const initialMarkers = await screen.findAllByTestId('marker')
+    expect(initialMarkers).toHaveLength(1)
+    expect(initialMarkers[0].dataset.icon).toContain('15TY')
+    expect(initialMarkers[0].dataset.icon).not.toContain('#2563eb')
+    expect(initialMarkers[0].dataset.icon).not.toContain('#f59e0b')
+
+    // Active bus count (1) appears in VariantSelect trigger; switch to G direction to inspect C-100 (#7 + trail heading)
+    const variantTrigger = screen.getByRole('button', { name: /\(1\)/ })
+    expect(variantTrigger).toBeInTheDocument()
+    fireEvent.click(variantTrigger)
+    fireEvent.click(screen.getByRole('option', { name: /TOKATKÖY > ÜSKÜDAR \(1\)/ }))
+
+    const markers = await screen.findAllByTestId('marker')
+    expect(markers).toHaveLength(1)
+    expect(markers[0].dataset.icon).toContain('#7')
+    expect(markers[0].dataset.icon).toContain('data-heading="0"')
+    // No legacy G/D fixed blue/amber dots
+    expect(markers[0].dataset.icon).not.toContain('#2563eb')
+    expect(markers[0].dataset.icon).not.toContain('#f59e0b')
+    unmount()
+
+    // Kiosk ?kiosk=1 locked attribution guard
+    renderBoard('?kiosk=1&map=only')
+    const kioskMap = await screen.findByTestId('map-container')
+    expect(kioskMap.closest('[data-kiosk-locked="true"]')).toBeTruthy()
+    expect(kioskMap.closest('.kiosk-map-locked')).toBeTruthy()
+  })
 })

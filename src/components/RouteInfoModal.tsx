@@ -1,6 +1,8 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '@/api/client'
+import { QueryClientContext } from '@tanstack/react-query'
+import { api, type CacheInfo } from '@/api/client'
+import CacheInfoSection from '@/components/CacheInfoSection'
 
 interface Props {
   hatKodu: string
@@ -8,9 +10,18 @@ interface Props {
   onClose: () => void
 }
 
+interface RouteInfoData {
+  trip_duration_min: number | null
+  hat_tipi: string | null
+  tarife: string | null
+  details?: string[]
+  cache_info?: CacheInfo | null
+}
+
 export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
   const { t } = useTranslation()
-  const [data, setData] = useState<{ trip_duration_min: number | null; hat_tipi: string | null; tarife: string | null; details?: string[] } | null>(null)
+  const queryClient = useContext(QueryClientContext)
+  const [data, setData] = useState<RouteInfoData | null>(null)
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
@@ -78,6 +89,28 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
     }
   }, [isOpen, onClose])
 
+  const handleForceRefresh = async (): Promise<CacheInfo | null> => {
+    const res = await api.routes.refreshCache(hatKodu)
+    const nextCacheInfo = res.cache_info ?? null
+    setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    try {
+      const freshInfo = await api.routes.info(hatKodu)
+      setData(freshInfo)
+    } catch {
+      // Keep updated cache_info even if info re-fetch fails
+    }
+    if (queryClient) {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['stops', hatKodu] }),
+        queryClient.invalidateQueries({ queryKey: ['schedule', hatKodu] }),
+        queryClient.invalidateQueries({ queryKey: ['metadata', hatKodu] }),
+        queryClient.invalidateQueries({ queryKey: ['announcements', hatKodu] }),
+        queryClient.invalidateQueries({ queryKey: ['route_buses', hatKodu] }),
+      ])
+    }
+    return nextCacheInfo
+  }
+
   if (!isOpen) return null
 
   return (
@@ -144,6 +177,9 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
                   <span className="text-base text-text-primary">{data.tarife || '-'}</span>
                 </div>
               </>
+            )}
+            {data.cache_info && (
+              <CacheInfoSection cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
             )}
           </div>
         ) : (

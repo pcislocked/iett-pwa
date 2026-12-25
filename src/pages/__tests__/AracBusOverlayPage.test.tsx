@@ -363,4 +363,70 @@ describe('AracBusOverlayPage', () => {
 
     await screen.findByRole('heading', { name: /captcha manuel doğrulama/i })
   })
+
+  it('aborts auto-OCR retries immediately on HTTP 404 without fetching a new captcha', async () => {
+    mocks.loadAracSession.mockReturnValue(null)
+    mocks.captcha.mockResolvedValue({
+      captchaId: 'cid-404',
+      captchaImageBase64: 'AAAA',
+      suggestedAnswer: '1234',
+    })
+    mocks.createSession.mockRejectedValue(
+      new ApiHttpError('/v1/arac/session/create', 404, 'Vehicle not found'),
+    )
+
+    renderPage('/arac/bus/A-4022')
+
+    expect(await screen.findByRole('heading', { name: 'Araç Bulunamadı' })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Bu kapı numarasına ait kayıtlı bir araç bulunamadı \(A-4022\)/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Kapı No Sorgulamaya Dön' })).toBeInTheDocument()
+    expect(mocks.captcha).toHaveBeenCalledTimes(1)
+    expect(mocks.createSession).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('heading', { name: /captcha manuel doğrulama/i })).toBeNull()
+  })
+
+  it('shows terminal Vehicle Not Found card on manual captcha HTTP 404 without refreshing captcha', async () => {
+    mocks.loadAracSession.mockReturnValue(null)
+    mocks.captcha.mockResolvedValue({
+      captchaId: 'cid-manual-404',
+      captchaImageBase64: 'AAAA',
+      suggestedAnswer: null,
+    })
+    mocks.createSession.mockRejectedValue(
+      new ApiHttpError('/v1/arac/session/create', 404, 'Vehicle not found'),
+    )
+
+    renderPage('/arac/bus/A-4022')
+
+    await screen.findByRole('heading', { name: /captcha manuel doğrulama/i })
+    fireEvent.change(screen.getByRole('textbox', { name: /captcha cevabı/i }), {
+      target: { value: 'ABCD' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /oturumu aç/i }))
+
+    expect(await screen.findByRole('heading', { name: 'Araç Bulunamadı' })).toBeInTheDocument()
+    expect(
+      screen.getByText(/Bu kapı numarasına ait kayıtlı bir araç bulunamadı \(A-4022\)/),
+    ).toBeInTheDocument()
+    expect(mocks.captcha).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows terminal Vehicle Not Found card when existing session detail returns HTTP 404', async () => {
+    mocks.loadAracSession.mockReturnValue({
+      sessionId: 'A-4022',
+      sessionKey: 'skey-1',
+      savedAt: '2026-04-19T00:00:00Z',
+    })
+    mocks.detail.mockRejectedValue(
+      new ApiHttpError('/v1/arac/fleet/A-4022/detail', 404, 'Vehicle not found'),
+    )
+
+    renderPage('/arac/bus/A-4022')
+
+    expect(await screen.findByRole('heading', { name: 'Araç Bulunamadı' })).toBeInTheDocument()
+    expect(mocks.captcha).not.toHaveBeenCalled()
+    expect(mocks.clearAracSession).toHaveBeenCalledWith('A-4022')
+  })
 })

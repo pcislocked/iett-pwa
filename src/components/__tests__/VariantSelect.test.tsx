@@ -155,4 +155,27 @@ describe('VariantSelect Component', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('appends active bus counts (N) in trigger and options only when count > 0', () => {
+    render(
+      <VariantSelect
+        metadata={mockMetadata}
+        stopsDirections={['G', 'D']}
+        selectedVariant="500T_G_G0"
+        selectedDirection="G"
+        variantBusCounts={{ '500T_G_G0': 3, '500T_G_G1': 0, '500T_D_D0': 5 }}
+        onChange={vi.fn()}
+      />,
+    )
+
+    const trigger = screen.getByRole('button')
+    expect(trigger).toHaveTextContent('TUZLA - CEVİZLİBAĞ (Gidiş) (3)')
+
+    fireEvent.click(trigger)
+    const options = screen.getAllByRole('option')
+    expect(options[0]).toHaveTextContent('TUZLA - CEVİZLİBAĞ (Gidiş) (3)')
+    expect(options[1]).toHaveTextContent('TUZLA - CEVİZLİBAĞ Ekspres (Gidiş) (G1)')
+    expect(options[1]).not.toHaveTextContent('(0)')
+    expect(options[2]).toHaveTextContent('CEVİZLİBAĞ - TUZLA (Dönüş) (5)')
+  })
 })

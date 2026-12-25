@@ -417,6 +417,13 @@ export default function SearchPage() {
                 {t('search.emptyState', { defaultValue: 'Hat kodu, durak adı veya 4+ haneli durak numarası girin' })}
               </p>
             )}
+
+            <p className="text-[11px] text-text-muted/80 text-center leading-relaxed pt-2 pb-4 px-2">
+              {t('search.advancedSearchFootnote', {
+                defaultValue:
+                  'İpucu: Hat ve durak adı dışında plaka (34 HO 1000), kapı no (C-233), #durak_kodu veya iett.istanbul bağlantısı da yapıştırabilirsiniz.',
+              })}
+            </p>
           </div>
         )}
         </div>

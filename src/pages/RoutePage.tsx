@@ -5,13 +5,14 @@ import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstant
 import * as L from 'leaflet'
 import { useRouteBuses } from '@/hooks/useFleet'
 import { useQuery } from '@tanstack/react-query'
-import { api, type RouteStop, type ScheduledDeparture, type Announcement, type RouteMetadata } from '@/api/client'
+import { api, type BusPosition, type RouteStop, type ScheduledDeparture, type Announcement, type RouteMetadata } from '@/api/client'
 import { useFavorites } from '@/hooks/useFavorites'
-import { getDirectionLabel } from '@/utils/routeDirectionLabels'
+import { resolveDirectionTabLabels } from '@/utils/routeDirectionLabels'
+import { computeTrailHeadingDeg, computeVariantBusCounts } from '@/utils/routeMapHelpers'
 import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
-import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
+import { getVariantDisplayName } from '@/utils/variantUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
@@ -26,24 +27,36 @@ import { isMetrobusRoute } from '@/utils/metrobusRules'
 import { getUkRingLeg, getUkTripLabel, isUkRingBus, isUkRoute, selectUkLoopStops, UK_TURNAROUND_STOP_CODES } from '@/utils/ukRouteRules'
 import UkTimetableView from '@/components/UkTimetableView'
 
-const busIconG = L.divIcon({
-  className: '',
-  html: `<div style="background:#2563eb;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
-const busIconD = L.divIcon({
-  className: '',
-  html: `<div style="background:#f59e0b;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
-const busIconUnknown = L.divIcon({
-  className: '',
-  html: `<div style="background:#6b7280;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function createBusBlipIcon(
+  bus: BusPosition,
+  fallbackLabel: string,
+  accentColor?: string,
+): L.DivIcon {
+  const badgeText =
+    bus.stop_sequence != null ? `#${bus.stop_sequence}` : (fallbackLabel || '🚌')
+  const headingDeg = computeTrailHeadingDeg(bus)
+  const bg = accentColor ?? '#0284c7'
+  const arrowHtml =
+    headingDeg !== null
+      ? `<div data-heading="${headingDeg}" style="position:absolute;inset:-8px;transform:rotate(${headingDeg}deg);pointer-events:none;display:flex;justify-content:center;align-items:flex-start;"><div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid ${bg};filter:drop-shadow(0 0 1.5px #ffffff);"></div></div>`
+      : ''
+
+  return L.divIcon({
+    className: '',
+    html: `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 5px;border-radius:9999px;background:${bg};color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:800;line-height:1;letter-spacing:-0.02em;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.55);white-space:nowrap;">${arrowHtml}<span>${escapeHtml(badgeText)}</span></div>`,
+    iconSize: [28, 22],
+    iconAnchor: [14, 11],
+  })
+}
 
 const DAY_TYPES = [
   { key: 'H', label: 'Hafta İçi' },
@@ -86,56 +99,6 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
     })
   }, [schedule])
 
-  // Map direction code ('D'/'G') -> departure label (KALKIŞ / YÖNÜ)
-  const dirLabel = useMemo(() => {
-    const hasMetadata = !!metadata?.length
-    return (code: string) => {
-      if (stops && stops.length > 0) {
-        const dirStops = stops.filter(s => s.direction === code)
-        if (dirStops.length > 0) {
-          const variantsInDir = Array.from(new Set(dirStops.map(s => s.route_code)))
-          const firstStops = new Set<string>()
-          const lastStops = new Set<string>()
-
-          for (const v of variantsInDir) {
-            const vStops = dirStops.filter(s => s.route_code === v)
-            if (vStops.length > 0) {
-              firstStops.add(formatStopName(vStops[0].stop_name))
-              lastStops.add(formatStopName(vStops[vStops.length - 1].stop_name))
-            }
-          }
-
-          if (firstStops.size === 1) {
-            return t('routes.departureSuffix', { stopName: Array.from(firstStops)[0], defaultValue: '{{stopName}} KALKIŞ' })
-          } else if (lastStops.size === 1) {
-            return t('routes.directionSuffix', { stopName: Array.from(lastStops)[0], defaultValue: '{{stopName}} YÖNÜ' })
-          } else if (firstStops.size > 1) {
-            // Both first and last stops differ — use canonical variant (D0/G0)
-            const canonicalCode = variantsInDir.find(v => v.endsWith('_D0') || v.endsWith('_G0'))
-            if (canonicalCode) {
-              const canonStops = dirStops.filter(s => s.route_code === canonicalCode)
-              if (canonStops.length > 0) {
-                return t('routes.departureSuffix', { stopName: formatStopName(canonStops[0].stop_name), defaultValue: '{{stopName}} KALKIŞ' })
-              }
-            }
-            // Fallback: metadata direction_name first part
-            const meta = metadata?.find(m => (m.direction === 0 ? 'G' : 'D') === code)
-            if (meta?.direction_name) {
-              const firstPart = meta.direction_name.split(' - ')[0].trim()
-              if (firstPart) return t('routes.departureSuffix', { stopName: firstPart, defaultValue: '{{stopName}} KALKIŞ' })
-            }
-            return code === 'G' ? t('routes.directionG', 'Gidiş') : t('routes.directionD', 'Dönüş')
-          }
-        }
-      }
-
-      const baseLabel = getDirectionLabel(code, metadata, hasMetadata)
-      return baseLabel !== code && baseLabel !== 'Gidiş' && baseLabel !== 'Dönüş'
-        ? t('routes.departureSuffix', { stopName: baseLabel, defaultValue: '{{stopName}} KALKIŞ' })
-        : baseLabel === 'Gidiş' ? t('routes.directionG', 'Gidiş') : baseLabel === 'Dönüş' ? t('routes.directionD', 'Dönüş') : code
-    }
-  }, [metadata, stops, t])
-
   const availableDirections = useMemo(() => {
     if (!schedule) return [] as string[]
     const seen = new Set<string>()
@@ -144,6 +107,12 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
     }
     return Array.from(seen).sort()
   }, [schedule, dayType])
+
+  // Map direction code ('D'/'G') -> structured { stopName, tagKind } with disjoint terminal guard
+  const dirLabelMap = useMemo(
+    () => resolveDirectionTabLabels(availableDirections, metadata, stops),
+    [availableDirections, metadata, stops],
+  )
 
   const effectiveDirection = availableDirections.includes(direction)
     ? direction
@@ -232,16 +201,40 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
         </div>
 
         {availableDirections.length > 1 && (
-          <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-0">
-            {availableDirections.map((dir) => (
-              <button role="tab" aria-selected={effectiveDirection === dir} key={dir} onClick={() => setDirection(dir)}
-                className={`flex-1 text-xs py-2 px-2 font-medium transition-colors truncate border-b-2 -mb-px ${
-                  effectiveDirection === dir ? 'border-brand-primary text-brand-primary' : 'border-transparent text-text-muted hover:text-text-secondary'
-                }`}
-              >
-                {dirLabel(dir)}
-              </button>
-            ))}
+          <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-1 border-b border-surface-border">
+            {availableDirections.map((dir) => {
+              const labelInfo = dirLabelMap[dir] ?? { stopName: dir, tagKind: null }
+              const tagText =
+                labelInfo.tagKind === 'departure'
+                  ? t('routes.departureTag', 'KALKIŞ')
+                  : labelInfo.tagKind === 'direction'
+                    ? t('routes.directionTag', 'YÖNÜ')
+                    : null
+              const fullLabel = tagText ? `${labelInfo.stopName} ${tagText}` : labelInfo.stopName
+              return (
+                <button
+                  role="tab"
+                  aria-selected={effectiveDirection === dir}
+                  key={dir}
+                  title={fullLabel}
+                  onClick={() => setDirection(dir)}
+                  className={`flex-1 min-w-0 py-2 px-1.5 font-medium transition-colors border-b-2 -mb-px flex flex-col items-center justify-center gap-0.5 text-center ${
+                    effectiveDirection === dir
+                      ? 'border-brand-primary text-brand-primary'
+                      : 'border-transparent text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  <span className="line-clamp-2 text-[11px] sm:text-xs leading-tight break-words w-full">
+                    {labelInfo.stopName}
+                  </span>
+                  {tagText && (
+                    <span className="shrink-0 text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded bg-surface-muted/80 leading-none">
+                      {tagText}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
         )}
       </div>
@@ -467,6 +460,11 @@ export default function RoutePage() {
     )),
   )
 
+  const variantBusCounts = useMemo(
+    () => computeVariantBusCounts(buses, metadata, stopsDirections),
+    [buses, metadata, stopsDirections],
+  )
+
   const { isFavorite, toggle } = useFavorites()
   const routeName = isUk ? getUkTripLabel('full_ring') : metadata?.[0]?.full_name ?? hatKodu ?? ''
   const favItem = useMemo(() => ({ kind: 'route' as const, hat_kodu: hatKodu ?? '', name: routeName }), [hatKodu, routeName])
@@ -507,8 +505,8 @@ export default function RoutePage() {
     ? [41.0, 29.04]
     : buses?.[0] ? [buses[0].latitude, buses[0].longitude] : [41.015, 28.98]
   const ukLegs = {
-    to: { label: t('routes.ukToUzuncayir'), color: '#2563eb', icon: busIconG },
-    from: { label: t('routes.ukFromUzuncayir'), color: '#f59e0b', icon: busIconD },
+    to: { label: t('routes.ukToUzuncayir'), color: '#2563eb' },
+    from: { label: t('routes.ukFromUzuncayir'), color: '#f59e0b' },
   }
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
@@ -520,6 +518,7 @@ export default function RoutePage() {
 
   return (
     <div ref={el => { el?.toggleAttribute('inert', locked) }}
+      data-kiosk-locked={locked ? 'true' : undefined}
       className={`flex-1 min-h-0 flex flex-col overflow-hidden ${locked ? 'pointer-events-none select-none' : ''}`}>
       {/* Header */}
       {(!isKiosk || config.header !== false || (!locked && !mapOnly)) && (
@@ -527,10 +526,15 @@ export default function RoutePage() {
         {(!isKiosk || config.header !== false) && <div className="page-container px-4 py-3 flex items-center gap-2">
           {!isKiosk && <CompactBackButton alwaysShow testId="route-back-btn" />}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-bold text-brand-500 shrink-0">{hatKodu}</span>
+            <div className="flex items-start gap-2">
+              <span className="text-lg font-bold text-brand-500 shrink-0 leading-tight">{hatKodu}</span>
               {routeName && routeName !== hatKodu && (
-                <span className="text-xs text-text-secondary truncate">{routeName}</span>
+                <span
+                  title={routeName.length > 40 ? routeName : undefined}
+                  className="text-xs text-text-secondary line-clamp-2 leading-tight break-words pt-0.5"
+                >
+                  {routeName}
+                </span>
               )}
               {stale && <span className="text-xs text-amber-400 shrink-0">⚠️</span>}
             </div>
@@ -652,21 +656,12 @@ export default function RoutePage() {
                   selectedDirection={effectiveDir}
                   selectedVariant={effectiveVariant}
                   stops={stops ?? null}
+                  variantBusCounts={variantBusCounts}
                   onChange={handleChangeVariant}
                 />
               </div>
             ))}
-            {!mapOnly && !split && !isUk && buses && buses.length > 0 && (
-              <div className="flex items-center gap-4 px-1">
-                {[...new Map(buses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
-                  <div key={b.direction_letter} className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full border border-white/40 shrink-0" style={{ background: b.direction_letter === 'G' ? '#2563eb' : '#f59e0b' }} />
-                    <span className="text-[10px] text-text-secondary truncate">{b.direction ?? b.direction_letter}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className={mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'}>
+            <div className={`${mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'} ${locked ? 'kiosk-map-locked' : ''}`}>
               <MapContainer
                 keyboard={false}
                 zoomControl={!locked}
@@ -722,9 +717,10 @@ export default function RoutePage() {
                 ))}
                 {mapBuses.map((b) => {
                   const leg = isUk ? getUkRingLeg(b.stop_sequence, stopsForList) : null
-                  const icon = isUk
-                    ? (leg ? ukLegs[leg].icon : busIconUnknown)
-                    : b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown
+                  const accentColor = isUk
+                    ? (leg ? ukLegs[leg].color : '#6b7280')
+                    : undefined
+                  const icon = createBusBlipIcon(b, hatKodu, accentColor)
                   const label = isUk ? (leg ? ukLegs[leg].label : t('common.unknown')) : b.direction
                   return (
                     <Marker
@@ -762,6 +758,7 @@ export default function RoutePage() {
                   selectedDirection={effectiveDir}
                   selectedVariant={effectiveVariant}
                   stops={stops ?? null}
+                  variantBusCounts={variantBusCounts}
                   onChange={handleChangeVariant}
                 />
               </div>
@@ -804,8 +801,7 @@ export default function RoutePage() {
                   )}
                 </span>
                 {!isUk && busAtSequence.has(s.sequence) && (
-                  <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
-                        style={{ background: effectiveDir === 'D' ? '#f59e0b' : '#2563eb' }} />
+                  <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse bg-brand-500" />
                 )}
                 <span className="text-xs text-text-muted shrink-0">{s.stop_code}</span>
                 <svg className="w-4 h-4 text-text-muted shrink-0" fill="none" viewBox="0 0 24 24"

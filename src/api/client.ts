@@ -55,24 +55,47 @@ export class ApiHttpError extends Error {
   status: number
   path: string
   responseText: string
+  rawResponseText: string
+  responseBody?: unknown
   headers?: Headers
+  retryAfterSeconds?: number
 
   constructor(path: string, status: number, responseText: string, headers?: Headers) {
     let cleanText = responseText
+    let responseBody: unknown = undefined
+    let retryAfterSeconds: number | undefined = undefined
     try {
-      const parsed = JSON.parse(responseText) as { detail?: string }
-      if (parsed && typeof parsed.detail === 'string') {
-        cleanText = parsed.detail
+      const parsed = JSON.parse(responseText) as Record<string, unknown>
+      responseBody = parsed
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.detail === 'string') {
+          cleanText = parsed.detail
+        }
+        if (typeof parsed.retry_after_seconds === 'number' && Number.isFinite(parsed.retry_after_seconds)) {
+          retryAfterSeconds = Math.max(0, Math.ceil(parsed.retry_after_seconds))
+        }
       }
     } catch {
       // not JSON
+    }
+    if (retryAfterSeconds === undefined && headers) {
+      const headerVal = headers.get('Retry-After')
+      if (headerVal) {
+        const parsedSec = Number(headerVal)
+        if (Number.isFinite(parsedSec) && parsedSec >= 0) {
+          retryAfterSeconds = Math.ceil(parsedSec)
+        }
+      }
     }
     super(`API ${path} -> HTTP ${status}: ${cleanText}`)
     this.name = 'ApiHttpError'
     this.status = status
     this.path = path
     this.responseText = cleanText
+    this.rawResponseText = responseText
+    this.responseBody = responseBody
     this.headers = headers
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
