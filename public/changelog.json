@@ -1,6 +1,31 @@
 {
-  "updatedAt": "2026-12-21",
+  "updatedAt": "2026-12-26",
   "releases": [
+    {
+      "version": "0.5.3",
+      "date": "2026-12-26",
+      "title": {
+        "tr": "Canlı Telemetri, Akıllı Depar Kısayolları, 3 Kademeli Görünüm ve Kalıcı Hat Önbelleği",
+        "en": "Live Telemetry, Smart Branch Deep-Links, 3-Tier Density & Persistent Route Cache"
+      },
+      "changes": {
+        "tr": [
+          "Durak ve harita araç detay kartlarına standart telemetri ızgarası (GPS Zamanı, Tahmin Türü, Son Geçilen Durak, Bisiklet dahil 5'li donanım şeridi) ve iki durak arası mesafeye duyarlı takılı araç bilgisayarı tespiti eklendi.",
+          "Ana güzergahtan farklı durağa uğrayan gerçek deparlar için tek dokunuşla ilgili deparın durak listesini açan DEPAR kısayolu, yönlü '>' başlıklar ve uzun güzergah adları için çok satırlı sarma eklendi.",
+          "Durak varış listesi için 1:1 canlı önizlemeli 3 görünüm yoğunluğu (Ferah, Standart, Kompakt) ve üst üste binen harita araçları için alt panel seçicisi eklendi.",
+          "Ana Arama ekranına plaka (34 HO 1000 / 34ho1000), kapı numarası (C-233), #durak_kodu ve iett.istanbul bağlantısı çözümleme desteği eklendi; olmayan kapı numaralarında tekrarlı captcha döngüsü giderildi.",
+          "Hat ve durak bilgi pencerelerine sunucu önbellek zamanı ve hız sınırlı Zorla Yenile desteği, iPadOS üst bulanıklık düzeltmesi ve UK / 98D / UM13 için kural tabanlı birleşik ring görünümü eklendi."
+        ],
+        "en": [
+          "Upgraded Stop and Fleet Map vehicle detail cards with a standardized telemetry grid (GPS Time, Prediction Type, Last Stop Passed, uniform 5-chip amenities including Bicycle) and segment-aware stuck onboard computer detection.",
+          "Added clickable BRANCH badges that deep-link directly to that branch variant's stop list (suppressing administrative duplicates identical to the main route), directional '>' titles, and multiline wrapping for long terminal names.",
+          "Introduced 3 graduated arrival list density tiers (Cozy, Standard, Compact) with 1:1 live previews and a bottom-sheet vehicle picker for overlapping map markers.",
+          "Upgraded main Search into a unified omnibox supporting license plates, door numbers, #stop_code shortcuts, and iett.istanbul URLs, and eliminated repeated captcha prompts on nonexistent door numbers.",
+          "Added server cache age and rate-limited Force Refresh to Route/Stop Info modals, fixed iPadOS standalone top-bar blur overlap, and added a declarative unified ring engine for UK, 98D, and UM13."
+        ]
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.3"
+    },
     {
       "version": "0.5.2.3",
       "date": "2026-12-21",

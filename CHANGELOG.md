@@ -3,6 +3,13 @@
 All notable changes to iett-pwa are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.5.3] - 2026-12-26
+
+### Added, Changed & Fixed
+- **iPadOS Safe-Area, Same-Pathname Transitions & Opt-In Developer Diagnostics:** Removed forced `20px` `.ios-top-shield` blur on iPadOS standalone while preserving iPhone `BUG-14`; stabilized `AnimatedMain` per-pathname `layerKey` to prevent horizontal slide remounts on query updates; gated `startupTrace` & `StartupStatusBar` strictly behind opt-in Developer Diagnostics Mode with a guarded lazy `/settings/diagnostics` waterfall & resource inspector (`0 KB` Home bundle impact, enforced in CI via `scripts/verify-home-bundle.mjs`).
+- **StopPage, 3-Tier Density, Segment-Aware Telemetry & MapPage Parity:** Standardized telemetry grid (`GPS Time`, `Prediction Type` incl. `Scheduled (Not Departed)`, dev-only `Data Source`, dynamic `Last Stop Passed` with full diagnostic reasons in Dev Mode), segment-aware stuck onboard computer thresholds (`next_stop_segment_m`), restored physical mismatch notice with parenthetical cause, 3-tier `ArrivalDensityPicker` (`Cozy` / `Standard` / `Compact`) with `1:1` vertical previews, non-nested sibling clickable `DEPAR` badges with expanded mobile touch targets & `_D0`-identical suppression (`ANA HAT · Dxxxx` in Dev Mode), multiline `>` terminal titles, shared 5-chip `BusAmenityChips` (incl. `Bicycle`), `<=22px` overlapping bus picker, StrictMode-safe one-shot `aracReturnBus` sheet restoration, and full `MapPage` card parity + minimize bar + `sessionStorage` `arac` token reuse.
+- **Unified Search Omnibox, Declarative Route Rules, Cache Coherence & CI Hardening:** Upgraded `/search` for plates, door numbers, `#stop_code`, and `iett.istanbul` URLs; added `sessionStorage`-persisted & clock-safe `60s` delayed fade-in refresh & `404` captcha-loop fix on `AracBusOverlayPage`; added declarative `public/route-rules.json` (`UK`, `98D`, `UM13`), high-frequency-gated `RingTimetableView`, `85C` direction-tab collision guard, `VariantSelect` `(N)` counts, `MetrobusPage` corridor spacing, `MapPage` `/v1/fleet/meta` stale banner, `RouteInfoModal`/`StopInfoModal` `cache_info` + `Zorla Yenile`, Workbox status-200-only `iett-api` caching + Home snapshot pruning, and Node 22 CI alignment with locked `82 / 80 / 78 / 72` V8 coverage gates (`95/95` suites, `745/745` tests).
+
 ## [0.5.2.3] - 2026-12-21
 
 ### Changed & Improved
