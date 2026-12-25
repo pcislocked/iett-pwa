@@ -692,7 +692,61 @@ describe('MapPage', () => {
     expect(mainBadge).toHaveTextContent('Ana Hat · D4013')
     expect(mainBadge.className).toContain('bg-surface-muted/70')
     expect(mainBadge.className).toContain('before:-inset-y-2.5')
+    expect(mainBadge.className).toContain('before:-left-2')
+    expect(mainBadge.className).toContain('before:-right-1')
+    expect(mainBadge.className).not.toContain('before:-inset-x-2')
+    expect(mainBadge.closest('div.flex-1')?.className).toContain('overflow-hidden')
     expect(screen.queryByTestId('map-depar-badge')).toBeNull()
     expect(screen.getByTestId('map-dev-stop-pass-reason')).toHaveTextContent('GECISZAMANI=null · ham: KAVACIK (#4)')
+  })
+
+  it('hides SON GEÇİLEN DURAK in Normal Mode when route_is_live is false and shows not-live reason in Dev Mode (MEDIUM #2)', async () => {
+    const freshTs = new Date(Date.now() - 20_000).toISOString()
+    vi.mocked(api.fleet.detail).mockResolvedValue({
+      kapino: 'M-777',
+      plate: '34 HO 777',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 0,
+      operator: null,
+      last_seen: freshTs,
+      route_code: '15TY',
+      route_name: 'TOKATKÖY - ÜMRANİYE',
+      direction: 'ÜMRANİYE',
+      direction_letter: 'D',
+      nearest_stop: null,
+      stop_sequence: 5,
+      last_stop_name: 'KAVACIK',
+      last_stop_passed_at: '11:30:00',
+      last_stop_passed_age_s: 2400,
+      last_stop_distance_m: 6000,
+      next_stop_segment_m: 450,
+      resolved_route_code: '15TY',
+      route_is_live: false,
+      route_stops: [],
+    })
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/map?bus=M-777']}>
+          <Routes>
+            <Route path="/map" element={<MapPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('M-777')
+    // Normal mode: hides historical stop-pass telemetry when route_is_live is false
+    expect(screen.queryByTestId('map-bus-last-stop')).toBeNull()
+    expect(screen.queryByTestId('map-stop-pass-stale-note')).toBeNull()
+
+    // Dev mode: shows exact route_is_live=false diagnostic reason without stale warning
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('map-dev-stop-pass-reason')).toHaveTextContent(
+      'aktif seferde değil (route_is_live=false)',
+    )
+    expect(screen.queryByTestId('map-stop-pass-stale-note')).toBeNull()
   })
 })

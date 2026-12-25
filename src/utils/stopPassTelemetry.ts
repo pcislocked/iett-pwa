@@ -56,9 +56,11 @@ export function isStopPassTelemetryStale(params: {
   lastStopAgeSec: number | null
   gpsLastSeenTs?: string | null
   predictionType?: 'live' | 'scheduled' | null
+  routeIsLive?: boolean | null
 }): boolean {
-  const { bus, lastStopAgeSec, gpsLastSeenTs, predictionType } = params
-  if (predictionType === 'scheduled') return false
+  const { bus, lastStopAgeSec, gpsLastSeenTs, predictionType, routeIsLive } = params
+  if (routeIsLive === false) return false
+  if (predictionType !== undefined && predictionType !== 'live') return false
   if (isGpsStale(gpsLastSeenTs)) return false
   if (!bus?.last_stop_passed_at || lastStopAgeSec == null) return false
 

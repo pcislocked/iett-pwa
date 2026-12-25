@@ -150,6 +150,8 @@
     "notDepartedYet": "Not departed from first stop yet",
     "noStopPassData": "No stop-pass data",
     "devStopPassScheduled": "No data: scheduled departure (tahmintipi=0, not departed)",
+    "devStopPassUnknownPrediction": "No data: not a live prediction (prediction type unknown)",
+    "devStopPassNotLiveRoute": "No data: vehicle is not on an active trip (route_is_live=false)",
     "devStopPassNoKapino": "Unavailable: arrival record has no door number",
     "devStopPassLoading": "Loading: awaiting route vehicles…",
     "devStopPassError": "Unavailable: route vehicles request failed",

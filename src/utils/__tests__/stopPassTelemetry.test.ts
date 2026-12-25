@@ -102,5 +102,33 @@ describe('stopPassTelemetry (Madde 18)', () => {
         predictionType: 'live',
       }),
     ).toBe(true)
+
+    // Unknown prediction_type (null) or non-live route (routeIsLive: false) -> NOT stuck
+    expect(
+      isStopPassTelemetryStale({
+        bus: {
+          last_stop_passed_at: '13:00:00',
+          last_stop_passed_age_s: 1740,
+          last_stop_distance_m: 6000,
+          next_stop_segment_m: 450,
+        },
+        lastStopAgeSec: 1740,
+        gpsLastSeenTs: freshGps,
+        predictionType: null,
+      }),
+    ).toBe(false)
+    expect(
+      isStopPassTelemetryStale({
+        bus: {
+          last_stop_passed_at: '13:00:00',
+          last_stop_passed_age_s: 1740,
+          last_stop_distance_m: 6000,
+          next_stop_segment_m: 450,
+        },
+        lastStopAgeSec: 1740,
+        gpsLastSeenTs: freshGps,
+        routeIsLive: false,
+      }),
+    ).toBe(false)
   })
 })

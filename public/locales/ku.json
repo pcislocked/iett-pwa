@@ -150,6 +150,8 @@
     "notDepartedYet": "⠀",
     "noStopPassData": "⠀",
     "devStopPassScheduled": "⠀",
+    "devStopPassUnknownPrediction": "⠀",
+    "devStopPassNotLiveRoute": "⠀",
     "devStopPassNoKapino": "⠀",
     "devStopPassLoading": "⠀",
     "devStopPassError": "⠀",

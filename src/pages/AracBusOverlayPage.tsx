@@ -39,6 +39,33 @@ function getAracLastFetchKey(kapino: string): string {
   return `iett:arac-last-fetch:${kapino.trim().toUpperCase()}`
 }
 
+function readActiveAracLastFetchTime(kapino: string | undefined, nowMs = Date.now()): number | null {
+  if (!kapino) return null
+  const key = getAracLastFetchKey(kapino)
+  let raw: string | null = null
+  try {
+    raw = sessionStorage.getItem(key)
+  } catch {
+    return null
+  }
+  if (!raw) return null
+  const parsed = Number(raw)
+  if (
+    !Number.isFinite(parsed) ||
+    parsed <= 0 ||
+    parsed > nowMs ||
+    nowMs - parsed >= FORCE_REFRESH_DELAY_MS
+  ) {
+    try {
+      sessionStorage.removeItem(key)
+    } catch {
+      // ignore sessionStorage errors
+    }
+    return null
+  }
+  return parsed
+}
+
 
 
 function boolBadge(value: boolean | null | undefined, t: TFunction) {
@@ -155,7 +182,7 @@ export default function AracBusOverlayPage() {
   const [missionsData, setMissionsData] = useState<AracMissionsResponse | null>(null)
   const [fatalError, setFatalError] = useState<string | null>(null)
   const [inlineWarning, setInlineWarning] = useState<string | null>(null)
-  const [lastFetchTime, setLastFetchTime] = useState<number | null>(null)
+  const [lastFetchTime, setLastFetchTime] = useState<number | null>(() => readActiveAracLastFetchTime(kapino))
   const [serverTime, setServerTime] = useState<string | null>(null)
   const [showTimeInfoModal, setShowTimeInfoModal] = useState(false)
   const [showRefreshButton, setShowRefreshButton] = useState(false)
@@ -198,16 +225,40 @@ export default function AracBusOverlayPage() {
       setCanForceRefresh(false)
       return
     }
-    const remaining = FORCE_REFRESH_DELAY_MS - (Date.now() - lastFetchTime)
-    if (remaining <= 0) {
-      setCanForceRefresh(true)
-      return
+    let timeoutId: number | null = null
+    let cancelled = false
+
+    const checkCooldown = () => {
+      if (cancelled) return
+      const now = Date.now()
+      const elapsed = now - lastFetchTime
+      if (elapsed < 0) {
+        if (kapino) {
+          try {
+            sessionStorage.setItem(getAracLastFetchKey(kapino), String(now))
+          } catch {
+            // ignore sessionStorage errors
+          }
+        }
+        setCanForceRefresh(false)
+        setLastFetchTime(now)
+        return
+      }
+      if (elapsed >= FORCE_REFRESH_DELAY_MS) {
+        setCanForceRefresh(true)
+        return
+      }
+      setCanForceRefresh(false)
+      timeoutId = window.setTimeout(checkCooldown, Math.min(FORCE_REFRESH_DELAY_MS - elapsed, 1_000))
     }
-    setCanForceRefresh(false)
-    const timer = window.setTimeout(() => {
-      setCanForceRefresh(true)
-    }, remaining)
-    return () => window.clearTimeout(timer)
+
+    checkCooldown()
+    return () => {
+      cancelled = true
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId)
+      }
+    }
   }, [lastFetchTime, viewState, kapino])
 
   const fetchCaptcha = useCallback(async (signal?: AbortSignal) => {
@@ -218,21 +269,28 @@ export default function AracBusOverlayPage() {
     return challenge
   }, [])
 
-  const fetchBusData = useCallback(async (credentials: AracSessionCredentials, signal?: AbortSignal) => {
-    if (!kapino) return
+  const fetchBusData = useCallback(async (
+    credentials: AracSessionCredentials,
+    signal?: AbortSignal,
+    options?: { manualRefresh?: boolean },
+  ) => {
+    const targetKapino = kapino
+    if (!targetKapino) return
     setFatalError(null)
     setViewState('loading-data')
     try {
-      const res = await api.arac.detail(kapino, credentials, { signal })
+      const res = await api.arac.detail(targetKapino, credentials, { signal })
       if (!aliveRef.current || signal?.aborted) return
-      const fetchedAt = Date.now()
+      const nowMs = Date.now()
+      const preservedTs = options?.manualRefresh ? null : readActiveAracLastFetchTime(targetKapino, nowMs)
+      const effectiveFetchTime = preservedTs ?? nowMs
       setProfile(res.profile)
       setMissionsData(res.missions)
       setServerTime(res.server_time ?? null)
-      setLastFetchTime(fetchedAt)
-      setCanForceRefresh(false)
+      setLastFetchTime(effectiveFetchTime)
+      setCanForceRefresh(nowMs - effectiveFetchTime >= FORCE_REFRESH_DELAY_MS)
       try {
-        sessionStorage.setItem(getAracLastFetchKey(kapino), String(fetchedAt))
+        sessionStorage.setItem(getAracLastFetchKey(targetKapino), String(effectiveFetchTime))
       } catch {
         // ignore sessionStorage errors
       }
@@ -244,7 +302,7 @@ export default function AracBusOverlayPage() {
     }
   }, [kapino])
 
-  const startFlow = useCallback(async (forceReconnect = false) => {
+  const startFlow = useCallback(async (forceReconnect = false, manualRefresh = false) => {
     abortControllerRef.current?.abort()
     const controller = new AbortController()
     abortControllerRef.current = controller
@@ -265,7 +323,7 @@ export default function AracBusOverlayPage() {
     const existing = forceReconnect ? null : loadAracSession(kapino)
     if (existing && existing.sessionId === kapino) {
       try {
-        await fetchBusData(existing, signal)
+        await fetchBusData(existing, signal, { manualRefresh })
         return
       } catch (error) {
         if (!aliveRef.current || signal.aborted) return
@@ -315,7 +373,7 @@ export default function AracBusOverlayPage() {
               sessionKey: created.sessionKey,
             }, kapino)
             if (!aliveRef.current || signal.aborted) return
-            await fetchBusData(credentials, signal)
+            await fetchBusData(credentials, signal, { manualRefresh })
             return // Başarılı, çık
           } catch (err) {
             if (!aliveRef.current || signal.aborted || (err instanceof Error && err.name === 'AbortError')) return
@@ -357,12 +415,15 @@ export default function AracBusOverlayPage() {
     setCaptchaImage(null)
     setFatalError(null)
     setInlineWarning(null)
+    setCanForceRefresh(false)
+    setLastFetchTime(readActiveAracLastFetchTime(kapino))
     void startFlow()
   }, [kapino, startFlow])
 
   const handlePullRefresh = useCallback(async () => {
-    await startFlow()
-  }, [startFlow])
+    if (viewState === 'ready' && !canForceRefresh) return
+    await startFlow(false, true)
+  }, [canForceRefresh, startFlow, viewState])
 
   const submitManualCaptcha = useCallback(async () => {
     const answer = manualAnswer.trim()
@@ -469,7 +530,7 @@ export default function AracBusOverlayPage() {
                 data-testid="arac-force-refresh-btn"
                 onClick={() => {
                   setCanForceRefresh(false)
-                  void startFlow()
+                  void startFlow(false, true)
                 }}
                 className="metro-tilt text-sm px-2.5 py-1.5 border border-surface-border text-text-secondary flex items-center gap-1.5 hover:bg-surface-muted anim-fade-in transition-opacity duration-300"
                 title={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
@@ -658,7 +719,7 @@ export default function AracBusOverlayPage() {
               {showRefreshButton && (
                 <div className="flex items-center justify-between p-3 bg-amber-500/10 border border-amber-500/30 rounded">
                   <p className="text-xs text-amber-700 dark:text-amber-300">{t('arac.staleDataWarning', { defaultValue: 'Bu veri eski (5 dakikadan uzun süredir güncellenmedi).' })}</p>
-                  <button onClick={() => startFlow(true)} className="px-3 py-1.5 text-xs font-semibold bg-amber-600 text-white rounded">
+                  <button onClick={() => void startFlow(true, true)} className="px-3 py-1.5 text-xs font-semibold bg-amber-600 text-white rounded">
                     {t('common.refresh', { defaultValue: 'Yenile' })}
                   </button>
                 </div>
@@ -736,7 +797,7 @@ export default function AracBusOverlayPage() {
           key="time-modal"
           context="vehicle"
           onClose={() => setShowTimeInfoModal(false)}
-          onForceRefresh={() => void startFlow(true)}
+          onForceRefresh={() => void startFlow(true, true)}
           lastUpdated={lastFetchTime ? new Date(lastFetchTime) : null}
           iettUpdatedAt={serverTime}
           maxGpsTime={profile?.last_seen ?? null}

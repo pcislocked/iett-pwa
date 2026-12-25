@@ -150,6 +150,8 @@
     "notDepartedYet": "Henüz ilk duraktan kalkmadı",
     "noStopPassData": "Durak geçiş bilgisi yok",
     "devStopPassScheduled": "Bilgi yok: planlı kalkış (tahmintipi=0, henüz kalkmadı)",
+    "devStopPassUnknownPrediction": "Bilgi yok: canlı tahmin değil (tahmintipi bilinmiyor)",
+    "devStopPassNotLiveRoute": "Bilgi yok: araç aktif seferde değil (route_is_live=false)",
     "devStopPassNoKapino": "Bilgi alınamadı: varış kaydında kapı no yok",
     "devStopPassLoading": "Yükleniyor: hat araçları bekleniyor…",
     "devStopPassError": "Bilgi alınamadı: hat araçları sorgusu hata verdi",

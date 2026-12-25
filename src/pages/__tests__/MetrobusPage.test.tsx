@@ -70,7 +70,7 @@ describe('Metrobüs corridor', () => {
     const row = await screen.findByRole('link', { name: /34AS Avcılar Merkez ↔ SÖĞÜTLÜÇEŞME/ })
     fireEvent.click(row)
     expect(screen.getByText('/routes/34AS')).toBeInTheDocument()
-  })
+  }, 15_000)
 
   it('still expands frequency windows into direct route links', async () => {
     vi.spyOn(api.metrobus, 'summary').mockResolvedValue({

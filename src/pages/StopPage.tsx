@@ -488,7 +488,7 @@ function BusDetailSheet({
 
   const hasValidLiveStopPass = Boolean(
     arrival &&
-      arrival.prediction_type !== 'scheduled' &&
+      arrival.prediction_type === 'live' &&
       matchedRouteBus?.last_stop_passed_at &&
       lastStopAgeSec !== null,
   )
@@ -530,6 +530,11 @@ function BusDetailSheet({
     if (arrival.prediction_type === 'scheduled') {
       return t('stops.devStopPassScheduled', {
         defaultValue: 'Bilgi yok: planlı kalkış (tahmintipi=0, henüz kalkmadı)',
+      })
+    }
+    if (arrival.prediction_type !== 'live') {
+      return t('stops.devStopPassUnknownPrediction', {
+        defaultValue: 'Bilgi yok: canlı tahmin değil (tahmintipi bilinmiyor)',
       })
     }
     if (!arrival.kapino) {
@@ -811,7 +816,7 @@ function BusDetailSheet({
                 >
                   {arrival.route_code}
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 overflow-hidden">
                   <p id="bus-detail-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
                     {formatRuleArrivalDestination(arrival, routeRules)}
                   </p>
@@ -846,7 +851,7 @@ function BusDetailSheet({
                               onClose()
                               navigate(href(buildDeparStopsUrl(arrival.route_code, arrival.route_variant)))
                             }}
-                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer shrink-0 transition-colors ${toneClasses}`}
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:-right-1 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer shrink-0 transition-colors ${toneClasses}`}
                           >
                             {badgeLabel}
                           </button>
@@ -912,7 +917,7 @@ function BusDetailSheet({
                   >
                     {item.route_code}
                   </div>
-                  <div className="flex-1 min-w-0 flex flex-col">
+                  <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
                     <div className="flex items-start gap-1.5 min-w-0">
                       <button
                         type="button"
@@ -931,7 +936,7 @@ function BusDetailSheet({
                             onClose()
                             navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
                           }}
-                          className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                          className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                         >
                           {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                         </button>
@@ -951,7 +956,7 @@ function BusDetailSheet({
                               onClose()
                               navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
                             }}
-                            className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                            className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                           >
                             {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                           </button>
@@ -2903,7 +2908,7 @@ export default function StopPage() {
                       </div>
                     </div>
                   ) : (
-                    <div className={`relative flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}>
+                    <div className={`relative overflow-hidden flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}>
                       <div
                         style={{ backgroundColor: routeColor }}
                         className={`pointer-events-none text-white font-mono font-bold text-center shrink-0 leading-tight ${densityStyles.badge}`}
@@ -2928,7 +2933,7 @@ export default function StopPage() {
                               onClick={() => {
                                 navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
                               }}
-                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                             >
                               {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                             </button>
@@ -2962,7 +2967,7 @@ export default function StopPage() {
                                 onClick={() => {
                                   navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
                                 }}
-                                className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                                className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                               >
                                 {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                               </button>

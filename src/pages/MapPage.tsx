@@ -757,11 +757,16 @@ export default function MapPage() {
         bus: mergedDetail,
         lastStopAgeSec: mapLastStopAgeSec,
         gpsLastSeenTs: mergedDetail?.last_seen,
+        routeIsLive: mergedDetail?.route_is_live === true,
       }),
     [mergedDetail, mapLastStopAgeSec],
   )
 
-  const mapHasValidStopPass = Boolean(mergedDetail?.last_stop_passed_at && mapLastStopAgeSec !== null)
+  const mapHasValidStopPass = Boolean(
+    mergedDetail?.route_is_live === true &&
+      mergedDetail?.last_stop_passed_at &&
+      mapLastStopAgeSec !== null,
+  )
   const mapShowStopPassRow = mapHasValidStopPass || devDiagnosticsEnabled
 
   const mapDevStopPassReason = useMemo(() => {
@@ -784,6 +789,11 @@ export default function MapPage() {
     if (!mergedDetail) {
       return t('stops.devStopPassNotInPointPassing', {
         defaultValue: 'Bilgi alınamadı: araç point-passing listesinde yok',
+      })
+    }
+    if (mergedDetail.route_is_live !== true) {
+      return t('stops.devStopPassNotLiveRoute', {
+        defaultValue: 'Bilgi yok: araç aktif seferde değil (route_is_live=false)',
       })
     }
     if (mergedDetail.last_stop_name || mergedDetail.stop_sequence != null) {
@@ -1051,7 +1061,7 @@ export default function MapPage() {
                   >
                     {mergedDetail?.resolved_route_code || '...'}
                   </div>
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 min-w-0 overflow-hidden">
                     <div className="flex items-start gap-2 mb-0.5">
                       <p data-testid="map-bus-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
                         {mapCardTitle}
@@ -1087,7 +1097,7 @@ export default function MapPage() {
                               if (!rc || !mergedDetail?.route_variant) return
                               navigate(buildDeparStopsUrl(rc, mergedDetail.route_variant, mergedDetail.direction_letter))
                             }}
-                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-default shrink-0 transition-colors ${toneClasses}`}
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:-right-1 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-default shrink-0 transition-colors ${toneClasses}`}
                           >
                             {badgeLabel}
                           </button>

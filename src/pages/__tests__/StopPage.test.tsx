@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode, useEffect, type ReactNode } from 'react'
@@ -1317,9 +1317,19 @@ describe('StopPage Announcements', () => {
     expect(deparBtn.closest('a, button')).toBe(deparBtn)
     expect(deparBtn.parentElement?.closest('a, button')).toBeNull()
     expect(deparBtn.parentElement).toHaveTextContent('M-4742')
-    // Madde 29: expanded invisible mobile touch target via ::before pseudo-element
+    // Madde 29 + containment: expanded invisible mobile touch target clipped away from EtaChip
     expect(deparBtn.className).toContain('before:-inset-y-2.5')
-    expect(deparBtn.className).toContain('before:-inset-x-2')
+    expect(deparBtn.className).toContain('before:-left-2')
+    expect(deparBtn.className).toContain('before:right-0')
+    expect(deparBtn.className).not.toContain('before:-inset-x-2')
+    const leftColumn = deparBtn.closest('div.relative')
+    expect(leftColumn?.className).toContain('overflow-hidden')
+    // Clicking EtaChip opens BusDetailSheet without triggering DEPAR navigation
+    fireEvent.click(screen.getByText('4 dk').closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByTestId('loc-spy')).toHaveTextContent('/stops/1234')
+    fireEvent.click(screen.getByRole('button', { name: 'Kapat' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     fireEvent.click(deparBtn)
     expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent(
@@ -1557,16 +1567,20 @@ describe('StopPage Announcements', () => {
     expect(await screen.findByRole('dialog')).toHaveTextContent('M-1001')
 
     // Same-path ?bus= switch M-1001 -> C-2002 replaces open sheet
-    navFn('/stops/1234?bus=C-2002', { replace: true })
+    act(() => {
+      navFn('/stops/1234?bus=C-2002', { replace: true })
+    })
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toHaveTextContent('C-2002')
-    })
+    }, { timeout: 4000 })
 
     // Same-path ?bus= removal closes sheet and clears saved sessionStorage bus
-    navFn('/stops/1234', { replace: true })
+    act(() => {
+      navFn('/stops/1234', { replace: true })
+    })
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
-    })
+    }, { timeout: 4000 })
     expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
   })
 
@@ -1641,5 +1655,65 @@ describe('StopPage Announcements', () => {
     )
     expect(await screen.findByRole('dialog')).toHaveTextContent('M-4742')
     expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
+  })
+
+  it('hides SON GEÇİLEN DURAK in Normal Mode when prediction_type is null and shows unknown-prediction reason in Dev Mode (MEDIUM #1)', async () => {
+    const freshGps = new Date(Date.now() - 20_000).toISOString()
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15F',
+          eta_minutes: 5,
+          eta_raw: '5 dk',
+          kapino: 'M-901',
+          last_seen_ts: freshGps,
+          prediction_type: null,
+        }),
+      ],
+      headers: new Headers(),
+    })
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M-901',
+        plate: '34AA901',
+        latitude: 41.09,
+        longitude: 29.09,
+        speed: 20,
+        operator: null,
+        last_seen: freshGps,
+        route_code: '15F',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 7,
+        last_stop_name: 'KAVACIK',
+        last_stop_passed_at: '12:00:00',
+        last_stop_passed_age_s: 2000,
+        last_stop_distance_m: 6000,
+        next_stop_segment_m: 450,
+      } as BusPosition,
+    ])
+
+    renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    // Normal mode: prediction_type=null hides SON GEÇİLEN DURAK and suppresses stale warning even with valid bus pass data
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    expect(screen.queryByTestId('stop-pass-stale-note')).toBeNull()
+
+    // Dev mode: shows exact unknown-prediction diagnostic reason
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('dev-stop-pass-reason')).toHaveTextContent(
+      'canlı tahmin değil (tahmintipi bilinmiyor)',
+    )
+    expect(screen.queryByTestId('stop-pass-stale-note')).toBeNull()
   })
 })
