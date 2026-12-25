@@ -6,16 +6,18 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    alias: { '@': path.resolve(__dirname, 'src') },
+    alias: { '@': path.resolve(import.meta.dirname, 'src') },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],
+      include: ['src/**/*.{ts,tsx}', 'scripts/**/*.mjs'],
+      exclude: ['src/**/__tests__/**', 'src/**/*.test.{ts,tsx}', 'src/test/**', 'src/dev/**', 'src/vite-env.d.ts'],
       thresholds: {
-        lines: 45,
-        functions: 40,
-        branches: 30,
-        statements: 45
-      }
+        lines: 82,
+        statements: 80,
+        functions: 78,
+        branches: 72,
+      },
     },
   },
 })
