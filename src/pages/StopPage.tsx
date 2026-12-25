@@ -39,7 +39,7 @@ import {
   getStopPassStaleThresholds,
   isStopPassTelemetryStale,
 } from '@/utils/stopPassTelemetry'
-import { consumeAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
+import { clearAracReturnBus, peekAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
 import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
 import { isGpsStale, parseGpsTimestamp, formatGpsTimestamp } from '@/utils/dateUtils'
 
@@ -1298,7 +1298,7 @@ export default function StopPage() {
   const busQueryParam = searchParams.get('bus')
   const prevBusQueryRef = useRef<string | null>(busQueryParam)
   const [initialReturnBus] = useState<string | null>(() =>
-    isKiosk ? null : consumeAracReturnBus(location.pathname),
+    isKiosk ? null : peekAracReturnBus(location.pathname),
   )
   const pendingRestoreBusRef = useRef<string | null>(
     busQueryParam?.trim() || initialReturnBus || null,
@@ -1706,7 +1706,7 @@ export default function StopPage() {
       lastRestoreDcodeRef.current = dcode
       prevBusQueryRef.current = busQueryParam
       pendingRestoreBusRef.current =
-        busQueryParam?.trim() || (isKiosk ? null : consumeAracReturnBus(location.pathname))
+        busQueryParam?.trim() || (isKiosk ? null : peekAracReturnBus(location.pathname))
     } else if (busQueryParam !== prevBusQueryRef.current) {
       prevBusQueryRef.current = busQueryParam
       const nextBus = busQueryParam?.trim() || null
@@ -1749,6 +1749,11 @@ export default function StopPage() {
       setSelectedArrival(matched)
     }
   }, [dcode, location.pathname, busQueryParam, isKiosk, selectedArrival, arrivals])
+
+  // Clear one-shot return token in a committed mount/pathname effect (StrictMode-safe and purges mismatched tokens)
+  useEffect(() => {
+    clearAracReturnBus()
+  }, [location.pathname])
 
   const maxGpsTime = useMemo(() => {
     if (!arrivals || arrivals.length === 0 || !lastUpdated) return null

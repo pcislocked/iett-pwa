@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useEffect, type ReactNode } from 'react'
+import { StrictMode, useEffect, type ReactNode } from 'react'
 
 import StopPage from '@/pages/StopPage'
 import { api, ApiHttpError, type Arrival, type BusPosition } from '@/api/client'
 import { saveAracSession, clearAracSession } from '@/api/aracSession'
+import { saveAracReturnBus } from '@/utils/aracReturnBus'
 import { DEV_DIAGNOSTICS_KEY, setDevDiagnosticsEnabled } from '@/utils/startupTrace'
 import i18n from '@/i18n'
 
@@ -1434,6 +1435,79 @@ describe('StopPage Announcements', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
-    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBeNull()
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
+  })
+
+  it('purges mismatched return token on another stop and restores cleanly under React.StrictMode (HIGH + MEDIUM #1)', async () => {
+    vi.mocked(api.stops.detail).mockImplementation(async (dcode: string) => ({
+      dcode,
+      name: `Stop ${dcode}`,
+      latitude: 41.09,
+      longitude: 29.09,
+    }))
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY',
+          eta_minutes: 4,
+          eta_raw: '4 dk',
+          kapino: 'M-4742',
+          plate: '34TP4323',
+          lat: 41.091,
+          lon: 29.091,
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    // 1. Mismatch purge: save token for /stops/220642, visit /stops/260211 -> does not open AND clears token
+    saveAracReturnBus('/stops/220642', 'M-4742')
+    const qcOther = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { unmount: unmountOther } = render(
+      <QueryClientProvider client={qcOther}>
+        <MemoryRouter initialEntries={['/stops/260211']}>
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('4 dk')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
+    unmountOther()
+
+    // Later visiting /stops/220642 must NOT reopen stale bus
+    const qcOriginal = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { unmount: unmountOriginal } = render(
+      <QueryClientProvider client={qcOriginal}>
+        <MemoryRouter initialEntries={['/stops/220642']}>
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('4 dk')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    unmountOriginal()
+
+    // 2. React.StrictMode double-invocation preserves return token and restores sheet cleanly
+    saveAracReturnBus('/stops/220642', 'M-4742')
+    const qcStrict = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <StrictMode>
+        <QueryClientProvider client={qcStrict}>
+          <MemoryRouter initialEntries={['/stops/220642']}>
+            <Routes>
+              <Route path="/stops/:dcode" element={<StopPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </StrictMode>,
+    )
+    expect(await screen.findByRole('dialog')).toHaveTextContent('M-4742')
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
   })
 })

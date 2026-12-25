@@ -541,6 +541,50 @@ export function isPrimaryRuleVariant(
   return false
 }
 
+/**
+ * Returns true if a non-canonical variant (`_Dxxxx`) has the exact same ordered
+ * `stop_code` sequence as the canonical `_D0`/`_G0` variant for its direction.
+ */
+export function isVariantStopListIdenticalToCanonical(
+  variantCode: string | null | undefined,
+  stops: RouteStop[] | null | undefined,
+): boolean {
+  if (!variantCode || !stops?.length) return false
+  const trimmed = variantCode.trim()
+  if (!trimmed || /_[DG]0$/i.test(trimmed)) return false
+  const upperTarget = trimmed.toUpperCase()
+
+  const targetStops = stops.filter((s) => s.route_code?.trim().toUpperCase() === upperTarget)
+  if (targetStops.length === 0) return false
+
+  const dir = targetStops[0].direction
+  const canonicalStopsByVariant = new Map<string, RouteStop[]>()
+  for (const s of stops) {
+    if (s.direction !== dir || !s.route_code) continue
+    const code = s.route_code.trim()
+    if (!/_[DG]0$/i.test(code)) continue
+    const upperCode = code.toUpperCase()
+    const list = canonicalStopsByVariant.get(upperCode) ?? []
+    list.push(s)
+    canonicalStopsByVariant.set(upperCode, list)
+  }
+  if (canonicalStopsByVariant.size === 0) return false
+
+  const toSig = (list: RouteStop[]): string =>
+    [...list]
+      .sort((a, b) => a.sequence - b.sequence)
+      .map((s) => s.stop_code)
+      .join('|')
+
+  const targetSig = toSig(targetStops)
+  for (const canonStops of canonicalStopsByVariant.values()) {
+    if (canonStops.length > 0 && toSig(canonStops) === targetSig) {
+      return true
+    }
+  }
+  return false
+}
+
 export function resolveVisibleDeparCode(opts: {
   routeVariant?: string | null
   isTrueDepar?: boolean | null

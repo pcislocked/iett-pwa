@@ -34,7 +34,7 @@ import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
 import { buildDeparStopsUrl, extractHHMM, formatRelativeAgeSeconds } from '@/utils/etaFormat'
 import { computeValidLastStopAgeSec, isStopPassTelemetryStale } from '@/utils/stopPassTelemetry'
-import { consumeAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
+import { clearAracReturnBus, peekAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
 import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
 import { useRouteRules } from '@/hooks/useRouteRules'
 import { getRouteRule, resolveVisibleDeparCode } from '@/utils/routeRulesEngine'
@@ -247,7 +247,7 @@ export default function MapPage() {
   const busQueryParam = searchParams.get('bus')
   const prevBusQueryRef = useRef<string | null>(busQueryParam)
   const [initialReturnBus] = useState<string | null>(() =>
-    consumeAracReturnBus(routeLocation.pathname),
+    busQueryParam?.trim() ? null : peekAracReturnBus(routeLocation.pathname),
   )
   const initialBus = busQueryParam?.trim() || initialReturnBus || null
   const restoredBusOnMountRef = useRef<string | null>(initialBus)
@@ -273,6 +273,11 @@ export default function MapPage() {
   const [areaStops, setAreaStops] = useState<NearbyStop[]>([])
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
+
+  // Clear one-shot return token in a committed mount/pathname effect (StrictMode-safe and purges mismatched tokens)
+  useEffect(() => {
+    clearAracReturnBus()
+  }, [routeLocation.pathname])
 
   // Sync selectedKapino when same-path URL ?bus= changes (e.g. /map?bus=A -> /map?bus=B -> /map)
   useEffect(() => {

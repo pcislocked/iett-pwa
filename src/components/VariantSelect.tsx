@@ -7,6 +7,7 @@ import {
   isGhostVariant,
   isHiddenDirection,
   isPrimaryRuleVariant,
+  isVariantStopListIdenticalToCanonical,
   type RouteRule,
 } from '@/utils/routeRulesEngine'
 
@@ -126,51 +127,10 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
     return [gGroup, dGroup].filter(Boolean) as { directionCode: string, label: string, options: VariantOption[] }[]
   }, [metadata, stopsDirections, stops, t, rule])
 
-  // Precompute which variant codes have an ordered stop_code list identical to their direction's _D0/_G0
-  const identicalToCanonicalCodes = useMemo(() => {
-    const identical = new Set<string>()
-    if (!stops?.length) return identical
-    const byDirAndVariant = new Map<string, Map<string, RouteStop[]>>()
-    for (const s of stops) {
-      if (!s.route_code) continue
-      const dir = s.direction
-      let dirMap = byDirAndVariant.get(dir)
-      if (!dirMap) {
-        dirMap = new Map()
-        byDirAndVariant.set(dir, dirMap)
-      }
-      const list = dirMap.get(s.route_code) ?? []
-      list.push(s)
-      dirMap.set(s.route_code, list)
-    }
-    const toSig = (list: RouteStop[]): string =>
-      [...list]
-        .sort((a, b) => a.sequence - b.sequence)
-        .map((s) => s.stop_code)
-        .join('|')
-
-    for (const dirMap of byDirAndVariant.values()) {
-      let canonicalSig: string | null = null
-      for (const [vCode, vStops] of dirMap.entries()) {
-        if (/_[DG]0$/i.test(vCode) && vStops.length > 0) {
-          canonicalSig = toSig(vStops)
-          break
-        }
-      }
-      if (!canonicalSig) continue
-      for (const [vCode, vStops] of dirMap.entries()) {
-        if (!/_[DG]0$/i.test(vCode) && vStops.length > 0 && toSig(vStops) === canonicalSig) {
-          identical.add(vCode.toUpperCase())
-        }
-      }
-    }
-    return identical
-  }, [stops])
-
   const shouldShowDeparPill = (code: string): boolean => {
     if (!extractDeparCode(code)) return false
     if (isPrimaryRuleVariant(rule, code)) return false
-    if (identicalToCanonicalCodes.has(code.toUpperCase())) return false
+    if (isVariantStopListIdenticalToCanonical(code, stops)) return false
     return true
   }
 

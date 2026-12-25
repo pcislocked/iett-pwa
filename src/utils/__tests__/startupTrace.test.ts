@@ -17,6 +17,7 @@ import {
   onStartupSettled,
   registerStartupColdBatches,
   resetStartupTraceForTests,
+  setDevDiagnosticsEnabled,
 } from '../startupTrace'
 
 describe('startupTrace cold-start state machine', () => {
@@ -233,6 +234,32 @@ describe('startupTrace cold-start state machine', () => {
     notifyStartupLateNearbyReady(2)
     expect(getStartupStatusSnapshot().phase).toBe('done')
     expect(getStartupTraceReport().spans).toHaveLength(0)
+    unsub()
+  })
+
+  it('still fires onStartupSettled exactly once when Developer Diagnostics Mode is toggled off mid-flight', () => {
+    resetStartupTraceForTests({ initialHome: true, enabled: true })
+    const settled = vi.fn()
+    const unsub = onStartupSettled(settled, 4_000)
+
+    expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(true)
+    notifyStartupMeta([])
+    notifyStartupItem('stop', '301341', false)
+    expect(settled).not.toHaveBeenCalled()
+
+    // Toggle dev diagnostics off mid-flight during active cold-start batch
+    setDevDiagnosticsEnabled(false)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    expect(settled).not.toHaveBeenCalled()
+
+    // Batch completes -> onStartupSettled must fire exactly once
+    completeStartupColdBatch({ ok: true })
+    expect(settled).toHaveBeenCalledTimes(1)
+
+    // Subsequent calls/timers must not fire it a second time
+    vi.advanceTimersByTime(5_000)
+    expect(settled).toHaveBeenCalledTimes(1)
     unsub()
   })
 })

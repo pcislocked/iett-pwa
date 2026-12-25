@@ -1,11 +1,12 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import MapPage from '@/pages/MapPage'
 import { api, type BusPosition } from '@/api/client'
 import { saveAracSession, clearAracSession } from '@/api/aracSession'
+import { saveAracReturnBus } from '@/utils/aracReturnBus'
 import { DEV_DIAGNOSTICS_KEY, setDevDiagnosticsEnabled } from '@/utils/startupTrace'
 
 let mockZoom = 11
@@ -602,5 +603,44 @@ describe('MapPage', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('map-bus-card')).toBeNull()
     })
+  })
+
+  it('restores saved return-token bus cleanly under React.StrictMode and clears token (MEDIUM #1)', async () => {
+    const freshTs = new Date(Date.now() - 30_000).toISOString()
+    vi.mocked(api.fleet.detail).mockResolvedValue({
+      kapino: 'M-500',
+      plate: '34 HO 500',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 35,
+      operator: null,
+      last_seen: freshTs,
+      route_code: '15TY',
+      route_name: 'TOKATKÖY - ÜMRANİYE',
+      direction: 'ÜMRANİYE',
+      direction_letter: 'D',
+      nearest_stop: null,
+      stop_sequence: 5,
+      resolved_route_code: '15TY',
+      route_is_live: true,
+      route_stops: [],
+    })
+
+    saveAracReturnBus('/map', 'M-500')
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <StrictMode>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/map']}>
+            <Routes>
+              <Route path="/map" element={<MapPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </StrictMode>,
+    )
+
+    expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('M-500')
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
   })
 })

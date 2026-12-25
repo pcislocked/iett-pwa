@@ -40,6 +40,7 @@ import {
   isRuleRingBus,
   isRuleTurnaroundStop,
   isUnifiedRingRule,
+  isVariantStopListIdenticalToCanonical,
   resolveVisibleDeparCode,
   selectRuleLoopStops,
   type RouteRule,
@@ -791,6 +792,9 @@ export default function RoutePage() {
                 {!locked && tab === 'map' && (() => {
                   const mapVariantDepar = resolveVisibleDeparCode({
                     routeVariant: effectiveVariant,
+                    isTrueDepar: isVariantStopListIdenticalToCanonical(effectiveVariant, visibleStops)
+                      ? false
+                      : undefined,
                     rule: routeRule,
                     devMode: false,
                     allowDevRaw: false,
@@ -878,7 +882,11 @@ export default function RoutePage() {
                   const label = isUnifiedRing && ringLegs ? (leg ? ringLegs[leg].label : t('common.unknown')) : b.direction
                   const busDeparCode = resolveVisibleDeparCode({
                     routeVariant: b.route_variant,
-                    isTrueDepar: b.is_true_depar,
+                    isTrueDepar:
+                      b.is_true_depar ??
+                      (isVariantStopListIdenticalToCanonical(b.route_variant, visibleStops)
+                        ? false
+                        : undefined),
                     rule: routeRule,
                     devMode: false,
                     allowDevRaw: false,

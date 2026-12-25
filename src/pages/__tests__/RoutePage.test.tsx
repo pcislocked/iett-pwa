@@ -754,4 +754,88 @@ describe('RoutePage', () => {
     })
     expect(await screen.findByText('DEPAR OZEL DURAK')).toBeInTheDocument()
   })
+
+  it('suppresses route-map-depar-badge for _D0-identical variants and route-popup-depar-badge when is_true_depar=false (MEDIUM #2)', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValue([
+      { hat_kodu: '15KB', variant_code: '15KB_G_D0', direction: 0, direction_name: 'KAVACIK - KADIKÖY', full_name: 'KAVACIK - KADIKÖY', depar_no: 0 },
+      { hat_kodu: '15KB', variant_code: '15KB_G_D6642', direction: 0, direction_name: 'KAVACIK - KADIKÖY', full_name: 'KAVACIK - KADIKÖY', depar_no: 6642 },
+      { hat_kodu: '15KB', variant_code: '15KB_G_D6233', direction: 0, direction_name: 'KAVACIK - ÜMRANİYE', full_name: 'KAVACIK - ÜMRANİYE', depar_no: 6233 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValue([
+      { route_code: '15KB_G_D0', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15KB_G_D0', direction: 'G', sequence: 2, stop_code: '200', stop_name: 'B', latitude: 41.02, longitude: 29.02, district: null },
+      { route_code: '15KB_G_D6642', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15KB_G_D6642', direction: 'G', sequence: 2, stop_code: '200', stop_name: 'B', latitude: 41.02, longitude: 29.02, district: null },
+      { route_code: '15KB_G_D6233', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15KB_G_D6233', direction: 'G', sequence: 2, stop_code: '999', stop_name: 'C', latitude: 41.03, longitude: 29.03, district: null },
+    ])
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M-FALSE',
+        plate: '34 AA 6642',
+        latitude: 41.01,
+        longitude: 29.01,
+        speed: 25,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15KB',
+        route_variant: '15KB_G_D6642',
+        is_true_depar: false,
+        route_name: '15KB',
+        direction: 'KADIKÖY',
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 1,
+      },
+      {
+        kapino: 'M-TRUE',
+        plate: '34 BB 6233',
+        latitude: 41.03,
+        longitude: 29.03,
+        speed: 30,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15KB',
+        route_variant: '15KB_G_D6233',
+        is_true_depar: true,
+        route_name: '15KB',
+        direction: 'ÜMRANİYE',
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 2,
+      },
+    ])
+
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber() {
+      const nav = useNavigate()
+      React.useEffect(() => { navFn = nav }, [nav])
+      return null
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/15KB?tab=map&variant=15KB_G_D6642&dir=G']}>
+          <NavGrabber />
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('M-FALSE')
+    // 15KB_G_D6642 has identical stop sequence to 15KB_G_D0 -> NO route-map-depar-badge, NO variant-depar-pill
+    expect(screen.queryByTestId('route-map-depar-badge')).toBeNull()
+    expect(screen.queryByTestId('variant-depar-pill')).toBeNull()
+    // Popup for M-FALSE (is_true_depar=false) has NO popup depar button, while M-TRUE (is_true_depar=true) DOES
+    const popupBadges = screen.getAllByTestId('route-popup-depar-badge')
+    expect(popupBadges).toHaveLength(1)
+    expect(popupBadges[0]).toHaveTextContent('Depar · D6233')
+
+    // Switch to genuine depar variant 15KB_G_D6233 -> route-map-depar-badge appears
+    navFn('/routes/15KB?tab=map&variant=15KB_G_D6233&dir=G', { replace: true })
+    expect(await screen.findByTestId('route-map-depar-badge')).toHaveTextContent('Depar · D6233')
+  })
 })

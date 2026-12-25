@@ -1,8 +1,10 @@
 const ARAC_RETURN_BUS_KEY = 'iett:arac-return-bus'
+const DEFAULT_MAX_AGE_MS = 30 * 60 * 1000
 
 interface AracReturnBusRecord {
   pathname: string
   kapino: string
+  ts: number
 }
 
 /**
@@ -13,7 +15,7 @@ export function saveAracReturnBus(pathname: string, kapino: string): void {
   const trimmed = kapino.trim()
   if (!pathname || !trimmed) return
   try {
-    const record: AracReturnBusRecord = { pathname, kapino: trimmed }
+    const record: AracReturnBusRecord = { pathname, kapino: trimmed, ts: Date.now() }
     sessionStorage.setItem(ARAC_RETURN_BUS_KEY, JSON.stringify(record))
   } catch {
     // ignore sessionStorage errors
@@ -21,24 +23,49 @@ export function saveAracReturnBus(pathname: string, kapino: string): void {
 }
 
 /**
- * Consumes and immediately removes the one-shot return token when returning to
- * the matching `pathname`. Returns `null` if missing or for a different route.
+ * Pure read (zero storage side effects — safe inside React render / StrictMode
+ * `useState` initializers). Returns the saved `kapino` only when `pathname`
+ * matches and the token has not expired (`Date.now() - ts <= maxAgeMs`).
  */
-export function consumeAracReturnBus(pathname: string): string | null {
-  if (!pathname) return null
+export function peekAracReturnBus(
+  expectedPathname: string,
+  maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+): string | null {
+  if (!expectedPathname) return null
   try {
     const raw = sessionStorage.getItem(ARAC_RETURN_BUS_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<AracReturnBusRecord>
-    if (parsed?.pathname !== pathname) return null
-    sessionStorage.removeItem(ARAC_RETURN_BUS_KEY)
+    if (parsed?.pathname !== expectedPathname) return null
+    if (typeof parsed.ts !== 'number' || !Number.isFinite(parsed.ts)) return null
+    if (Date.now() - parsed.ts > maxAgeMs) return null
     return typeof parsed.kapino === 'string' && parsed.kapino.trim() ? parsed.kapino.trim() : null
   } catch {
-    try {
-      sessionStorage.removeItem(ARAC_RETURN_BUS_KEY)
-    } catch {
-      // ignore sessionStorage errors
-    }
     return null
   }
+}
+
+/**
+ * Unconditionally deletes `'iett:arac-return-bus'` from sessionStorage.
+ * Intended to be called from committed mount/pathname `useEffect`s.
+ */
+export function clearAracReturnBus(): void {
+  try {
+    sessionStorage.removeItem(ARAC_RETURN_BUS_KEY)
+  } catch {
+    // ignore sessionStorage errors
+  }
+}
+
+/**
+ * Reads via `peekAracReturnBus` and unconditionally removes the stored token
+ * (even when the pathname did not match or the token expired).
+ */
+export function consumeAracReturnBus(
+  expectedPathname: string,
+  maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+): string | null {
+  const kapino = peekAracReturnBus(expectedPathname, maxAgeMs)
+  clearAracReturnBus()
+  return kapino
 }
