@@ -8,7 +8,7 @@ import {
   setupAppUpdateChecks,
 } from '@/utils/appUpdate'
 
-async function flushAsync(turns = 6): Promise<void> {
+async function flushAsync(turns = 32): Promise<void> {
   for (let i = 0; i < turns; i += 1) {
     await Promise.resolve()
   }

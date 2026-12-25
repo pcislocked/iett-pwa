@@ -172,7 +172,7 @@ describe('ChangelogPage Component', () => {
       if (url.includes('changelog.json')) {
         return Promise.resolve(new Response(JSON.stringify(changelogPayload), { status: 200 }))
       }
-      if (url.includes('api.github.com')) {
+      if (new URL(url, 'https://iett.example').hostname === 'api.github.com') {
         return Promise.resolve(new Response(JSON.stringify(ghReleases), { status: 200 }))
       }
       return Promise.reject(new Error('Unexpected URL'))
@@ -242,7 +242,7 @@ describe('ChangelogPage Component', () => {
       if (url.includes('changelog.json')) {
         return Promise.resolve(new Response(JSON.stringify({ releases: [] }), { status: 200 }))
       }
-      if (url.includes('api.github.com')) {
+      if (new URL(url, 'https://iett.example').hostname === 'api.github.com') {
         return Promise.resolve(
           new Response(
             JSON.stringify([
