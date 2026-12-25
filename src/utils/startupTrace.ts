@@ -62,10 +62,35 @@ export interface StartupTraceReport {
   spans: readonly StartupTraceSpan[]
 }
 
+export const DEV_DIAGNOSTICS_KEY = 'iett:dev-diagnostics'
+
 const MAX_SPANS = 120
 const READY_HOLD_MS = 3_000
 const DEGRADED_HOLD_MS = 4_500
 const FADE_DURATION_MS = 320
+
+const devDiagnosticsListeners = new Set<() => void>()
+
+export function readDevDiagnosticsEnabled(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(DEV_DIAGNOSTICS_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+export function subscribeDevDiagnostics(listener: () => void): () => void {
+  devDiagnosticsListeners.add(listener)
+  return () => {
+    devDiagnosticsListeners.delete(listener)
+  }
+}
+
+function emitDevDiagnostics(): void {
+  for (const listener of devDiagnosticsListeners) {
+    listener()
+  }
+}
 
 function nowMs(): number {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
@@ -137,6 +162,7 @@ function notifySettledListeners(): void {
   }
 }
 
+let traceRecordingEnabled = readDevDiagnosticsEnabled()
 let coldBootEligible = isInitialHomePathname()
 let coldBootFinished = !coldBootEligible
 let awaitingLateNearby = false
@@ -173,7 +199,7 @@ function recordDegradedReason(reason: StartupTerminalDegradedReason | undefined)
 let holdTimer: ReturnType<typeof setTimeout> | null = null
 let hideTimer: ReturnType<typeof setTimeout> | null = null
 
-let snapshot: StartupStatusSnapshot = coldBootEligible
+let snapshot: StartupStatusSnapshot = coldBootEligible && traceRecordingEnabled
   ? {
       phase: isOfflineNow() ? 'offline' : 'booting',
       tone: isOfflineNow() ? 'amber' : 'muted',
@@ -202,6 +228,24 @@ let snapshot: StartupStatusSnapshot = coldBootEligible
       readyMs: null,
       lateNearbyCombined: false,
     }
+
+export function setDevDiagnosticsEnabled(enabled: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DEV_DIAGNOSTICS_KEY, String(enabled))
+    }
+  } catch {
+    // ignore storage failures
+  }
+  traceRecordingEnabled = enabled
+  if (!enabled) {
+    clearTimers()
+    spans.length = 0
+    awaitingLateNearby = false
+    updateSnapshot({ phase: 'done', fading: false, lateNearbyCombined: false })
+  }
+  emitDevDiagnostics()
+}
 
 function clearTimers(): void {
   if (holdTimer !== null) {
@@ -241,6 +285,7 @@ export function markStartupSpan(
   name: string,
   detail?: Record<string, string | number | boolean>,
 ): number {
+  if (!traceRecordingEnabled) return 0
   const tMs = Math.round(nowMs() * 10) / 10
   if (spans.length < MAX_SPANS) {
     spans.push(detail ? { name, tMs, detail } : { name, tMs })
@@ -260,7 +305,7 @@ export function isStartupColdBootActive(): boolean {
 }
 
 export function isStartupAwaitingLateNearby(): boolean {
-  return awaitingLateNearby && !lateNearbyShown
+  return traceRecordingEnabled && awaitingLateNearby && !lateNearbyShown
 }
 
 export function registerStartupColdBatches(opts: {
@@ -272,17 +317,21 @@ export function registerStartupColdBatches(opts: {
   if (!isStartupColdBootActive()) return false
 
   if (isOfflineNow()) {
-    markStartupSpan('boot:offline')
-    updateSnapshot({ phase: 'offline', tone: 'amber', fading: false })
     coldBootFinished = true
     notifySettledListeners()
-    scheduleFadeOut(DEGRADED_HOLD_MS)
+    if (traceRecordingEnabled) {
+      markStartupSpan('boot:offline')
+      updateSnapshot({ phase: 'offline', tone: 'amber', fading: false })
+      scheduleFadeOut(DEGRADED_HOLD_MS)
+    }
     return false
   }
 
+  activeColdBatches += Math.max(1, opts.batchCount)
+  if (!traceRecordingEnabled) return true
+
   for (const code of opts.stopCodes ?? []) trackedStopCodes.add(code)
   for (const code of opts.routeCodes ?? []) trackedRouteCodes.add(code.toUpperCase())
-  activeColdBatches += Math.max(1, opts.batchCount)
 
   if (!opts.isAdditional) {
     markStartupSpan('boot:bundle-open', {
@@ -310,7 +359,7 @@ export function registerStartupColdBatches(opts: {
 }
 
 export function notifyStartupGovSlow(): void {
-  if (!isStartupColdBootActive()) return
+  if (!traceRecordingEnabled || !isStartupColdBootActive()) return
   markStartupSpan('boot:gov-cooldown')
   updateSnapshot({
     govSlow: true,
@@ -319,7 +368,7 @@ export function notifyStartupGovSlow(): void {
 }
 
 export function notifyStartupMeta(nearbyCodes: string[] = []): void {
-  if (!isStartupColdBootActive()) return
+  if (!traceRecordingEnabled || !isStartupColdBootActive()) return
   for (const code of nearbyCodes) trackedStopCodes.add(code)
   markStartupSpan('boot:bundle-meta', {
     nearby: nearbyCodes.length,
@@ -339,7 +388,7 @@ export function notifyStartupItem(
   code: string,
   hasError: boolean,
 ): void {
-  if (!isStartupColdBootActive()) return
+  if (!traceRecordingEnabled || !isStartupColdBootActive()) return
   const key = kind === 'route' ? code.toUpperCase() : code
   if (kind === 'stop') {
     trackedStopCodes.add(key)
@@ -369,7 +418,7 @@ export function notifyStartupItem(
 export function notifyStartupDegraded(
   kind: 'busy' | 'rate-limited' | 'truncated' | 'fallback-bundle' | 'fallback-legacy',
 ): void {
-  if (!isStartupColdBootActive()) return
+  if (!traceRecordingEnabled || !isStartupColdBootActive()) return
   markStartupSpan(`boot:${kind}`)
   const tone: StartupTone =
     kind === 'fallback-bundle' || kind === 'fallback-legacy' ? 'muted' : 'amber'
@@ -381,6 +430,7 @@ export function notifyStartupDegraded(
 }
 
 export function notifyStartupSwUpdating(): void {
+  if (!traceRecordingEnabled) return
   clearTimers()
   markStartupSpan('boot:sw-updating')
   updateSnapshot({
@@ -456,6 +506,7 @@ export function completeStartupColdBatch(opts: {
   // All initial viewport batches have settled. GPS NEVER blocks ready.
   coldBootFinished = true
   notifySettledListeners()
+  if (!traceRecordingEnabled) return
   const readyMs = Math.round(nowMs())
   const gpsDelayed = Boolean(opts.gpsStillLocating)
 
@@ -565,7 +616,7 @@ export function completeStartupColdBatch(opts: {
  * wiping the startup duration. Only displays a standalone notice once `phase === 'done'`.
  */
 export function notifyStartupLateNearbyReady(nearbyCount: number): void {
-  if (!awaitingLateNearby || lateNearbyShown) return
+  if (!traceRecordingEnabled || !awaitingLateNearby || lateNearbyShown) return
   awaitingLateNearby = false
   lateNearbyShown = true
   const combinedWithReady = snapshot.phase !== 'done' && snapshot.readyMs !== null
@@ -639,10 +690,11 @@ export function formatStartupSeconds(ms: number | null): string {
   return (safeMs / 1000).toFixed(3)
 }
 
-export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): void {
+export function resetStartupTraceForTests(opts?: { initialHome?: boolean; enabled?: boolean }): void {
   clearTimers()
   spans.length = 0
   settledListeners.clear()
+  traceRecordingEnabled = opts?.enabled ?? true
   coldBootEligible = opts?.initialHome ?? true
   coldBootFinished = !coldBootEligible
   awaitingLateNearby = false
@@ -657,7 +709,7 @@ export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): voi
   hadAnyBatchSuccess = false
   hadAnyBatchError = false
   strongestDegradedReason = null
-  snapshot = coldBootEligible
+  snapshot = coldBootEligible && traceRecordingEnabled
     ? {
         phase: isOfflineNow() ? 'offline' : 'booting',
         tone: isOfflineNow() ? 'amber' : 'muted',

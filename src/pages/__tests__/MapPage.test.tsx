@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import MapPage from '@/pages/MapPage'
 import { api, type BusPosition } from '@/api/client'
 import { saveAracSession, clearAracSession } from '@/api/aracSession'
+import { DEV_DIAGNOSTICS_KEY, setDevDiagnosticsEnabled } from '@/utils/startupTrace'
 
 let mockZoom = 11
 let mockCenter = { lat: 41.04, lng: 29.01, distanceTo: () => 5 }
@@ -96,6 +97,8 @@ describe('MapPage', () => {
     lastOnBusClick = null
     sessionStorage.clear()
     clearAracSession()
+    setDevDiagnosticsEnabled(false)
+    localStorage.removeItem(DEV_DIAGNOSTICS_KEY)
     vi.clearAllMocks()
     vi.mocked(api.fleet.all).mockResolvedValue([])
     vi.mocked(api.fleet.meta).mockResolvedValue({ bus_count: 0, updated_at: null, stale: false })
@@ -422,14 +425,16 @@ describe('MapPage', () => {
 
     fireEvent.click(screen.getByTestId('map-bus-minimize-btn'))
     expect(await screen.findByTestId('map-bus-profile-missions')).toBeInTheDocument()
-    // Null last_stop_passed_at hides misleading nearest_stop ('BEŞİKTAŞ') and shows 'Durak geçiş bilgisi yok'
-    const lastStopBox = screen.getByTestId('map-bus-last-stop')
-    expect(lastStopBox).toHaveTextContent('Durak geçiş bilgisi yok')
-    expect(lastStopBox).not.toHaveTextContent('BEŞİKTAŞ')
+    // Madde 20: Null last_stop_passed_at omits SON GEÇİLEN DURAK row completely (no misleading stop name)
+    expect(screen.queryByTestId('map-bus-last-stop')).toBeNull()
+    expect(screen.getByTestId('map-bus-card')).not.toHaveTextContent('BEŞİKTAŞ')
     expect(screen.queryByTestId('map-stop-pass-stale-note')).toBeNull()
+    // Madde 23: map-bus-title supports multiline wrapping
+    expect(screen.getByTestId('map-bus-title').className).toContain('whitespace-normal')
+    expect(screen.getByTestId('map-bus-title').className).not.toContain('truncate')
   })
 
-  it('persists selectedKapino in iett:map-view-state without URL churn and navigates on DEPAR badge click (Madde 12 & 13)', async () => {
+  it('uses one-shot return token on Daha Fazla Detay, gates VERİ KAYNAĞI behind dev mode, and navigates on DEPAR click (Madde 20, 21, 24)', async () => {
     const freshTs = new Date(Date.now() - 30_000).toISOString()
     vi.mocked(api.fleet.all).mockResolvedValue([
       {
@@ -481,13 +486,14 @@ describe('MapPage', () => {
     }
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
-    render(
+    const { unmount } = render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/map']}>
           <LocationSpy />
           <Routes>
             <Route path="/map" element={<MapPage />} />
             <Route path="/routes/:hatKodu" element={<div data-testid="map-route-dest" />} />
+            <Route path="/arac/bus/:kapino" element={<div data-testid="map-arac-dest" />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -499,11 +505,40 @@ describe('MapPage', () => {
     lastOnBusClick?.('M-500')
 
     expect(await screen.findByTestId('map-bus-card')).toBeInTheDocument()
-    // Zero URL churn on bus click
+    // Zero URL churn & NO sticky selectedKapino in iett:map-view-state
     expect(screen.getByTestId('map-loc-spy')).toHaveTextContent('/map')
     const saved = JSON.parse(sessionStorage.getItem('iett:map-view-state') || '{}')
-    expect(saved.selectedKapino).toBe('M-500')
+    expect(saved.selectedKapino).toBeUndefined()
     expect(screen.getByTestId('map-bus-last-stop')).toHaveTextContent('KAVACIK (#5)')
+
+    // Madde 20: VERİ KAYNAĞI hidden by default (grid-cols-2 when full_capacity is null), visible in dev mode (grid-cols-3)
+    expect(screen.getByTestId('map-bus-telemetry-grid').className).toContain('grid-cols-2')
+    expect(screen.queryByTestId('map-bus-source')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('map-bus-source')).toHaveTextContent('Canlı Filo')
+    expect(screen.getByTestId('map-bus-telemetry-grid').className).toContain('grid-cols-3')
+
+    // Clicking Daha Fazla Detay saves one-shot token
+    fireEvent.click(screen.getByRole('button', { name: /Daha Fazla Detay/i }))
+    expect(await screen.findByTestId('map-arac-dest')).toBeInTheDocument()
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toContain('M-500')
+    unmount()
+
+    // Returning to /map restores M-500 ONCE and immediately consumes the token
+    const qcReturn = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={qcReturn}>
+        <MemoryRouter initialEntries={['/map']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/map" element={<MapPage />} />
+            <Route path="/routes/:hatKodu" element={<div data-testid="map-route-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('M-500')
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
 
     // Clicking DEPAR navigates to RoutePage Stops tab for that Depar variant
     fireEvent.click(screen.getByTestId('map-depar-badge'))

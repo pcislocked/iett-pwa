@@ -450,9 +450,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     )
 
     const routeBadge = await screen.findByText('41AT')
-    const linkEl = routeBadge.closest('a')
-    expect(linkEl?.className).toContain('py-1.5')
-    expect(linkEl?.className).toContain('px-2')
+    const rowContainer = routeBadge.parentElement
+    expect(rowContainer?.className).toContain('py-1.5')
+    expect(rowContainer?.className).toContain('px-2')
+    expect(rowContainer?.querySelector('a')).toBeTruthy()
 
     const menuBtn = screen.getByTestId('stop-actions-menu-btn')
     fireEvent.click(menuBtn)

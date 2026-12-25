@@ -1,7 +1,7 @@
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react'
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Marker, useMapEvents } from 'react-leaflet'
 import * as L from 'leaflet'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 
@@ -32,8 +32,12 @@ import { formatGpsTimestamp, isGpsStale, parseGpsTimestamp } from '@/utils/dateU
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
-import { buildDeparStopsUrl, extractDeparCode, extractHHMM, formatRelativeAgeSeconds } from '@/utils/etaFormat'
+import { buildDeparStopsUrl, extractHHMM, formatRelativeAgeSeconds } from '@/utils/etaFormat'
 import { computeValidLastStopAgeSec, isStopPassTelemetryStale } from '@/utils/stopPassTelemetry'
+import { consumeAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
+import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
+import { useRouteRules } from '@/hooks/useRouteRules'
+import { getRouteRule, resolveVisibleDeparCode } from '@/utils/routeRulesEngine'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import { DpadMapController } from '@/components/DpadMapController'
 
@@ -47,7 +51,6 @@ interface SavedMapViewState {
   selectedRoutes: string[]
   selectedStops: { dcode: string; name: string }[]
   fleetVisible: boolean
-  selectedKapino: string | null
 }
 
 function loadSavedMapViewState(): SavedMapViewState | null {
@@ -69,11 +72,7 @@ function loadSavedMapViewState(): SavedMapViewState | null {
         )
       : []
     const fleetVisible = typeof parsed.fleetVisible === 'boolean' ? parsed.fleetVisible : true
-    const selectedKapino =
-      typeof parsed.selectedKapino === 'string' && parsed.selectedKapino.trim()
-        ? parsed.selectedKapino.trim()
-        : null
-    return { lat, lon, zoom, selectedRoutes, selectedStops, fleetVisible, selectedKapino }
+    return { lat, lon, zoom, selectedRoutes, selectedStops, fleetVisible }
   } catch {
     return null
   }
@@ -220,11 +219,18 @@ const pulseStopIcon = L.divIcon({
 export default function MapPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const routeLocation = useLocation()
   const [searchParams] = useSearchParams()
   const mapRef = useRef<L.Map | null>(null)
   const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
   const { prefs } = useUserPrefs()
+  const { rules: routeRules } = useRouteRules()
+  const devDiagnosticsEnabled = useSyncExternalStore(
+    subscribeDevDiagnostics,
+    readDevDiagnosticsEnabled,
+    () => false,
+  )
 
   // Restore persisted map view & filters across /arac/bus/:kapino back-navigation
   const initialSavedViewRef = useRef<SavedMapViewState | null | undefined>(undefined)
@@ -240,7 +246,10 @@ export default function MapPage() {
   const initialZoom = initialSavedView?.zoom ?? 11
   const busQueryParam = searchParams.get('bus')
   const prevBusQueryRef = useRef<string | null>(busQueryParam)
-  const initialBus = busQueryParam?.trim() || initialSavedView?.selectedKapino || null
+  const [initialReturnBus] = useState<string | null>(() =>
+    consumeAracReturnBus(routeLocation.pathname),
+  )
+  const initialBus = busQueryParam?.trim() || initialReturnBus || null
   const restoredBusOnMountRef = useRef<string | null>(initialBus)
 
   // State
@@ -280,7 +289,7 @@ export default function MapPage() {
     setBusCardMinimized(false)
   }, [selectedKapino])
 
-  // Persist viewport + active filters + selectedKapino in sessionStorage (zero URL churn)
+  // Persist viewport + active filters in sessionStorage (selectedKapino is never sticky — only one-shot on Daha Fazla Detay)
   useEffect(() => {
     saveMapViewState({
       lat: mapCenter?.lat ?? initialCenter[0],
@@ -289,9 +298,8 @@ export default function MapPage() {
       selectedRoutes,
       selectedStops,
       fleetVisible,
-      selectedKapino,
     })
-  }, [mapCenter, mapZoom, selectedRoutes, selectedStops, fleetVisible, selectedKapino, initialCenter])
+  }, [mapCenter, mapZoom, selectedRoutes, selectedStops, fleetVisible, initialCenter])
 
   useEffect(() => {
     return () => {
@@ -689,8 +697,22 @@ export default function MapPage() {
   }, [selectedDetail, selectedKapino, displayBuses])
 
   const mapCardDeparCode = useMemo(
-    () => extractDeparCode(mergedDetail?.route_variant),
-    [mergedDetail?.route_variant],
+    () =>
+      resolveVisibleDeparCode({
+        routeVariant: mergedDetail?.route_variant,
+        isTrueDepar: mergedDetail?.is_true_depar,
+        rule: getRouteRule(mergedDetail?.resolved_route_code || mergedDetail?.route_code, routeRules),
+        devMode: devDiagnosticsEnabled,
+        allowDevRaw: true,
+      }),
+    [
+      mergedDetail?.route_variant,
+      mergedDetail?.is_true_depar,
+      mergedDetail?.resolved_route_code,
+      mergedDetail?.route_code,
+      routeRules,
+      devDiagnosticsEnabled,
+    ],
   )
 
   const mapCardTitle = useMemo(
@@ -971,7 +993,7 @@ export default function MapPage() {
             ) : (
               <>
                 {/* Header — parity with StopPage BusDetailSheet */}
-                <div className="flex items-center gap-3 px-4 py-3">
+                <div className="flex items-start gap-3 px-4 py-3">
                   <div
                     className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
                     style={{ backgroundColor: mergedDetail?.resolved_route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
@@ -979,11 +1001,11 @@ export default function MapPage() {
                     {mergedDetail?.resolved_route_code || '...'}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <p data-testid="map-bus-title" className="text-sm font-semibold text-text-primary truncate">
+                    <div className="flex items-start gap-2 mb-0.5">
+                      <p data-testid="map-bus-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
                         {mapCardTitle}
                       </p>
-                      {detailLoading && <span className="text-[10px] text-brand-500 animate-pulse">{t('common.loading', 'yükleniyor...')}</span>}
+                      {detailLoading && <span className="text-[10px] text-brand-500 animate-pulse shrink-0">{t('common.loading', 'yükleniyor...')}</span>}
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="text-xs text-text-secondary font-mono truncate">
@@ -1030,8 +1052,13 @@ export default function MapPage() {
                   </div>
                 </div>
 
-                {/* Standardized Telemetry Grid (NO duplicate Plaka column): HIZ · GPS ZAMANI · KAPASİTE/KAYNAK */}
-                <div className="px-3 sm:px-4 py-2.5 grid grid-cols-3 gap-2 border-t border-surface-muted break-words">
+                {/* Standardized Telemetry Grid: HIZ · GPS ZAMANI (· KAPASİTE, or · VERİ KAYNAĞI only in Developer Mode) */}
+                <div
+                  data-testid="map-bus-telemetry-grid"
+                  className={`px-3 sm:px-4 py-2.5 grid ${
+                    mergedDetail?.full_capacity != null || devDiagnosticsEnabled ? 'grid-cols-3' : 'grid-cols-2'
+                  } gap-2 border-t border-surface-muted break-words`}
+                >
                   <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
                     <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('map.speed', 'Hız')}</p>
                     <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">
@@ -1061,58 +1088,61 @@ export default function MapPage() {
                       {mergedDetail?.last_seen ? formatGpsTimestamp(mergedDetail.last_seen, prefs.timestampMode, t) : '—'}
                     </p>
                   </div>
-                  <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
-                    {mergedDetail?.full_capacity != null ? (
-                      <>
-                        <p className="text-[10px] text-text-muted uppercase tracking-wider">
-                          {t('amenities.capacity', { defaultValue: 'Kapasite' })}
-                        </p>
-                        <p className="text-xs font-bold text-text-primary leading-snug">
-                          {t('amenities.capacityCount', {
-                            count: mergedDetail.full_capacity,
-                            defaultValue: `${mergedDetail.full_capacity} Kişi`,
-                          })}
-                        </p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="text-[10px] text-text-muted uppercase tracking-wider">
-                          {t('stops.dataSourceLabel', { defaultValue: 'Veri Kaynağı' })}
-                        </p>
-                        <p className={`text-[11px] font-medium leading-snug break-words ${isFleetStale ? 'text-amber-400' : 'text-text-secondary'}`}>
-                          {isFleetStale
-                            ? t('stops.sourceStaleCache', { defaultValue: 'Önbellek' })
-                            : t('map.sourceFleetLive', { defaultValue: 'Canlı Filo' })}
-                        </p>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Full-width SON GEÇİLEN DURAK cell (parity with StopPage; hides misleading stop name when last_stop_passed_at is null) */}
-                <div
-                  data-testid="map-bus-last-stop"
-                  className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-0.5 break-words"
-                >
-                  <p className="text-[10px] text-text-muted uppercase tracking-wider">
-                    {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
-                  </p>
-                  <p
-                    className={`text-xs leading-snug break-words ${
-                      mapLastStopInfo.isEmpty ? 'text-text-secondary font-medium' : 'text-text-primary font-bold'
-                    }`}
-                  >
-                    {mapLastStopInfo.text}
-                  </p>
-                  {mapIsStopPassStale && (
-                    <p
-                      data-testid="map-stop-pass-stale-note"
-                      className="text-[11px] text-amber-500 dark:text-amber-400 font-medium leading-snug break-words"
-                    >
-                      {t('stops.onboardComputerStuckNote', { defaultValue: 'Araç bilgisayarı takılmış olabilir' })}
-                    </p>
+                  {(mergedDetail?.full_capacity != null || devDiagnosticsEnabled) && (
+                    <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                      {mergedDetail?.full_capacity != null ? (
+                        <>
+                          <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                            {t('amenities.capacity', { defaultValue: 'Kapasite' })}
+                          </p>
+                          <p className="text-xs font-bold text-text-primary leading-snug">
+                            {t('amenities.capacityCount', {
+                              count: mergedDetail.full_capacity,
+                              defaultValue: `${mergedDetail.full_capacity} Kişi`,
+                            })}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                            {t('stops.dataSourceLabel', { defaultValue: 'Veri Kaynağı' })}
+                          </p>
+                          <p
+                            data-testid="map-bus-source"
+                            className={`text-[11px] font-medium leading-snug break-words ${isFleetStale ? 'text-amber-400' : 'text-text-secondary'}`}
+                          >
+                            {isFleetStale
+                              ? t('stops.sourceStaleCache', { defaultValue: 'Önbellek' })
+                              : t('map.sourceFleetLive', { defaultValue: 'Canlı Filo' })}
+                          </p>
+                        </>
+                      )}
+                    </div>
                   )}
                 </div>
+
+                {/* Full-width SON GEÇİLEN DURAK cell (rendered only when valid stop-pass telemetry exists) */}
+                {!mapLastStopInfo.isEmpty && (
+                  <div
+                    data-testid="map-bus-last-stop"
+                    className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-0.5 break-words"
+                  >
+                    <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                      {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
+                    </p>
+                    <p className="text-xs font-bold text-text-primary leading-snug break-words">
+                      {mapLastStopInfo.text}
+                    </p>
+                    {mapIsStopPassStale && (
+                      <p
+                        data-testid="map-stop-pass-stale-note"
+                        className="text-[11px] text-amber-500 dark:text-amber-400 font-medium leading-snug break-words"
+                      >
+                        {t('stops.onboardComputerStuckNote', { defaultValue: 'Araç bilgisayarı takılmış olabilir' })}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Operator / Vehicle Model & Mission Summary */}
                 {(mergedDetail?.operator_name ||
@@ -1181,7 +1211,10 @@ export default function MapPage() {
                       {t('map.openRoute', 'Hattı Aç')} &rarr;
                     </button>
                     <button
-                      onClick={() => navigate(`/arac/bus/${encodeURIComponent(selectedKapino)}`)}
+                      onClick={() => {
+                        saveAracReturnBus(routeLocation.pathname, selectedKapino)
+                        navigate(`/arac/bus/${encodeURIComponent(selectedKapino)}`)
+                      }}
                       className="w-full border border-surface-border text-brand-primary font-semibold py-2.5 rounded-xl text-sm transition-colors hover:border-brand-primary/60"
                     >
                       {t('stops.moreDetail', 'Daha Fazla Detay')}

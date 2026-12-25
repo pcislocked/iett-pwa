@@ -389,16 +389,9 @@ export default function StartupTracePanel() {
     <div data-testid="startup-trace-panel" className="flex flex-col gap-3">
       {/* 1. Top Metrics Grid */}
       <section className="settings-group p-4 flex flex-col gap-3" aria-labelledby="startup-trace-heading">
-        <div>
-          <h2 id="startup-trace-heading" className="settings-heading">
-            {t('settings.startupTraceTitle', { defaultValue: 'Açılış İzleme (Startup Trace)' })}
-          </h2>
-          <p className="text-xs text-text-muted mt-1 leading-relaxed">
-            {t('settings.startupTraceDesc', {
-              defaultValue: 'Son uygulama açılışının milisaniye bazında aşama süreleri.',
-            })}
-          </p>
-        </div>
+        <h2 id="startup-trace-heading" className="settings-heading">
+          {t('settings.startupTraceTitle', { defaultValue: 'Açılış İzleme (Startup Trace)' })}
+        </h2>
 
         {isEmpty ? (
           <p data-testid="startup-trace-empty" className="text-xs text-text-muted py-2">

@@ -1,5 +1,6 @@
 import type { Arrival, BusPosition, RouteMetadata, RouteStop, ScheduledDeparture } from '@/api/client'
 import type { DirectionTabLabel } from '@/utils/routeDirectionLabels'
+import { extractDeparCode } from '@/utils/etaFormat'
 
 export type RouteRuleMode = 'unified_ring' | 'standard'
 export type TripKindTone = 'emerald' | 'amber' | 'sky'
@@ -512,6 +513,49 @@ export function isUnifiedRingRule(
   rule: RouteRule | null | undefined,
 ): rule is RouteRule & { mode: 'unified_ring' } {
   return Boolean(rule && rule.mode === 'unified_ring')
+}
+
+export function isPrimaryRuleVariant(
+  rule: RouteRule | null | undefined,
+  routeVariant?: string | null,
+): boolean {
+  if (!rule || rule.disabled || !routeVariant) return false
+  const normalized = routeVariant.trim().toUpperCase()
+  if (!normalized) return false
+  if (rule.primaryRingVariant && rule.primaryRingVariant.toUpperCase() === normalized) {
+    return true
+  }
+  if (rule.primaryVariantByDirection) {
+    for (const primary of Object.values(rule.primaryVariantByDirection)) {
+      if (primary && primary.toUpperCase() === normalized) return true
+    }
+  }
+  if (rule.mode === 'unified_ring' && rule.tripKinds?.length) {
+    for (const kind of rule.tripKinds) {
+      if (kind.isPrimaryRing || rule.ringLegs) {
+        if (kind.matchVariants?.some((v) => v.toUpperCase() === normalized)) return true
+        if (kind.matchVariantSubstrings?.some((sub) => normalized.includes(sub.toUpperCase()))) return true
+      }
+    }
+  }
+  return false
+}
+
+export function resolveVisibleDeparCode(opts: {
+  routeVariant?: string | null
+  isTrueDepar?: boolean | null
+  rule?: RouteRule | null
+  devMode?: boolean
+  allowDevRaw?: boolean
+}): string | null {
+  const code = extractDeparCode(opts.routeVariant)
+  if (!code) return null
+  const suppressed =
+    opts.isTrueDepar === false || isPrimaryRuleVariant(opts.rule, opts.routeVariant)
+  if (suppressed) {
+    return opts.devMode && opts.allowDevRaw ? code : null
+  }
+  return code
 }
 
 export function isGhostVariant(

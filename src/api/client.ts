@@ -300,6 +300,7 @@ export interface BusPosition {
   last_seen: string
   route_code: string | null
   route_variant?: string | null
+  is_true_depar?: boolean | null
   route_name: string | null
   direction: string | null        // terminal name, e.g. "YENİ CAMİİ"
   direction_letter: string | null // "G" or "D"
@@ -361,6 +362,7 @@ export interface Arrival {
   speed_kmh: number | null
   last_seen_ts: string | null
   route_variant?: string | null
+  is_true_depar?: boolean | null
   prediction_type?: 'live' | 'scheduled' | null
   stop_order?: number | null
   data_source?: 'ntcapi_ybs' | 'iett_html' | null

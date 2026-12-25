@@ -3,7 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { getVariantDisplayName } from '@/utils/variantUtils'
 import { extractDeparCode } from '@/utils/etaFormat'
-import { isGhostVariant, isHiddenDirection, type RouteRule } from '@/utils/routeRulesEngine'
+import {
+  isGhostVariant,
+  isHiddenDirection,
+  isPrimaryRuleVariant,
+  type RouteRule,
+} from '@/utils/routeRulesEngine'
 
 interface VariantSelectProps {
   metadata: RouteMetadata[] | null
@@ -121,6 +126,54 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
     return [gGroup, dGroup].filter(Boolean) as { directionCode: string, label: string, options: VariantOption[] }[]
   }, [metadata, stopsDirections, stops, t, rule])
 
+  // Precompute which variant codes have an ordered stop_code list identical to their direction's _D0/_G0
+  const identicalToCanonicalCodes = useMemo(() => {
+    const identical = new Set<string>()
+    if (!stops?.length) return identical
+    const byDirAndVariant = new Map<string, Map<string, RouteStop[]>>()
+    for (const s of stops) {
+      if (!s.route_code) continue
+      const dir = s.direction
+      let dirMap = byDirAndVariant.get(dir)
+      if (!dirMap) {
+        dirMap = new Map()
+        byDirAndVariant.set(dir, dirMap)
+      }
+      const list = dirMap.get(s.route_code) ?? []
+      list.push(s)
+      dirMap.set(s.route_code, list)
+    }
+    const toSig = (list: RouteStop[]): string =>
+      [...list]
+        .sort((a, b) => a.sequence - b.sequence)
+        .map((s) => s.stop_code)
+        .join('|')
+
+    for (const dirMap of byDirAndVariant.values()) {
+      let canonicalSig: string | null = null
+      for (const [vCode, vStops] of dirMap.entries()) {
+        if (/_[DG]0$/i.test(vCode) && vStops.length > 0) {
+          canonicalSig = toSig(vStops)
+          break
+        }
+      }
+      if (!canonicalSig) continue
+      for (const [vCode, vStops] of dirMap.entries()) {
+        if (!/_[DG]0$/i.test(vCode) && vStops.length > 0 && toSig(vStops) === canonicalSig) {
+          identical.add(vCode.toUpperCase())
+        }
+      }
+    }
+    return identical
+  }, [stops])
+
+  const shouldShowDeparPill = (code: string): boolean => {
+    if (!extractDeparCode(code)) return false
+    if (isPrimaryRuleVariant(rule, code)) return false
+    if (identicalToCanonicalCodes.has(code.toUpperCase())) return false
+    return true
+  }
+
   let currentOption: (VariantOption & { directionCode: string }) | null = null
   if (groups.length > 0) {
     for (const g of groups) {
@@ -174,7 +227,7 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
             <span className="truncate text-left font-medium">
               {formatLabelWithCount(currentOption.name, currentOption.code)}
             </span>
-            {extractDeparCode(currentOption.code) && (
+            {shouldShowDeparPill(currentOption.code) && (
               <span
                 data-testid="variant-depar-pill"
                 className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
@@ -270,7 +323,7 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                         ) : (
                           <span className="text-xs text-text-secondary flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
                         )}
-                        {extractDeparCode(opt.code) && (
+                        {shouldShowDeparPill(opt.code) && (
                           <span
                             data-testid="variant-option-depar-pill"
                             className="shrink-0 ml-1.5 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"

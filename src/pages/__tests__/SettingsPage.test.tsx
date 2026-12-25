@@ -283,10 +283,13 @@ describe('SettingsPage', () => {
 
     const toggle = screen.getByTestId('toggle-dev-diagnostics')
     expect(toggle).toHaveAttribute('aria-checked', 'false')
+    // Madde 19: zero explanatory description on Developer Diagnostics toggle
+    expect(toggle.getAttribute('aria-describedby')).toBeNull()
+    expect(document.getElementById('devDiagnosticsMode-desc')).toBeNull()
 
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-checked', 'true')
-    expect(localStorage.getItem('iett-dev-diagnostics-enabled')).toBe('true')
+    expect(localStorage.getItem('iett:dev-diagnostics')).toBe('true')
 
     const openLink = screen.getByTestId('open-diagnostics-link')
     expect(openLink).toHaveAttribute('href', '/settings/diagnostics')
@@ -294,12 +297,13 @@ describe('SettingsPage', () => {
 
     fireEvent.click(openLink)
     expect(await screen.findByTestId('startup-trace-panel')).toBeInTheDocument()
+    expect(screen.queryByText(/milisaniye bazında aşama süreleri/i)).toBeNull()
     expect(screen.getByTestId('startup-trace-empty')).toHaveTextContent('açılış izi kaydı bulunamadı')
     expect(screen.queryByTestId('startup-trace-waterfall')).toBeNull()
   })
 
   it('redirects direct /settings/diagnostics to /settings/advanced when Developer Diagnostics toggle is disabled (MEDIUM #7)', async () => {
-    localStorage.removeItem('iett-dev-diagnostics-enabled')
+    localStorage.removeItem('iett:dev-diagnostics')
     renderSettings('/settings/diagnostics')
 
     // Redirected to Advanced section without mounting StartupTracePanel
@@ -308,7 +312,7 @@ describe('SettingsPage', () => {
   })
 
   it('renders deep diagnostics waterfall, paint timings, resources, CacheStorage, and copy/download JSON on /settings/diagnostics', async () => {
-    localStorage.setItem('iett-dev-diagnostics-enabled', 'true')
+    localStorage.setItem('iett:dev-diagnostics', 'true')
     resetStartupTraceForTests({ initialHome: true })
     vi.spyOn(performance, 'getEntriesByType').mockImplementation((type: string) => {
       if (type === 'navigation') {

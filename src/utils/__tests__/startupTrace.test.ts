@@ -7,11 +7,14 @@ import {
   getStartupTraceReport,
   isStartupAwaitingLateNearby,
   isStartupColdBootActive,
+  markStartupSpan,
   notifyStartupDegraded,
   notifyStartupGovSlow,
   notifyStartupItem,
   notifyStartupLateNearbyReady,
   notifyStartupMeta,
+  notifyStartupSwUpdating,
+  onStartupSettled,
   registerStartupColdBatches,
   resetStartupTraceForTests,
 } from '../startupTrace'
@@ -199,5 +202,37 @@ describe('startupTrace cold-start state machine', () => {
     expect(isStartupColdBootActive()).toBe(false)
     expect(getStartupStatusSnapshot().phase).toBe('done')
     expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(false)
+  })
+
+  it('records zero spans and keeps phase=done when Developer Diagnostics Mode is disabled, while still settling onStartupSettled (Madde 19)', () => {
+    resetStartupTraceForTests({ initialHome: true, enabled: false })
+    const perfMarkSpy = vi.spyOn(performance, 'mark')
+
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(markStartupSpan('boot:test')).toBe(0)
+    expect(perfMarkSpy).not.toHaveBeenCalled()
+
+    const settled = vi.fn()
+    const unsub = onStartupSettled(settled, 4_000)
+
+    expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(true)
+    notifyStartupGovSlow()
+    notifyStartupMeta(['301342'])
+    notifyStartupItem('stop', '301341', false)
+    notifyStartupDegraded('busy')
+    notifyStartupSwUpdating()
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    expect(settled).not.toHaveBeenCalled()
+
+    completeStartupColdBatch({ ok: true, gpsStillLocating: true })
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+
+    notifyStartupLateNearbyReady(2)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    unsub()
   })
 })

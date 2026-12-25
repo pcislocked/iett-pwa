@@ -22,6 +22,7 @@ import {
   isRuleTurnaroundStop,
   isUnifiedRingRule,
   mergeRouteRules,
+  resolveVisibleDeparCode,
   selectRuleLoopStops,
   validateRouteRulesConfig,
   type RouteRule,
@@ -437,6 +438,68 @@ describe('Declarative Route Rules Engine', () => {
       if (fs.existsSync(path.join(PWA_ROOT, 'dist/index.html'))) {
         expect(() => verifier.verifyHomeBundle(path.join(PWA_ROOT, 'dist'))).not.toThrow()
       }
+    })
+
+    it('resolveVisibleDeparCode & VariantSelect suppress DEPAR on _D0-identical and primary ring variants (Madde 24)', () => {
+      const rule98D = getRouteRule('98D', BUNDLED_ROUTE_RULES)
+      const ruleUM13 = getRouteRule('UM13', BUNDLED_ROUTE_RULES)
+      const ruleUK = getRouteRule('UK', BUNDLED_ROUTE_RULES)
+
+      // Primary ring / regular UK leg variants are suppressed for passengers, visible in dev detail
+      expect(resolveVisibleDeparCode({ routeVariant: '98D_G_D7754', rule: rule98D })).toBeNull()
+      expect(resolveVisibleDeparCode({ routeVariant: 'UM13_G_D3186', rule: ruleUM13 })).toBeNull()
+      expect(resolveVisibleDeparCode({ routeVariant: 'UK_G_D7104', rule: ruleUK })).toBeNull()
+      expect(
+        resolveVisibleDeparCode({
+          routeVariant: '98D_G_D7754',
+          rule: rule98D,
+          devMode: true,
+          allowDevRaw: true,
+        }),
+      ).toBe('D7754')
+
+      // Backend isTrueDepar=false suppressed for passengers, raw code allowed in dev detail
+      expect(resolveVisibleDeparCode({ routeVariant: '15KB_G_D6642', isTrueDepar: false })).toBeNull()
+      expect(
+        resolveVisibleDeparCode({
+          routeVariant: '15KB_G_D6642',
+          isTrueDepar: false,
+          devMode: true,
+          allowDevRaw: true,
+        }),
+      ).toBe('D6642')
+      expect(resolveVisibleDeparCode({ routeVariant: '15KB_G_D6233', isTrueDepar: true })).toBe('D6233')
+
+      // VariantSelect suppresses DEPAR pill when a variant's ordered stop_codes match _G0
+      const meta: RouteMetadata[] = [
+        { hat_kodu: '15KB', direction_name: 'KAVACIK - KADIKÖY', full_name: 'KAVACIK - KADIKÖY', variant_code: '15KB_G_D0', direction: 0, depar_no: 0 },
+        { hat_kodu: '15KB', direction_name: 'KAVACIK - KADIKÖY', full_name: 'KAVACIK - KADIKÖY', variant_code: '15KB_G_D6642', direction: 0, depar_no: 6642 },
+        { hat_kodu: '15KB', direction_name: 'KAVACIK - ÜMRANİYE', full_name: 'KAVACIK - ÜMRANİYE', variant_code: '15KB_G_D6233', direction: 0, depar_no: 6233 },
+      ]
+      const stops: RouteStop[] = [
+        { route_code: '15KB_G_D0', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41, longitude: 29, district: null },
+        { route_code: '15KB_G_D0', direction: 'G', sequence: 2, stop_code: '200', stop_name: 'B', latitude: 41, longitude: 29, district: null },
+        { route_code: '15KB_G_D6642', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41, longitude: 29, district: null },
+        { route_code: '15KB_G_D6642', direction: 'G', sequence: 2, stop_code: '200', stop_name: 'B', latitude: 41, longitude: 29, district: null },
+        { route_code: '15KB_G_D6233', direction: 'G', sequence: 1, stop_code: '100', stop_name: 'A', latitude: 41, longitude: 29, district: null },
+        { route_code: '15KB_G_D6233', direction: 'G', sequence: 2, stop_code: '999', stop_name: 'C', latitude: 41, longitude: 29, district: null },
+      ]
+
+      render(
+        React.createElement(VariantSelect, {
+          metadata: meta,
+          stopsDirections: ['G'],
+          selectedDirection: 'G',
+          selectedVariant: '15KB_G_D6642',
+          stops,
+          onChange: () => {},
+        }),
+      )
+      // Trigger has D6642 (identical to D0) -> NO DEPAR pill
+      expect(screen.queryByTestId('variant-depar-pill')).toBeNull()
+      // Open listbox -> only D6233 gets option DEPAR pill (1 pill total, not 2)
+      fireEvent.click(screen.getByRole('button', { expanded: false }))
+      expect(screen.getAllByTestId('variant-option-depar-pill')).toHaveLength(1)
     })
   })
 })

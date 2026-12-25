@@ -13,7 +13,7 @@ import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName } from '@/utils/variantUtils'
-import { buildDeparStopsUrl, extractDeparCode, extractVariantDirectionLetter } from '@/utils/etaFormat'
+import { buildDeparStopsUrl, extractVariantDirectionLetter } from '@/utils/etaFormat'
 import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -40,6 +40,7 @@ import {
   isRuleRingBus,
   isRuleTurnaroundStop,
   isUnifiedRingRule,
+  resolveVisibleDeparCode,
   selectRuleLoopStops,
   type RouteRule,
 } from '@/utils/routeRulesEngine'
@@ -787,22 +788,31 @@ export default function RoutePage() {
                   rule={routeRule}
                   onChange={handleChangeVariant}
                 />
-                {!locked && tab === 'map' && extractDeparCode(effectiveVariant) && (
-                  <div className="flex items-center justify-end -mt-1.5 mb-1">
-                    <button
-                      type="button"
-                      data-testid="route-map-depar-badge"
-                      onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, effectiveVariant, effectiveDir)))}
-                      className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
-                    >
-                      {t('stops.deparWithCode', {
-                        code: extractDeparCode(effectiveVariant)!,
-                        defaultValue: `Depar · ${extractDeparCode(effectiveVariant)!}`,
-                      })}
-                      <span aria-hidden="true">→</span>
-                    </button>
-                  </div>
-                )}
+                {!locked && tab === 'map' && (() => {
+                  const mapVariantDepar = resolveVisibleDeparCode({
+                    routeVariant: effectiveVariant,
+                    rule: routeRule,
+                    devMode: false,
+                    allowDevRaw: false,
+                  })
+                  if (!mapVariantDepar) return null
+                  return (
+                    <div className="flex items-center justify-end -mt-1.5 mb-1">
+                      <button
+                        type="button"
+                        data-testid="route-map-depar-badge"
+                        onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, effectiveVariant, effectiveDir)))}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                      >
+                        {t('stops.deparWithCode', {
+                          code: mapVariantDepar,
+                          defaultValue: `Depar · ${mapVariantDepar}`,
+                        })}
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  )
+                })()}
               </div>
             ))}
             <div className={`${mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'} ${locked ? 'kiosk-map-locked' : ''}`}>
@@ -866,7 +876,13 @@ export default function RoutePage() {
                     : undefined
                   const icon = createBusBlipIcon(b, hatKodu, accentColor)
                   const label = isUnifiedRing && ringLegs ? (leg ? ringLegs[leg].label : t('common.unknown')) : b.direction
-                  const busDeparCode = extractDeparCode(b.route_variant)
+                  const busDeparCode = resolveVisibleDeparCode({
+                    routeVariant: b.route_variant,
+                    isTrueDepar: b.is_true_depar,
+                    rule: routeRule,
+                    devMode: false,
+                    allowDevRaw: false,
+                  })
                   return (
                     <Marker
                       key={b.kapino}

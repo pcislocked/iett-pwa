@@ -120,4 +120,18 @@ describe('StartupStatusBar', () => {
     })
     expect(screen.queryByTestId('startup-status-bar')).not.toBeInTheDocument()
   })
+
+  it('renders nothing when Developer Diagnostics Mode is disabled (Madde 19)', () => {
+    resetStartupTraceForTests({ initialHome: true, enabled: false })
+    render(<StartupStatusBar />)
+    expect(screen.queryByTestId('startup-status-bar')).toBeNull()
+
+    act(() => {
+      registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+      notifyStartupMeta([])
+      notifyStartupItem('stop', '301341', false)
+      completeStartupColdBatch({ ok: true })
+    })
+    expect(screen.queryByTestId('startup-status-bar')).toBeNull()
+  })
 })

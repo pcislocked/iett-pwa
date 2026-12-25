@@ -7,6 +7,7 @@ import { useEffect, type ReactNode } from 'react'
 import StopPage from '@/pages/StopPage'
 import { api, ApiHttpError, type Arrival, type BusPosition } from '@/api/client'
 import { saveAracSession, clearAracSession } from '@/api/aracSession'
+import { DEV_DIAGNOSTICS_KEY, setDevDiagnosticsEnabled } from '@/utils/startupTrace'
 import i18n from '@/i18n'
 
 const mockContainerPoints = new Map<string, { x: number; y: number }>()
@@ -113,6 +114,8 @@ describe('StopPage Announcements', () => {
     clearAracSession()
     sessionStorage.clear()
     localStorage.removeItem('iett-prefs')
+    setDevDiagnosticsEnabled(false)
+    localStorage.removeItem(DEV_DIAGNOSTICS_KEY)
   })
 
   function renderPage(dcode = '1234') {
@@ -675,17 +678,17 @@ describe('StopPage Announcements', () => {
     fireEvent.click(screen.getByText('4 dk').closest('button')!)
 
     expect(await screen.findByTestId('sheet-depar-badge')).toHaveTextContent('Depar · D2886')
-    expect(screen.getByRole('dialog')).toHaveTextContent('TOKATKÖY > ÜMRANİYE')
+    const titleEl = screen.getByRole('dialog').querySelector('#bus-detail-title')
+    expect(titleEl).toHaveTextContent('TOKATKÖY > ÜMRANİYE')
+    expect(titleEl?.className).toContain('whitespace-normal')
+    expect(titleEl?.className).not.toContain('truncate')
 
-    // Standardized 3-col telemetry grid keeps Prediction & Source fixed even when Last Stop Passed loads
+    // Madde 20: VERİ KAYNAĞI is hidden by default (grid-cols-2) and appears (grid-cols-3) in Developer Diagnostics Mode
     const telemetry = await screen.findByTestId('bus-telemetry-block')
-    expect(telemetry.className).toContain('grid-cols-3')
+    expect(telemetry.className).toContain('grid-cols-2')
     expect(telemetry.className).toContain('break-words')
     expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Canlı Konum')
-    const sourceEl = screen.getByTestId('bus-telemetry-source')
-    expect(sourceEl).toHaveTextContent('Otobüsüm Nerede')
-    expect(sourceEl.className).toContain('text-[11px]')
-    expect(sourceEl.className).toContain('font-medium')
+    expect(screen.queryByTestId('bus-telemetry-source')).toBeNull()
     await waitFor(() => {
       expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent(
         'KAVACIK SAPAĞI (#12) · 5 dk önce (13:04)',
@@ -693,6 +696,14 @@ describe('StopPage Announcements', () => {
     })
     // Prediction type stays visible after last_stop_passed loads
     expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Canlı Konum')
+
+    // Enable Developer Diagnostics Mode -> VERİ KAYNAĞI column appears with grid-cols-3
+    setDevDiagnosticsEnabled(true)
+    const sourceEl = await screen.findByTestId('bus-telemetry-source')
+    expect(screen.getByTestId('bus-telemetry-block').className).toContain('grid-cols-3')
+    expect(sourceEl).toHaveTextContent('Otobüsüm Nerede')
+    expect(sourceEl.className).toContain('text-[11px]')
+    expect(sourceEl.className).toContain('font-medium')
 
     // Uniform 5-chip amenities (USB, Wi-Fi, Klima, Engelli, Bisiklet)
     const amenityRow = screen.getByTestId('amenity-icons')
@@ -704,7 +715,7 @@ describe('StopPage Announcements', () => {
     expect(amenityRow.querySelector('[data-amenity="accessible"]')?.getAttribute('data-available')).toBe('false')
     expect(amenityRow.querySelector('[data-amenity="bicycle"]')?.getAttribute('data-available')).toBe('true')
 
-    // Close and open scheduled arrival (amenities === null -> hidden, iett.istanbul source + Planlı Kalkış)
+    // Close and open scheduled arrival (amenities === null -> hidden, iett.istanbul source in dev mode + Planlı Kalkış)
     fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
     fireEvent.click(screen.getByText('8 dk').closest('button')!)
     expect(await screen.findByTestId('bus-telemetry-prediction')).toHaveTextContent('Planlı Kalkış')
@@ -820,8 +831,8 @@ describe('StopPage Announcements', () => {
     unmount3()
     sessionStorage.clear()
 
-    // Case 4: null last_stop_passed_at hides misleading stop name, renders "Durak geçiş bilgisi yok",
-    // never triggers "Araç bilgisayarı takılmış olabilir", and prediction_type: null renders "Bilinmiyor"
+    // Case 4: null last_stop_passed_at completely hides SON GEÇİLEN DURAK row (Madde 20),
+    // never shows misleading stop name or triggers stuck note, and prediction_type: null renders "Bilinmiyor"
     vi.mocked(api.stops.arrivals).mockResolvedValue({
       data: [
         createMockArrival({
@@ -865,9 +876,11 @@ describe('StopPage Announcements', () => {
     fireEvent.click((await screen.findByText('15 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Bilinmiyor')
-      expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('Durak geçiş bilgisi yok')
-      expect(screen.getByTestId('bus-telemetry-line2')).not.toHaveTextContent('YANILTICI DURAK')
+      expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('YANILTICI DURAK')
+      expect(screen.getByRole('dialog')).not.toHaveTextContent('Durak geçiş bilgisi yok')
     })
+    expect(screen.getByTestId('bus-telemetry-block').className).toContain('border-b')
     expect(screen.queryByTestId('stop-pass-stale-note')).toBeNull()
     unmount4()
     sessionStorage.clear()
@@ -1179,7 +1192,7 @@ describe('StopPage Announcements', () => {
     }
   })
 
-  it('persists selected bus in sessionStorage without URL churn and navigates on DEPAR badge click (Madde 12 & 13)', async () => {
+  it('uses one-shot return token ONLY on Daha Fazla Detay click and keeps Line-2 non-nested DEPAR button (Madde 21 & 22)', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',
       name: 'Test Stop',
@@ -1217,27 +1230,68 @@ describe('StopPage Announcements', () => {
           <Routes>
             <Route path="/stops/:dcode" element={<StopPage />} />
             <Route path="/routes/:hatKodu" element={<div data-testid="route-dest" />} />
+            <Route path="/arac/bus/:kapino" element={<div data-testid="arac-dest" />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
     )
 
-    // Opening BusDetailSheet persists kapino in sessionStorage WITHOUT mutating URL ?bus=
+    // Opening BusDetailSheet does NOT persist sticky token or mutate URL
     fireEvent.click((await screen.findByText('4 dk')).closest('button')!)
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent('/stops/1234')
-    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBe('M-4742')
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
+    unmount()
 
-    // Clicking sheet-depar-badge closes sheet, clears saved bus, and navigates to Depar Stops URL
+    // Remounting StopPage WITHOUT having clicked Daha Fazla Detay does NOT re-open the sheet
+    const qcReenter = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { unmount: unmountReenter } = render(
+      <QueryClientProvider client={qcReenter}>
+        <MemoryRouter initialEntries={['/stops/1234']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+            <Route path="/arac/bus/:kapino" element={<div data-testid="arac-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('4 dk')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    // Clicking Daha Fazla Detay saves one-shot token and navigates to /arac/bus/M-4742
+    fireEvent.click(screen.getByText('4 dk').closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Daha Fazla Detay/i }))
+    expect(await screen.findByTestId('arac-dest')).toBeInTheDocument()
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toContain('M-4742')
+    unmountReenter()
+
+    // Returning to /stops/1234 restores the sheet ONCE and immediately consumes the token
+    const qcReturn = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { unmount: unmountReturn } = render(
+      <QueryClientProvider client={qcReturn}>
+        <MemoryRouter initialEntries={['/stops/1234']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+            <Route path="/routes/:hatKodu" element={<div data-testid="route-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('dialog')).toHaveTextContent('M-4742')
+    expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
+
+    // Clicking sheet-depar-badge navigates to Depar Stops URL
     fireEvent.click(screen.getByTestId('sheet-depar-badge'))
     expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent(
       '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
     )
-    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBeNull()
-    unmount()
+    unmountReturn()
 
-    // Clicking list row DEPAR badge also navigates to Depar Stops URL (not bare /routes/15TY)
+    // List row DEPAR badge sits on Line 2 alongside plate/kapino AND is NOT nested inside <a> or <button>
     const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={qc2}>
@@ -1254,11 +1308,65 @@ describe('StopPage Announcements', () => {
     expect(deparBtn.tagName).toBe('BUTTON')
     expect(deparBtn.closest('a, button')).toBe(deparBtn)
     expect(deparBtn.parentElement?.closest('a, button')).toBeNull()
+    expect(deparBtn.parentElement).toHaveTextContent('M-4742')
     fireEvent.click(deparBtn)
     expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent(
       '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
     )
+  })
+
+  it('suppresses DEPAR badge for is_true_depar=false on passenger rows/sheet while revealing raw code in dev mode (Madde 24)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15KB',
+          destination: 'KAVACIK - KADIKÖY',
+          eta_minutes: 3,
+          eta_raw: '3 dk',
+          kapino: 'M-6642',
+          plate: '34AA6642',
+          route_variant: '15KB_G_D6642',
+          is_true_depar: false,
+          prediction_type: 'live',
+        }),
+        createMockArrival({
+          route_code: '15KB',
+          destination: 'KAVACIK - ÜMRANİYE',
+          eta_minutes: 7,
+          eta_raw: '7 dk',
+          kapino: 'M-6233',
+          plate: '34BB6233',
+          route_variant: '15KB_G_D6233',
+          is_true_depar: true,
+          prediction_type: 'live',
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    renderPage('1234')
+
+    // Only true depar (D6233) gets list-row DEPAR badge; D6642 (is_true_depar=false) is suppressed
+    const badges = await screen.findAllByTestId('depar-badge')
+    expect(badges).toHaveLength(1)
+    expect(badges[0].parentElement).toHaveTextContent('M-6233')
+
+    // Open BusDetailSheet for D6642 in normal passenger mode -> sheet-depar-badge hidden
+    fireEvent.click(screen.getByText('3 dk').closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('sheet-depar-badge')).toBeNull()
+
+    // Enable Developer Diagnostics Mode -> raw Depar · D6642 appears on detail sheet (list row stays hidden)
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('sheet-depar-badge')).toHaveTextContent('Depar · D6642')
+    expect(screen.getAllByTestId('depar-badge')).toHaveLength(1)
   })
 
   it('syncs BusDetailSheet on same-path ?bus= query updates and closes when ?bus= is removed (MEDIUM #4)', async () => {

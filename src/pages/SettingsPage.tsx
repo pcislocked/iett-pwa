@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
@@ -21,18 +21,13 @@ import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
 import { DpadMapController } from '@/components/DpadMapController'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import {
+  readDevDiagnosticsEnabled,
+  setDevDiagnosticsEnabled,
+  subscribeDevDiagnostics,
+} from '@/utils/startupTrace'
 
 const StartupTracePanel = lazy(() => import('@/components/StartupTracePanel'))
-
-const DEV_DIAGNOSTICS_KEY = 'iett-dev-diagnostics-enabled'
-
-function readDevDiagnosticsEnabled(): boolean {
-  try {
-    return localStorage.getItem(DEV_DIAGNOSTICS_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
 
 type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced' | 'diagnostics'
 
@@ -55,7 +50,7 @@ function ToggleRow({
 }: {
   id: string
   label: string
-  description: string
+  description?: string
   checked: boolean
   disabled?: boolean
   testId?: string
@@ -67,9 +62,11 @@ function ToggleRow({
         <p id={`${id}-label`} className="text-[15px] leading-5 text-text-primary font-medium">
           {label}
         </p>
-        <p id={`${id}-desc`} className="text-[13px] text-text-secondary mt-0.5 leading-[18px]">
-          {description}
-        </p>
+        {description && (
+          <p id={`${id}-desc`} className="text-[13px] text-text-secondary mt-0.5 leading-[18px]">
+            {description}
+          </p>
+        )}
       </div>
       <button
         type="button"
@@ -78,7 +75,7 @@ function ToggleRow({
         disabled={disabled}
         aria-checked={checked}
         aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-desc`}
+        aria-describedby={description ? `${id}-desc` : undefined}
         onClick={onToggle}
         className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
           disabled
@@ -232,18 +229,14 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
-  const [devDiagnosticsEnabled, setDevDiagnosticsEnabled] = useState<boolean>(readDevDiagnosticsEnabled)
+  const devDiagnosticsEnabled = useSyncExternalStore(
+    subscribeDevDiagnostics,
+    readDevDiagnosticsEnabled,
+    () => false,
+  )
 
   const toggleDevDiagnostics = () => {
-    setDevDiagnosticsEnabled((prev) => {
-      const next = !prev
-      try {
-        localStorage.setItem(DEV_DIAGNOSTICS_KEY, String(next))
-      } catch {
-        // ignore storage failures
-      }
-      return next
-    })
+    setDevDiagnosticsEnabled(!devDiagnosticsEnabled)
   }
   const {
     prefs,
@@ -1033,10 +1026,6 @@ export default function SettingsPage() {
               id="devDiagnosticsMode"
               testId="toggle-dev-diagnostics"
               label={t('settings.devDiagnosticsMode', { defaultValue: 'Geliştirici Tanılama Kipi' })}
-              description={t('settings.devDiagnosticsModeDesc', {
-                defaultValue:
-                  'Açılış zaman çizelgesi, ağ kaynakları ve önbellek tanılama ekranına erişimi açar.',
-              })}
               checked={devDiagnosticsEnabled}
               onToggle={() => {
                 triggerHaptic('selection', prefs.hapticFeedback)
