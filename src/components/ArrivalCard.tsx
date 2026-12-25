@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { type Arrival } from '@/api/client'
 import { etaBadgeClass } from '@/utils/etaColor'
 import { formatLocalizedEtaRaw } from '@/utils/etaFormat'
-import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
+import { formatRuleArrivalDestination } from '@/utils/routeRulesEngine'
 
 interface Props {
   arrival: Arrival
@@ -24,7 +24,7 @@ export default function ArrivalCard({ arrival, highlighted = false }: Props) {
 
       {/* Destination */}
       <div className="flex-1 min-w-0">
-        <p className="text-sm text-text-secondary truncate">{formatUkArrivalDestination(arrival)}</p>
+        <p className="text-sm text-text-secondary truncate">{formatRuleArrivalDestination(arrival)}</p>
       </div>
 
       {/* ETA */}

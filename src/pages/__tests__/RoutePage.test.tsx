@@ -434,4 +434,160 @@ describe('RoutePage', () => {
     expect(kioskMap.closest('[data-kiosk-locked="true"]')).toBeTruthy()
     expect(kioskMap.closest('.kiosk-map-locked')).toBeTruthy()
   })
+
+  it('renders 98D unified ring timetable with trip-kind filters, footnotes, ghost filtering, and 98D_G_D7754 stops loop', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      { hat_kodu: '98D', variant_code: '98D_G_D7754', direction: 0, direction_name: 'YENİ MAHALLE - BAKIRKÖY', full_name: 'YENİ MAHALLE - BAKIRKÖY', depar_no: 7754 },
+      { hat_kodu: '98D', variant_code: '98D_G_D0', direction: 0, direction_name: 'YENİ MAHALLE - ZİRAAT ODASI', full_name: 'YENİ MAHALLE - ZİRAAT ODASI', depar_no: 0 },
+      { hat_kodu: '98D', variant_code: '98D_G_D8217', direction: 0, direction_name: 'GHOST', full_name: 'GHOST', depar_no: 8217 },
+    ])
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce([
+      { route_code: '98D', route_name: '98D', route_variant: '98D_G_D7754', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '07:00' },
+      { route_code: '98D', route_name: '98D', route_variant: '98D_G_D0', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '07:15' },
+      { route_code: '98D', route_name: '98D', route_variant: '98D_D_D0', direction: 'D', day_type: 'H', service_type: 'Normal', departure_time: '07:30' },
+      { route_code: '98D', route_name: '98D', route_variant: '98D_G_D8217', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '07:45' },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: '98D_G_D7754', direction: 'G', sequence: 1, stop_code: '110001', stop_name: 'YENİ MAHALLE', latitude: 41.02, longitude: 28.85, district: null },
+      { route_code: '98D_G_D7754', direction: 'G', sequence: 2, stop_code: '110002', stop_name: 'BAKIRKÖY', latitude: 40.98, longitude: 28.87, district: null },
+      { route_code: '98D_G_D0', direction: 'G', sequence: 1, stop_code: '999001', stop_name: 'ZİRAAT SHORT', latitude: 41.0, longitude: 28.86, district: null },
+      { route_code: '98D_G_D8217', direction: 'G', sequence: 1, stop_code: '999002', stop_name: 'GHOST STOP', latitude: 41.0, longitude: 28.86, district: null },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/98D']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // 98D defaults to raw view with trip-kind filters and footnotes, excluding ghost 07:45
+    const filters = await screen.findByTestId('ring-trip-kind-filters')
+    expect(filters).toHaveTextContent('Ring')
+    expect(filters).toHaveTextContent('YM→ZO')
+    expect(filters).toHaveTextContent('B→YM')
+    expect(screen.getByTitle('Yeni Mahalle > Bakırköy > Yeni Mahalle')).toHaveTextContent('00')
+    expect(screen.getByTitle('Yeni Mahalle → Ziraat Odası')).toHaveTextContent('15YM→ZO')
+    expect(screen.getByTitle('Bakırköy → Yeni Mahalle')).toHaveTextContent('30B→YM')
+    expect(screen.queryByText('45')).toBeNull()
+    expect(screen.getByTestId('ring-trip-footnotes')).toHaveTextContent('Yeni Mahalle → Ziraat Odası')
+
+    // Filtering by short_ziraat narrows to only 07:15
+    fireEvent.click(screen.getByTestId('ring-filter-short_ziraat'))
+    expect(screen.queryByTitle('Yeni Mahalle > Bakırköy > Yeni Mahalle')).toBeNull()
+    expect(screen.getByTitle('Yeni Mahalle → Ziraat Odası')).toBeInTheDocument()
+
+    // Stops tab renders 98D_G_D7754 loop without VariantSelect and without ghost/short stops
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    expect(await screen.findByText('YENİ MAHALLE')).toBeInTheDocument()
+    expect(screen.getByText('BAKIRKÖY')).toBeInTheDocument()
+    expect(screen.queryByText('GHOST STOP')).toBeNull()
+    expect(screen.queryByText('ZİRAAT SHORT')).toBeNull()
+    expect(document.querySelector('[aria-haspopup="listbox"]')).toBeNull()
+
+    // Map tab shows Ring Seferi badge instead of VariantSelect
+    fireEvent.click(screen.getByRole('tab', { name: 'Harita' }))
+    expect(await screen.findByText('Ring Seferi')).toBeInTheDocument()
+  })
+
+  it('renders UM13 unified ring hiding direction D ghost variant and showing K→EAH short trips', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      { hat_kodu: 'UM13', variant_code: 'UM13_G_D3186', direction: 0, direction_name: 'KÜÇÜKSU KASRI - ÜMRANİYE', full_name: 'KÜÇÜKSU KASRI - ÜMRANİYE', depar_no: 3186 },
+      { hat_kodu: 'UM13', variant_code: 'UM13_G_D0', direction: 0, direction_name: 'KÜÇÜKSU KASRI - ÜMRANİYE E.A.H.', full_name: 'KÜÇÜKSU KASRI - ÜMRANİYE E.A.H.', depar_no: 0 },
+      { hat_kodu: 'UM13', variant_code: 'UM13_D_D0', direction: 1, direction_name: 'GHOST D', full_name: 'GHOST D', depar_no: 0 },
+    ])
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce([
+      { route_code: 'UM13', route_name: 'UM13', route_variant: 'UM13_G_D3186', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '08:00' },
+      { route_code: 'UM13', route_name: 'UM13', route_variant: 'UM13_G_D0', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '08:20' },
+      { route_code: 'UM13', route_name: 'UM13', route_variant: 'UM13_D_D0', direction: 'D', day_type: 'H', service_type: 'Normal', departure_time: '08:55' },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: 'UM13_G_D3186', direction: 'G', sequence: 1, stop_code: '210001', stop_name: 'KÜÇÜKSU KASRI', latitude: 41.07, longitude: 29.06, district: null },
+      { route_code: 'UM13_D_D0', direction: 'D', sequence: 1, stop_code: '210999', stop_name: 'GHOST D STOP', latitude: 41.02, longitude: 29.1, district: null },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/UM13']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByTitle('Küçüksu Kasrı > Ümraniye > Küçüksu Kasrı')).toHaveTextContent('00')
+    expect(screen.getByTitle('Küçüksu Kasrı → Ümraniye E.A.H.')).toHaveTextContent('20K→EAH')
+    expect(screen.queryByText('55')).toBeNull()
+    expect(screen.getByTestId('ring-trip-footnotes')).toHaveTextContent('Küçüksu Kasrı → Ümraniye E.A.H.')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    expect(await screen.findByText('KÜÇÜKSU KASRI')).toBeInTheDocument()
+    expect(screen.queryByText('GHOST D STOP')).toBeNull()
+  })
+
+  it('applies standard-mode OOB rules (hideDirections, ghostVariants, primaryVariantByDirection, directionTabOverrides) on RoutePage', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          version: 2,
+          routes: {
+            '15X': {
+              mode: 'standard',
+              primaryVariantByDirection: { G: '15X_G_D500' },
+              hideDirections: ['D'],
+              ghostVariants: ['15X_G_D9999'],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      { hat_kodu: '15X', variant_code: '15X_G_D0', direction: 0, direction_name: 'KADIKÖY - ESKİ', full_name: 'KADIKÖY - ESKİ', depar_no: 0 },
+      { hat_kodu: '15X', variant_code: '15X_G_D500', direction: 0, direction_name: 'KADIKÖY - YENİ', full_name: 'KADIKÖY - YENİ', depar_no: 500 },
+      { hat_kodu: '15X', variant_code: '15X_G_D9999', direction: 0, direction_name: 'GHOST', full_name: 'GHOST', depar_no: 9999 },
+      { hat_kodu: '15X', variant_code: '15X_D_D0', direction: 1, direction_name: 'HIDDEN D', full_name: 'HIDDEN D', depar_no: 0 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: '15X_G_D500', direction: 'G', sequence: 1, stop_code: '300001', stop_name: 'YENİ ANA DURAK', latitude: 41.0, longitude: 29.0, district: null },
+      { route_code: '15X_G_D0', direction: 'G', sequence: 1, stop_code: '300002', stop_name: 'ESKİ DURAK', latitude: 41.0, longitude: 29.0, district: null },
+      { route_code: '15X_G_D9999', direction: 'G', sequence: 1, stop_code: '300003', stop_name: 'HAYALET DURAK', latitude: 41.0, longitude: 29.0, district: null },
+      { route_code: '15X_D_D0', direction: 'D', sequence: 1, stop_code: '300004', stop_name: 'GİZLİ D DURAK', latitude: 41.0, longitude: 29.0, district: null },
+    ])
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce([
+      { route_code: '15X', route_name: '15X', route_variant: '15X_G_D500', direction: 'G', day_type: 'H', service_type: 'Normal', departure_time: '09:00' },
+      { route_code: '15X', route_name: '15X', route_variant: '15X_D_D0', direction: 'D', day_type: 'H', service_type: 'Normal', departure_time: '09:10' },
+    ])
+
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+      render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={['/routes/15X']}>
+            <Routes>
+              <Route path="/routes/:hatKodu" element={<RoutePage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      // Direction D is hidden, so no 2-direction tablist appears
+      await screen.findByText('09')
+      expect(screen.queryByRole('tablist', { name: 'Yön seçimi' })).toBeNull()
+
+      // Stops tab defaults to overridden primary variant 15X_G_D500 and hides ghosts/D
+      fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+      expect(await screen.findByText('YENİ ANA DURAK')).toBeInTheDocument()
+      expect(screen.queryByText('HAYALET DURAK')).toBeNull()
+      expect(screen.queryByText('GİZLİ D DURAK')).toBeNull()
+    } finally {
+      fetchSpy.mockRestore()
+    }
+  })
 })

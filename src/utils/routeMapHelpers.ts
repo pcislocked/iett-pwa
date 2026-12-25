@@ -64,6 +64,7 @@ export function computeVariantBusCounts(
   buses: BusPosition[] | null | undefined,
   metadata: RouteMetadata[] | null | undefined,
   stopsDirections: string[] = [],
+  primaryVariantByDirection?: Record<string, string>,
 ): Record<string, number> {
   const counts: Record<string, number> = {}
   if (!buses || buses.length === 0) return counts
@@ -72,11 +73,18 @@ export function computeVariantBusCounts(
   for (const dirLetter of ['G', 'D'] as const) {
     const dirNum = dirLetter === 'G' ? 0 : 1
     const dirVariants = (metadata ?? []).filter((m) => m.direction === dirNum)
+    const rulePrimaryCode = primaryVariantByDirection?.[dirLetter]?.toUpperCase()
+    const rulePrimary = rulePrimaryCode
+      ? dirVariants.find((m) => m.variant_code.toUpperCase() === rulePrimaryCode)
+      : undefined
     const canonical =
+      rulePrimary ??
       dirVariants.find((m) => m.variant_code.endsWith('_G0') || m.variant_code.endsWith('_D0')) ??
       dirVariants[0]
     if (canonical) {
       primaryByDir[dirLetter] = canonical.variant_code
+    } else if (rulePrimaryCode) {
+      primaryByDir[dirLetter] = primaryVariantByDirection![dirLetter]
     } else if (stopsDirections.includes(dirLetter)) {
       primaryByDir[dirLetter] = `UNKNOWN_${dirLetter}`
     }

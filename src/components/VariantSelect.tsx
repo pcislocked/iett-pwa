@@ -2,6 +2,7 @@ import { RouteMetadata, RouteStop } from '@/api/client'
 import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { getVariantDisplayName } from '@/utils/variantUtils'
+import { isGhostVariant, isHiddenDirection, type RouteRule } from '@/utils/routeRulesEngine'
 
 interface VariantSelectProps {
   metadata: RouteMetadata[] | null
@@ -11,6 +12,7 @@ interface VariantSelectProps {
   onChange: (variantCode: string, directionCode: string) => void
   stops?: RouteStop[] | null
   variantBusCounts?: Record<string, number>
+  rule?: RouteRule | null
 }
 
 interface VariantOption {
@@ -19,7 +21,7 @@ interface VariantOption {
   isCanonical: boolean
 }
 
-export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops, variantBusCounts }: VariantSelectProps) {
+export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops, variantBusCounts, rule }: VariantSelectProps) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
   const [dropdownLayout, setDropdownLayout] = useState<{ maxHeight: number; openUp: boolean }>({
@@ -74,15 +76,22 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
   const groups = useMemo(() => {
     // Group Gidiş (direction=0) and Dönüş (direction=1)
     const buildGroup = (dirLetter: string, dirNum: number, label: string) => {
-      const groupVariants = metadata ? metadata.filter(m => m.direction === dirNum) : []
+      if (isHiddenDirection(rule, dirLetter)) return null
+      const groupVariants = metadata
+        ? metadata.filter((m) => m.direction === dirNum && !isGhostVariant(rule, m.variant_code))
+        : []
       if (groupVariants.length === 0 && !stopsDirections.includes(dirLetter)) return null
 
+      const rulePrimary = rule?.primaryVariantByDirection?.[dirLetter]?.toUpperCase()
       const options: VariantOption[] = groupVariants.map(m => {
         const variantStops = stops?.filter(s => s.route_code === m.variant_code)
+        const isRulePrimary = Boolean(rulePrimary && m.variant_code.toUpperCase() === rulePrimary)
         return {
           code: m.variant_code,
           name: getVariantDisplayName({ variantCode: m.variant_code, metadata: m, variantStops }),
-          isCanonical: m.variant_code.endsWith('_G0') || m.variant_code.endsWith('_D0')
+          isCanonical: rulePrimary
+            ? isRulePrimary
+            : m.variant_code.endsWith('_G0') || m.variant_code.endsWith('_D0'),
         }
       })
 
@@ -109,7 +118,7 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
     const dGroup = buildGroup('D', 1, t('routes.directionD', 'Dönüş'))
 
     return [gGroup, dGroup].filter(Boolean) as { directionCode: string, label: string, options: VariantOption[] }[]
-  }, [metadata, stopsDirections, stops, t])
+  }, [metadata, stopsDirections, stops, t, rule])
 
   let currentOption: (VariantOption & { directionCode: string }) | null = null
   if (groups.length > 0) {

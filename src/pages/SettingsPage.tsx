@@ -21,6 +21,7 @@ import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
 import { DpadMapController } from '@/components/DpadMapController'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import StartupTracePanel from '@/components/StartupTracePanel'
 
 type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
 
@@ -949,6 +950,8 @@ export default function SettingsPage() {
             )}
             <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </div>
+
+          <StartupTracePanel />
 
           <div className="settings-group p-4 flex flex-col gap-3">
             <p className="text-sm font-semibold text-[var(--color-danger)]">

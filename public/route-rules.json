@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "routes": {
+    "UK": {
+      "mode": "unified_ring",
+      "primaryRingVariant": "UK_G_D0",
+      "primaryVariantByDirection": {
+        "G": "UK_G_D0"
+      },
+      "turnaroundStopCodes": ["292212", "266891"],
+      "returnStartStopCode": "266891",
+      "ghostVariants": ["UK_G_D7178"],
+      "defaultMapCenter": [41.0, 29.04],
+      "defaultTimetableView": "frequency",
+      "ringLegs": {
+        "toLabelKey": "routes.ukToUzuncayir",
+        "fromLabelKey": "routes.ukFromUzuncayir",
+        "toColor": "#2563eb",
+        "fromColor": "#f59e0b"
+      },
+      "tripKinds": [
+        {
+          "id": "full_ring",
+          "label": "Kadıköy > Uzunçayır > Kadıköy",
+          "shortBadge": "Ring",
+          "isPrimaryRing": true,
+          "matchVariants": ["UK_G_D0"]
+        },
+        {
+          "id": "uzuncayir_to_kadikoy",
+          "label": "Uzunçayır → Kadıköy",
+          "shortBadge": "U→K",
+          "tone": "emerald",
+          "matchVariants": ["UK_D_D7105"],
+          "matchVariantSubstrings": ["_D7105"],
+          "matchDirections": ["D"]
+        },
+        {
+          "id": "kadikoy_to_uzuncayir",
+          "label": "Kadıköy → Uzunçayır",
+          "shortBadge": "K→U",
+          "tone": "amber",
+          "matchVariants": ["UK_G_D7104"],
+          "matchVariantSubstrings": ["_D7104"]
+        }
+      ],
+      "arrivalDestinationRules": [
+        {
+          "matchVariants": ["UK_G_D7104"],
+          "matchVariantSubstrings": ["_D7104"],
+          "label": "Kadıköy → Uzunçayır"
+        },
+        {
+          "matchVariants": ["UK_D_D7105"],
+          "matchVariantSubstrings": ["_D7105"],
+          "label": "Uzunçayır → Kadıköy"
+        },
+        {
+          "includesAll": ["UZUNÇAYIR"],
+          "excludesAny": ["KADIKÖY"],
+          "label": "Kadıköy → Uzunçayır"
+        },
+        {
+          "includesAll": ["KADIKÖY"],
+          "excludesAny": ["UZUNÇAYIR"],
+          "label": "Uzunçayır → Kadıköy"
+        }
+      ],
+      "defaultArrivalDestination": "Ring · Kadıköy > Uzunçayır > Kadıköy"
+    },
+    "98D": {
+      "mode": "unified_ring",
+      "primaryRingVariant": "98D_G_D7754",
+      "primaryVariantByDirection": {
+        "G": "98D_G_D7754"
+      },
+      "ghostVariants": [
+        "98D_G_D8217",
+        "98D_G_D8958",
+        "98D_D_D8218",
+        "98D_D_D8959"
+      ],
+      "defaultTimetableView": "raw",
+      "tripKinds": [
+        {
+          "id": "full_ring",
+          "label": "Yeni Mahalle > Bakırköy > Yeni Mahalle",
+          "shortBadge": "Ring",
+          "isPrimaryRing": true,
+          "matchVariants": ["98D_G_D7754"],
+          "matchVariantSubstrings": ["_D7754"]
+        },
+        {
+          "id": "short_ziraat",
+          "label": "Yeni Mahalle → Ziraat Odası",
+          "shortBadge": "YM→ZO",
+          "tone": "amber",
+          "matchVariants": ["98D_G_D0"]
+        },
+        {
+          "id": "short_bakirkoy",
+          "label": "Bakırköy → Yeni Mahalle",
+          "shortBadge": "B→YM",
+          "tone": "emerald",
+          "matchVariants": ["98D_D_D0"],
+          "matchDirections": ["D"]
+        }
+      ],
+      "arrivalDestinationRules": [
+        {
+          "matchVariants": ["98D_G_D0"],
+          "label": "Yeni Mahalle → Ziraat Odası"
+        },
+        {
+          "matchVariants": ["98D_D_D0"],
+          "label": "Bakırköy → Yeni Mahalle"
+        },
+        {
+          "matchVariants": ["98D_G_D7754"],
+          "matchVariantSubstrings": ["_D7754"],
+          "label": "Ring · Yeni Mahalle > Bakırköy > Yeni Mahalle"
+        },
+        {
+          "includesAll": ["ZİRAAT"],
+          "label": "Yeni Mahalle → Ziraat Odası"
+        },
+        {
+          "includesAll": ["YENİ MAHALLE"],
+          "excludesAny": ["BAKIRKÖY"],
+          "label": "Bakırköy → Yeni Mahalle"
+        }
+      ],
+      "defaultArrivalDestination": "Ring · Yeni Mahalle > Bakırköy > Yeni Mahalle"
+    },
+    "UM13": {
+      "mode": "unified_ring",
+      "primaryRingVariant": "UM13_G_D3186",
+      "primaryVariantByDirection": {
+        "G": "UM13_G_D3186"
+      },
+      "hideDirections": ["D"],
+      "ghostVariants": ["UM13_D_D0"],
+      "defaultTimetableView": "raw",
+      "tripKinds": [
+        {
+          "id": "full_ring",
+          "label": "Küçüksu Kasrı > Ümraniye > Küçüksu Kasrı",
+          "shortBadge": "Ring",
+          "isPrimaryRing": true,
+          "matchVariants": ["UM13_G_D3186"],
+          "matchVariantSubstrings": ["_D3186"]
+        },
+        {
+          "id": "short_eah",
+          "label": "Küçüksu Kasrı → Ümraniye E.A.H.",
+          "shortBadge": "K→EAH",
+          "tone": "amber",
+          "matchVariants": ["UM13_G_D0"]
+        }
+      ],
+      "arrivalDestinationRules": [
+        {
+          "matchVariants": ["UM13_G_D0"],
+          "label": "Küçüksu Kasrı → Ümraniye E.A.H."
+        },
+        {
+          "matchVariants": ["UM13_G_D3186"],
+          "matchVariantSubstrings": ["_D3186"],
+          "label": "Ring · Küçüksu Kasrı > Ümraniye > Küçüksu Kasrı"
+        },
+        {
+          "includesAny": ["E.A.H", "EĞİTİM", "HASTANE"],
+          "excludesAny": ["KÜÇÜKSU"],
+          "label": "Küçüksu Kasrı → Ümraniye E.A.H."
+        }
+      ],
+      "defaultArrivalDestination": "Ring · Küçüksu Kasrı > Ümraniye > Küçüksu Kasrı"
+    }
+  }
+}

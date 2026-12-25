@@ -39,7 +39,8 @@ import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { loadSettings } from '@/utils/settings'
 import { DpadMapController } from '@/components/DpadMapController'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
-import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
+import { useRouteRules } from '@/hooks/useRouteRules'
+import { formatRuleArrivalDestination, type RouteRulesConfig } from '@/utils/routeRulesEngine'
 import MetrobusIcon from '@/components/MetrobusIcon'
 import CompactBackButton from '@/components/CompactBackButton'
 import {
@@ -294,6 +295,7 @@ function BusDetailSheet({
   stopLat,
   stopLon,
   stopName: _stopName,
+  routeRules,
   onSelectFromPicker,
   onBackToPicker,
   onClose,
@@ -306,6 +308,7 @@ function BusDetailSheet({
   stopLat: number
   stopLon: number
   stopName: string
+  routeRules: RouteRulesConfig
   onSelectFromPicker: (arrival: Arrival) => void
   onBackToPicker: () => void
   onClose: () => void
@@ -616,7 +619,7 @@ function BusDetailSheet({
                 </div>
                 <div className="flex-1 min-w-0">
                   <p id="bus-detail-title" className="text-sm font-semibold text-text-primary truncate">
-                    {formatUkArrivalDestination(arrival)}
+                    {formatRuleArrivalDestination(arrival, routeRules)}
                   </p>
                   {(arrival.plate || arrival.kapino || deparCode) && (
                     <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
@@ -685,7 +688,7 @@ function BusDetailSheet({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <p className="text-xs font-semibold text-text-primary truncate">
-                        {formatUkArrivalDestination(item)}
+                        {formatRuleArrivalDestination(item, routeRules)}
                       </p>
                       {rowDepar && (
                         <span
@@ -957,6 +960,7 @@ const globalRouteIconCache = new Map<string, L.DivIcon>()
 
 export default function StopPage() {
   const { t } = useTranslation()
+  const { rules: routeRules } = useRouteRules()
   const { config: embedConfig, locked: kioskLocked, href } = useBoardNavigation()
   const isKiosk = embedConfig.isHeadless
   const isCompactViewport = useCompactViewport()
@@ -2381,7 +2385,7 @@ export default function StopPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
                           <p className={`text-text-primary truncate ${isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'}`}>
-                            {formatUkArrivalDestination(a)}
+                            {formatRuleArrivalDestination(a, routeRules)}
                           </p>
                           {deparCode && (
                             <span
@@ -2437,7 +2441,7 @@ export default function StopPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1">
                           <p className={`text-text-primary truncate ${isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'}`}>
-                            {formatUkArrivalDestination(a)}
+                            {formatRuleArrivalDestination(a, routeRules)}
                           </p>
                           {deparCode && (
                             <span
@@ -2639,6 +2643,7 @@ export default function StopPage() {
               stopLat={stopDetail.latitude}
               stopLon={stopDetail.longitude}
               stopName={stopName}
+              routeRules={routeRules}
               onSelectFromPicker={(a) => setSelectedArrival(a)}
               onBackToPicker={() => setSelectedArrival(null)}
               onClose={handleCloseBusSheet}

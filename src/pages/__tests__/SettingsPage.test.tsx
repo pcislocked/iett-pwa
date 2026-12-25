@@ -10,6 +10,12 @@ import { api } from '@/api/client'
 import { DEFAULT_MOCK_LOCATION, useLocationManager } from '@/hooks/useLocationManager'
 import { DISMISSED_STORAGE_KEY, SEEN_SINGLE_STORAGE_KEY } from '@/hooks/usePwaAnnouncements'
 import { LAST_SEEN_VERSION_KEY, PREVIOUS_VERSION_KEY } from '@/hooks/useVersionBanner'
+import {
+  completeStartupColdBatch,
+  markStartupSpan,
+  registerStartupColdBatches,
+  resetStartupTraceForTests,
+} from '@/utils/startupTrace'
 
 function renderSettings(initialEntry = '/settings') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
@@ -251,5 +257,99 @@ describe('SettingsPage', () => {
     expect(css).not.toContain('[data-theme="light"] .settings-page')
     expect(css).not.toContain('#151e27')
     expect(css).not.toContain('#1d2733')
+  })
+
+  it('renders collapsible Shortcuts & Tips card collapsed by default on root hub and reveals all 5 tips when expanded', () => {
+    renderSettings('/settings')
+    const toggle = screen.getByTestId('settings-tips-toggle')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(toggle).toHaveTextContent('Kısayollar & İpuçları')
+    expect(screen.queryByTestId('settings-tips-list')).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const list = screen.getByTestId('settings-tips-list')
+    expect(list.querySelectorAll('li')).toHaveLength(5)
+    expect(list).toHaveTextContent('Bölünmüş Varış Satırı')
+    expect(list).toHaveTextContent('Çoklu Hat Filtresi')
+    expect(list).toHaveTextContent('Esnek Harita / Liste Ayırıcı')
+    expect(list).toHaveTextContent('Akıllı Arama (Plaka, Kapı No, URL)')
+    expect(list).toHaveTextContent('Üçlü Zaman Çubuğu')
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTestId('settings-tips-list')).toBeNull()
+  })
+
+  it('renders StartupTracePanel empty state cleanly when no spans or timings are recorded', () => {
+    resetStartupTraceForTests({ initialHome: true })
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([])
+    renderSettings('/settings/advanced')
+
+    expect(screen.getByTestId('startup-trace-panel')).toBeInTheDocument()
+    expect(screen.getByTestId('startup-trace-empty')).toHaveTextContent('açılış izi kaydı bulunamadı')
+    expect(screen.queryByTestId('startup-trace-waterfall')).toBeNull()
+  })
+
+  it('renders StartupTracePanel waterfall, nav milestones, and copy/download JSON actions', async () => {
+    resetStartupTraceForTests({ initialHome: true })
+    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
+      {
+        workerStart: 12.4,
+        fetchStart: 18.0,
+        responseEnd: 45.2,
+        domInteractive: 88.6,
+        domContentLoadedEventEnd: 95.1,
+      } as unknown as PerformanceEntry,
+    ])
+    const nowSpy = vi.spyOn(performance, 'now')
+    nowSpy.mockReturnValueOnce(50).mockReturnValueOnce(110).mockReturnValueOnce(185).mockReturnValueOnce(185)
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    markStartupSpan('boot:first-row', { kind: 'stop', code: '301341' })
+    completeStartupColdBatch({ ok: true })
+
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+
+    const createObjectURL = vi.fn().mockReturnValue('blob:mock-trace')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    renderSettings('/settings/advanced')
+
+    expect(screen.getByTestId('startup-trace-ready-value')).toHaveTextContent('0.185s (185 ms)')
+    expect(screen.getByTestId('startup-trace-phase-badge')).toHaveTextContent('ready')
+
+    const navMilestones = screen.getByTestId('startup-trace-nav-milestones')
+    expect(navMilestones).toHaveTextContent('workerStart:')
+    expect(navMilestones).toHaveTextContent('12.4 ms')
+    expect(navMilestones).toHaveTextContent('responseEnd:')
+    expect(navMilestones).toHaveTextContent('45.2 ms')
+    expect(navMilestones).toHaveTextContent('domInteractive:')
+    expect(navMilestones).toHaveTextContent('88.6 ms')
+
+    const spanRows = screen.getAllByTestId('startup-trace-span-row')
+    expect(spanRows.length).toBeGreaterThanOrEqual(3)
+    expect(screen.getByTestId('startup-trace-waterfall')).toHaveTextContent('boot:bundle-open')
+    expect(screen.getByTestId('startup-trace-waterfall')).toHaveTextContent('boot:first-row')
+    expect(screen.getByTestId('startup-trace-waterfall')).toHaveTextContent('boot:ready')
+
+    // Copy JSON
+    fireEvent.click(screen.getByTestId('startup-trace-copy-btn'))
+    expect(writeText).toHaveBeenCalledTimes(1)
+    const copiedPayload = JSON.parse(writeText.mock.calls[0][0] as string)
+    expect(copiedPayload.status.readyMs).toBe(185)
+    expect(copiedPayload.spans.length).toBeGreaterThanOrEqual(3)
+    expect(await screen.findByText('✓ JSON Kopyalandı')).toBeInTheDocument()
+
+    // Download JSON
+    fireEvent.click(screen.getByTestId('startup-trace-download-btn'))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-trace')
   })
 })
