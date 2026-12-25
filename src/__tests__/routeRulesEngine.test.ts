@@ -385,28 +385,58 @@ describe('Declarative Route Rules Engine', () => {
       expect(fallback).toBe(BUNDLED_ROUTE_RULES)
     })
 
-    it('keeps built dist/index.html and Home entry chunk isolated from heavy lazy modules', () => {
-      const distIndexPath = path.join(PWA_ROOT, 'dist/index.html')
-      if (!fs.existsSync(distIndexPath)) return
+    it('enforces non-vacuous CI post-build Home bundle isolation check and verifier rules', async () => {
+      // 1. Ensure CI `npm run build` always runs the hard-failing post-build verifier
+      const pkgJson = JSON.parse(
+        fs.readFileSync(path.join(PWA_ROOT, 'package.json'), 'utf-8'),
+      ) as { scripts?: Record<string, string> }
+      expect(pkgJson.scripts?.build).toContain('node scripts/verify-home-bundle.mjs')
 
-      const html = fs.readFileSync(distIndexPath, 'utf-8')
-      const forbiddenPattern = /(?:vendor-map|vendor-motion|useRouteRules|routeRulesEngine|StartupTracePanel)/
-      const tags = html.match(/<(?:script|link)\b[^>]*>/gi) ?? []
-      for (const tag of tags) {
-        if (/rel=["']modulepreload["']/i.test(tag) || /<script\b/i.test(tag)) {
-          expect(tag).not.toMatch(forbiddenPattern)
-        }
+      // 2. Unit-test the verifier directly (never vacuous even when vitest runs before vite build)
+      const verifierPath = path.join(PWA_ROOT, 'scripts/verify-home-bundle.mjs')
+      const verifier = (await import(/* @vite-ignore */ verifierPath)) as {
+        assertHomeBundleIsolated: (arg: {
+          html: string
+          entryJs: string
+          entryRelPath?: string
+        }) => void
+        verifyHomeBundle: (distDir: string) => void
       }
 
-      const entryMatch = html.match(/<script[^>]*type=["']module["'][^>]*src=["'](\/assets\/index-[^"']+\.js)["']/i)
-      expect(entryMatch).not.toBeNull()
-      const entryJsPath = path.join(PWA_ROOT, 'dist', entryMatch![1].replace(/^\//, ''))
-      expect(fs.existsSync(entryJsPath)).toBe(true)
+      // Missing dist directory must fail hard (never skip silently)
+      expect(() => verifier.verifyHomeBundle(path.join(PWA_ROOT, 'dist-nonexistent-check'))).toThrow(
+        /Missing build output/,
+      )
 
-      const entryJs = fs.readFileSync(entryJsPath, 'utf-8')
-      const staticForbiddenImportRe =
-        /\bimport\s*(?:[^"';()]*?\s*from\s*)?["'][^"']*(?:vendor-map|vendor-motion|useRouteRules|routeRulesEngine|StartupTracePanel)/
-      expect(entryJs).not.toMatch(staticForbiddenImportRe)
+      // Eager modulepreload in HTML must fail
+      expect(() =>
+        verifier.assertHomeBundleIsolated({
+          html: '<script type="module" src="/assets/index-abc.js"></script><link rel="modulepreload" href="/assets/vendor-map-123.js">',
+          entryJs: 'import "./vendor-react-123.js";',
+        }),
+      ).toThrow(/forbidden lazy chunk/)
+
+      // Static ESM import in Home entry chunk must fail
+      expect(() =>
+        verifier.assertHomeBundleIsolated({
+          html: '<script type="module" src="/assets/index-abc.js"></script>',
+          entryJs: 'import "./vendor-motion-123.js";console.log("boot");',
+        }),
+      ).toThrow(/static ESM import/)
+
+      // Inert lazy dynamic-import preload table (__vite__mapDeps) without static import must pass
+      expect(() =>
+        verifier.assertHomeBundleIsolated({
+          html: '<script type="module" src="/assets/index-abc.js"></script><link rel="modulepreload" href="/assets/vendor-react-123.js">',
+          entryJs:
+            'import "./vendor-react-123.js";const __vite__fileDeps=["assets/StopPage-1.js","assets/vendor-map-1.js"];',
+        }),
+      ).not.toThrow()
+
+      // 3. Also verify live dist/ if already present in workspace
+      if (fs.existsSync(path.join(PWA_ROOT, 'dist/index.html'))) {
+        expect(() => verifier.verifyHomeBundle(path.join(PWA_ROOT, 'dist'))).not.toThrow()
+      }
     })
   })
 })
