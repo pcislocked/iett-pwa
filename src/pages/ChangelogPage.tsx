@@ -1,8 +1,28 @@
 import { useEffect, useState, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { getCurrentAppVersion } from '@/utils/appUpdate'
-import { writeStoredVersionSafe, normalizeVersion } from '@/hooks/useVersionBanner'
+import { writeStoredVersionSafe, normalizeVersion, compareVersions } from '@/hooks/useVersionBanner'
 import CompactBackButton from '@/components/CompactBackButton'
+
+export type ChangelogCategory =
+  | 'added'
+  | 'changed'
+  | 'deprecated'
+  | 'removed'
+  | 'fixed'
+  | 'security'
+
+const CHANGELOG_CATEGORIES: readonly ChangelogCategory[] = [
+  'added',
+  'changed',
+  'deprecated',
+  'removed',
+  'fixed',
+  'security',
+] as const
+
+export type CategorizedChanges = Partial<Record<ChangelogCategory, string[]>>
 
 export interface ChangelogItem {
   version: string
@@ -12,8 +32,8 @@ export interface ChangelogItem {
     en: string
   }
   changes: {
-    tr: string[]
-    en: string[]
+    tr: CategorizedChanges | string[]
+    en: CategorizedChanges | string[]
   }
   url?: string
 }
@@ -23,50 +43,90 @@ export interface ChangelogPayload {
   releases: ChangelogItem[]
 }
 
+const CATEGORY_BADGE_CLASSES: Record<ChangelogCategory, string> = {
+  added: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+  changed: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
+  deprecated: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+  removed: 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/30',
+  fixed: 'bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30',
+  security: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+}
+
+function getCategoryLabel(cat: ChangelogCategory, t: TFunction): string {
+  switch (cat) {
+    case 'added':
+      return t('changelog.catAdded', { defaultValue: 'Yeni' })
+    case 'changed':
+      return t('changelog.catChanged', { defaultValue: 'Değişti' })
+    case 'deprecated':
+      return t('changelog.catDeprecated', { defaultValue: 'Kullanımdan Kaldırılacak' })
+    case 'removed':
+      return t('changelog.catRemoved', { defaultValue: 'Kaldırıldı' })
+    case 'fixed':
+      return t('changelog.catFixed', { defaultValue: 'Düzeltildi' })
+    case 'security':
+      return t('changelog.catSecurity', { defaultValue: 'Güvenlik' })
+  }
+}
+
+const MIN_IN_APP_VERSION = '0.5.0'
+
 const STATIC_FALLBACK_RELEASES: ChangelogItem[] = [
   {
-    version: '0.4.11.1',
-    date: '2026-10-26',
+    version: '0.5.2.3',
+    date: '2026-12-21',
     title: {
-      tr: 'Kiosk Duyuru Kartları, Harita İyileştirmeleri ve Sürüm Geçmişi',
-      en: 'Kiosk Announcement Cards, Map Fixes & Changelog',
+      tr: 'Açılış ve Hız İyileştirmeleri',
+      en: 'Startup & Performance Improvements',
     },
     changes: {
-      tr: [
-        'Kiosk modunda duyurular 15 saniyede bir otomatik kayan kartlar haline getirildi.',
-        'Haritada durak ikonlarının 404 vermesi ve tıklanabilirlik sorunları düzeltildi.',
-        'Dikey ekran kilidi (Portrait Lock) ve mobil yatay mod uyarı katmanı eklendi.',
-        'Sürüm geçmişi sayfası ve tek satır pembe güncelleme bildirim çubuğu eklendi.',
-      ],
-      en: [
-        'Kiosk mode announcements now cycle automatically every 15 seconds as sliding cards.',
-        'Fixed stop marker icon 404 and unexpected map click interactions.',
-        'Added portrait orientation lock and mobile landscape rotation guard overlay.',
-        'Added changelog subpage and one-line pink update notification banner.',
-      ],
+      tr: {
+        changed: [
+          'Ana sayfa açılış hızı ve durak verilerinin yüklenme süresi belirgin şekilde hızlandırıldı.',
+          'İlk açılışta indirilen uygulama boyutu küçültüldü ve arka plan yüklemeleri optimize edildi.',
+        ],
+      },
+      en: {
+        changed: [
+          'Significantly improved Home screen startup speed and stop arrival loading responsiveness.',
+          'Reduced initial startup bundle size and optimized background resource loading.',
+        ],
+      },
     },
-    url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.11.1',
+    url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.3',
   },
   {
-    version: '0.4.11',
-    date: '2026-10-25',
+    version: '0.5.2.2',
+    date: '2026-12-21',
     title: {
-      tr: 'Canlı Takip, Rota Önbelleği ve Performans Güncellemesi',
-      en: 'Live Tracking, Route Caching & Performance Update',
+      tr: 'Varsayılan Uydu Haritası ve Normal Harita Yüklenme Düzeltmesi',
+      en: 'Default Satellite Map & Normal Map Loading Fix',
     },
     changes: {
-      tr: [
-        'Son 20 dakikada güncellenmeyen bayat araç konumlarının haritada kalması önlendi.',
-        'Canlı veri yenileme sıklığı ve harita karo önbelleği optimize edildi.',
-        'Ayarlar altına önbellek ve veri sıfırlama araçları eklendi.',
-      ],
-      en: [
-        'Filtered out stale vehicle positions older than 20 minutes from map display.',
-        'Optimized live data refresh rates and map tile caching.',
-        'Added cache cleaning and factory data reset tools in Settings.',
-      ],
+      tr: {
+        added: [
+          'CARTO harita sunucusuna erişilemeyen ağlarda boş ekran yerine otomatik yedek normal harita katmanı devreye girer.',
+        ],
+        changed: [
+          'Harita görünümünde varsayılan katman Uydu olarak ayarlandı (daha önce normal haritayı seçen kullanıcıların tercihi korunur).',
+        ],
+        fixed: [
+          'Normal harita karolarının yüklenmemesine ve hatalı 403 yanıtlarının tarayıcı önbelleğinde takılı kalmasına yol açan Referrer-Policy / Service Worker önbellek sorunu giderildi; eski harita önbelleği otomatik temizlenir.',
+        ],
+      },
+      en: {
+        added: [
+          'Added automatic fallback normal map tiles when CARTO is unreachable so maps never render blank.',
+        ],
+        changed: [
+          'Set Satellite imagery as the default map layer (existing users who explicitly chose the normal map keep their preference).',
+        ],
+        fixed: [
+          'Fixed blank normal map tiles caused by Referrer-Policy stripping and poisoned Service Worker cache entries; stale tile caches are automatically purged.',
+        ],
+      },
     },
-    url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.4.11',
+    url: 'https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.2.2',
   },
 ]
 
@@ -78,6 +138,83 @@ function formatReleaseDate(raw: string): string {
     return `${ymd[3]}/${ymd[2]}/${ymd[1]}`
   }
   return trimmed
+}
+
+const HEADING_TO_CATEGORY: Record<string, ChangelogCategory> = {
+  added: 'added',
+  new: 'added',
+  changed: 'changed',
+  deprecated: 'deprecated',
+  removed: 'removed',
+  fixed: 'fixed',
+  security: 'security',
+}
+
+function parseGitHubReleaseChanges(
+  rawBody: string,
+  fallbackLine: string,
+): CategorizedChanges | string[] {
+  const categorized: CategorizedChanges = {}
+  let activeCategory: ChangelogCategory | null = null
+  let foundCategoryBullet = false
+  const plainLines: string[] = []
+
+  for (const rawLine of rawBody.split('\n')) {
+    const line = rawLine.trim()
+    const headingMatch = line.match(/^#{2,4}\s+([A-Za-z]+)\s*$/)
+    if (headingMatch) {
+      const mapped = HEADING_TO_CATEGORY[headingMatch[1].toLowerCase()]
+      activeCategory = mapped ?? null
+      continue
+    }
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      const bullet = line.replace(/^[-*]\s+/, '').trim()
+      if (!bullet) continue
+      plainLines.push(bullet)
+      if (activeCategory) {
+        const list = categorized[activeCategory] ?? []
+        list.push(bullet)
+        categorized[activeCategory] = list
+        foundCategoryBullet = true
+      }
+    }
+  }
+
+  if (foundCategoryBullet) {
+    return categorized
+  }
+  return plainLines.length > 0 ? plainLines : [fallbackLine]
+}
+
+interface NormalizedChangeSections {
+  categorized: Array<{ category: ChangelogCategory; items: string[] }>
+  legacyItems: string[]
+}
+
+function normalizeChangeSections(
+  raw: CategorizedChanges | string[] | undefined,
+): NormalizedChangeSections {
+  if (!raw) return { categorized: [], legacyItems: [] }
+  if (Array.isArray(raw)) {
+    return {
+      categorized: [],
+      legacyItems: raw.filter((s): s is string => typeof s === 'string' && s.trim().length > 0),
+    }
+  }
+  if (typeof raw === 'object') {
+    const categorized: Array<{ category: ChangelogCategory; items: string[] }> = []
+    for (const cat of CHANGELOG_CATEGORIES) {
+      const arr = raw[cat]
+      if (Array.isArray(arr)) {
+        const items = arr.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        if (items.length > 0) {
+          categorized.push({ category: cat, items })
+        }
+      }
+    }
+    return { categorized, legacyItems: [] }
+  }
+  return { categorized: [], legacyItems: [] }
 }
 
 export function ChangelogPage() {
@@ -146,12 +283,10 @@ export function ChangelogPage() {
           const parsedList: ChangelogItem[] = items.map((it) => {
             const ver = normalizeVersion(it.tag_name)
             const dateStr = it.published_at ? it.published_at.slice(0, 10) : ''
-            const rawBody = it.body || ''
-            const lines = rawBody
-              .split('\n')
-              .map((l) => l.trim())
-              .filter((l) => l.startsWith('- ') || l.startsWith('* '))
-              .map((l) => l.replace(/^[-*]\s+/, ''))
+            const parsedChanges = parseGitHubReleaseChanges(
+              it.body || '',
+              it.name || `v${ver}`,
+            )
 
             return {
               version: ver,
@@ -161,8 +296,8 @@ export function ChangelogPage() {
                 en: it.name || `Release v${ver}`,
               },
               changes: {
-                tr: lines.length > 0 ? lines : [it.name || `v${ver}`],
-                en: lines.length > 0 ? lines : [it.name || `v${ver}`],
+                tr: parsedChanges,
+                en: parsedChanges,
               },
               url: it.html_url || `https://github.com/pcislocked/iett-pwa/releases/tag/${it.tag_name}`,
             }
@@ -187,7 +322,11 @@ export function ChangelogPage() {
     function mergeGitHubReleases(incoming: ChangelogItem[]) {
       setReleases((prev) => {
         const existingVersions = new Set(prev.map((r) => normalizeVersion(r.version)))
-        const newOnes = incoming.filter((r) => !existingVersions.has(normalizeVersion(r.version)))
+        const newOnes = incoming.filter(
+          (r) =>
+            compareVersions(r.version, MIN_IN_APP_VERSION) >= 0 &&
+            !existingVersions.has(normalizeVersion(r.version)),
+        )
         if (newOnes.length === 0) return prev
         return [...prev, ...newOnes].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       })
@@ -228,8 +367,9 @@ export function ChangelogPage() {
             const relVersion = normalizeVersion(rel.version)
             const isCurrent = relVersion === currentVersion
             const title = rel.title?.[lang] || rel.title?.tr || `v${relVersion}`
-            const rawChanges = rel.changes?.[lang] || rel.changes?.tr
-            const changes = Array.isArray(rawChanges) ? rawChanges : []
+            const { categorized, legacyItems } = normalizeChangeSections(
+              rel.changes?.[lang] ?? rel.changes?.tr,
+            )
 
             return (
               <article
@@ -265,9 +405,36 @@ export function ChangelogPage() {
                   </h2>
                 )}
 
-                {changes.length > 0 && (
+                {categorized.length > 0 && (
+                  <div className="flex flex-col gap-3">
+                    {categorized.map(({ category, items }) => (
+                      <div
+                        key={category}
+                        data-testid={`changelog-cat-${relVersion}-${category}`}
+                        className="flex flex-col gap-1.5"
+                      >
+                        <div>
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded-md border ${CATEGORY_BADGE_CLASSES[category]}`}
+                          >
+                            {getCategoryLabel(category, t)}
+                          </span>
+                        </div>
+                        <ul className="space-y-1.5 list-disc list-inside text-xs text-text-secondary leading-relaxed">
+                          {items.map((item, idx) => (
+                            <li key={idx} className="pl-1">
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {categorized.length === 0 && legacyItems.length > 0 && (
                   <ul className="space-y-1.5 list-disc list-inside text-xs text-text-secondary leading-relaxed">
-                    {changes.map((item, idx) => (
+                    {legacyItems.map((item, idx) => (
                       <li key={idx} className="pl-1">
                         <span>{item}</span>
                       </li>
@@ -292,14 +459,15 @@ export function ChangelogPage() {
             )
           })}
 
-          <div className="mt-4 pt-4 border-t border-surface-border/60 text-center">
+          <div className="mt-2 pt-3 border-t border-surface-border/60">
             <a
-              href="https://github.com/pcislocked/iett-pwa/releases"
+              href="https://github.com/pcislocked/iett-pwa/blob/master/CHANGELOG.md"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs text-text-muted hover:text-text-primary transition-colors inline-flex items-center gap-1.5"
+              data-testid="changelog-full-github-link"
+              className="w-full p-3.5 rounded-xl border border-surface-border bg-surface-card hover:border-brand/50 text-xs font-semibold text-text-secondary hover:text-text-primary transition-colors inline-flex items-center justify-center gap-1.5"
             >
-              <span>{t('changelog.allReleasesOnGithub', { defaultValue: 'Tüm sürümleri GitHub Releases sayfasında incele' })}</span>
+              <span>{t('changelog.allReleasesOnGithub', { defaultValue: 'Tüm sürüm geçmişini GitHub üzerinde görüntüle' })}</span>
               <span>↗</span>
             </a>
           </div>

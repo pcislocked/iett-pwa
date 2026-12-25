@@ -460,7 +460,6 @@
     "diagNoCaches": "⠀",
     "diagViewport": "⠀",
     "diagDisplayMode": "⠀",
-    "diagNetwork": "⠀",
     "diagBuildTime": "⠀",
     "helpAndTipsSoon": "⠀",
     "helpAndTipsSoonSub": "⠀"
@@ -728,7 +727,13 @@
     "currentBadge": "⠀",
     "viewOnGithub": "⠀",
     "allReleasesOnGithub": "⠀",
-    "empty": "⠀"
+    "empty": "⠀",
+    "catAdded": "⠀",
+    "catChanged": "⠀",
+    "catDeprecated": "⠀",
+    "catRemoved": "⠀",
+    "catFixed": "⠀",
+    "catSecurity": "⠀"
   },
   "errorBoundary": {
     "title": "⠀",

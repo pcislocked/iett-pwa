@@ -433,6 +433,8 @@ describe('SettingsPage', () => {
     expect(copiedPayload.transport).toBe('stream')
     expect(copiedPayload.spans.length).toBeGreaterThanOrEqual(3)
     expect(copiedPayload.resources).toHaveLength(2)
+    expect(copiedPayload.environment).not.toHaveProperty('effectiveType')
+    expect(screen.getByTestId('startup-trace-env')).not.toHaveTextContent('4g')
     expect(await screen.findByText('✓ JSON Kopyalandı')).toBeInTheDocument()
 
     // Download JSON
