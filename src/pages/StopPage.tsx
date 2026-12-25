@@ -63,6 +63,7 @@ import { useRouteRules } from '@/hooks/useRouteRules'
 import {
   formatRuleArrivalDestination,
   getRouteRule,
+  resolveHeaderVariantBadge,
   resolveVisibleDeparCode,
   type RouteRulesConfig,
 } from '@/utils/routeRulesEngine'
@@ -416,7 +417,11 @@ function BusDetailSheet({
   const shouldFetchRouteBuses = Boolean(
     arrival && arrival.route_code && (arrival.prediction_type !== 'scheduled' || isMismatch),
   )
-  const { data: liveRouteBuses } = useRouteBuses(
+  const {
+    data: liveRouteBuses,
+    loading: routeBusesLoading,
+    error: routeBusesError,
+  } = useRouteBuses(
     shouldFetchRouteBuses && arrival ? arrival.route_code : '',
     30_000,
   )
@@ -481,19 +486,16 @@ function BusDetailSheet({
     [arrival?.last_seen_ts, arrival?.prediction_type, lastStopAgeSec, matchedRouteBus],
   )
 
+  const hasValidLiveStopPass = Boolean(
+    arrival &&
+      arrival.prediction_type !== 'scheduled' &&
+      matchedRouteBus?.last_stop_passed_at &&
+      lastStopAgeSec !== null,
+  )
+
   const lastStopPassedInfo = useMemo(() => {
-    if (!arrival) return { text: '—', isEmpty: true }
-    if (arrival.prediction_type === 'scheduled') {
-      return {
-        text: t('stops.notDepartedYet', { defaultValue: 'Henüz ilk duraktan kalkmadı' }),
-        isEmpty: false,
-      }
-    }
-    if (!matchedRouteBus?.last_stop_passed_at || lastStopAgeSec === null) {
-      return {
-        text: t('stops.noStopPassData', { defaultValue: 'Durak geçiş bilgisi yok' }),
-        isEmpty: true,
-      }
+    if (!arrival || !hasValidLiveStopPass || !matchedRouteBus?.last_stop_passed_at || lastStopAgeSec === null) {
+      return { text: '', isEmpty: true }
     }
     const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? matchedRouteBus.last_stop_passed_at
     const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
@@ -521,7 +523,59 @@ function BusDetailSheet({
       }
     }
     return { text: `${age} (${time})`, isEmpty: false }
-  }, [arrival, matchedRouteBus, lastStopAgeSec, t])
+  }, [arrival, hasValidLiveStopPass, matchedRouteBus, lastStopAgeSec, t])
+
+  const devStopPassReason = useMemo(() => {
+    if (!arrival || !devDiagnosticsEnabled || hasValidLiveStopPass) return null
+    if (arrival.prediction_type === 'scheduled') {
+      return t('stops.devStopPassScheduled', {
+        defaultValue: 'Bilgi yok: planlı kalkış (tahmintipi=0, henüz kalkmadı)',
+      })
+    }
+    if (!arrival.kapino) {
+      return t('stops.devStopPassNoKapino', {
+        defaultValue: 'Bilgi alınamadı: varış kaydında kapı no yok',
+      })
+    }
+    if (routeBusesLoading) {
+      return t('stops.devStopPassLoading', {
+        defaultValue: 'Yükleniyor: hat araçları bekleniyor…',
+      })
+    }
+    if (routeBusesError) {
+      return t('stops.devStopPassError', {
+        defaultValue: 'Bilgi alınamadı: hat araçları sorgusu hata verdi',
+      })
+    }
+    if (!matchedRouteBus) {
+      return t('stops.devStopPassNotInPointPassing', {
+        defaultValue: 'Bilgi alınamadı: araç point-passing listesinde yok',
+      })
+    }
+    if (matchedRouteBus.last_stop_name || matchedRouteBus.stop_sequence != null) {
+      const raw =
+        matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null
+          ? `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence})`
+          : matchedRouteBus.last_stop_name
+            ? matchedRouteBus.last_stop_name
+            : `#${matchedRouteBus.stop_sequence}`
+      return t('stops.devStopPassNullTimestamp', {
+        raw,
+        defaultValue: `Bilgi alınamadı: geçiş zamanı boş (GECISZAMANI=null · ham: ${raw})`,
+      })
+    }
+    return t('stops.devStopPassNoFields', {
+      defaultValue: 'Bilgi alınamadı: point-passing alanı yok (SOAP/filo kaynağı)',
+    })
+  }, [
+    arrival,
+    devDiagnosticsEnabled,
+    hasValidLiveStopPass,
+    routeBusesLoading,
+    routeBusesError,
+    matchedRouteBus,
+    t,
+  ])
 
   const predictionTypeLabel = useMemo(() => {
     if (!arrival) return '—'
@@ -529,7 +583,7 @@ function BusDetailSheet({
       return t('stops.predictionLiveShort', { defaultValue: 'Canlı Konum' })
     }
     if (arrival.prediction_type === 'scheduled') {
-      return t('stops.predictionScheduledShort', { defaultValue: 'Planlı Kalkış' })
+      return t('stops.predictionScheduledShort', { defaultValue: 'Planlı Kalkış (Kalkmadı)' })
     }
     return t('stops.predictionUnknownShort', { defaultValue: 'Bilinmiyor' })
   }, [arrival, t])
@@ -648,20 +702,15 @@ function BusDetailSheet({
 
   const y = useMotionValue(0)
   const backdropOpacity = useTransform(y, [0, 800], [1, 0])
-  const deparCode = arrival
-    ? resolveVisibleDeparCode({
+  const headerVariantBadge = arrival
+    ? resolveHeaderVariantBadge({
         routeVariant: arrival.route_variant,
         isTrueDepar: arrival.is_true_depar ?? matchedRouteBus?.is_true_depar,
         rule: getRouteRule(arrival.route_code, routeRules),
         devMode: devDiagnosticsEnabled,
-        allowDevRaw: true,
       })
     : null
-  const hasStopPassRow = Boolean(
-    arrival &&
-      (arrival.prediction_type === 'scheduled' ||
-        (matchedRouteBus?.last_stop_passed_at && lastStopAgeSec !== null)),
-  )
+  const showStopPassRow = Boolean(arrival && (hasValidLiveStopPass || devDiagnosticsEnabled))
   const prefersReducedMotion =
     typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
 
@@ -766,36 +815,50 @@ function BusDetailSheet({
                   <p id="bus-detail-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
                     {formatRuleArrivalDestination(arrival, routeRules)}
                   </p>
-                  {(arrival.plate || arrival.kapino || deparCode) && (
+                  {(arrival.plate || arrival.kapino || headerVariantBadge) && (
                     <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
                       {(arrival.plate || arrival.kapino) && (
                         <p className="text-xs text-text-secondary font-mono truncate">
                           {[formatPlate(arrival.plate), arrival.kapino].filter(Boolean).join('  ·  ')}
                         </p>
                       )}
-                      {deparCode && (
-                        !config.isHeadless || config.interactive ? (
+                      {headerVariantBadge && (() => {
+                        const isMain = headerVariantBadge.kind === 'main'
+                        const badgeTestId = isMain ? 'sheet-main-variant-badge' : 'sheet-depar-badge'
+                        const badgeLabel = isMain
+                          ? t('stops.mainRouteVariantWithCode', {
+                              code: headerVariantBadge.code,
+                              defaultValue: `Ana Hat · ${headerVariantBadge.code}`,
+                            })
+                          : t('stops.deparWithCode', {
+                              code: headerVariantBadge.code,
+                              defaultValue: `Depar · ${headerVariantBadge.code}`,
+                            })
+                        const toneClasses = isMain
+                          ? 'bg-surface-muted/70 hover:bg-surface-muted text-text-secondary border border-surface-border'
+                          : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30'
+                        return !config.isHeadless || config.interactive ? (
                           <button
                             type="button"
-                            data-testid="sheet-depar-badge"
+                            data-testid={badgeTestId}
                             onClick={() => {
                               if (!arrival.route_code || !arrival.route_variant) return
                               onClose()
                               navigate(href(buildDeparStopsUrl(arrival.route_code, arrival.route_variant)))
                             }}
-                            className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 transition-colors"
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer shrink-0 transition-colors ${toneClasses}`}
                           >
-                            {t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                            {badgeLabel}
                           </button>
                         ) : (
                           <span
-                            data-testid="sheet-depar-badge"
-                            className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                            data-testid={badgeTestId}
+                            className={`inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${toneClasses}`}
                           >
-                            {t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                            {badgeLabel}
                           </span>
                         )
-                      )}
+                      })()}
                     </div>
                   )}
                 </div>
@@ -868,7 +931,7 @@ function BusDetailSheet({
                             onClose()
                             navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
                           }}
-                          className="relative z-10 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                          className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                         >
                           {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                         </button>
@@ -888,7 +951,7 @@ function BusDetailSheet({
                               onClose()
                               navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
                             }}
-                            className="relative z-10 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                            className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                           >
                             {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                           </button>
@@ -988,7 +1051,7 @@ function BusDetailSheet({
               className={`px-3 sm:px-4 py-2.5 grid ${
                 devDiagnosticsEnabled ? 'grid-cols-3' : 'grid-cols-2'
               } gap-2 border-t border-surface-muted ${
-                hasStopPassRow ? '' : 'border-b border-surface-border'
+                showStopPassRow ? '' : 'border-b border-surface-border'
               } break-words`}
             >
               <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
@@ -1042,8 +1105,8 @@ function BusDetailSheet({
               )}
             </div>
 
-            {/* Row 3 — Full-width SON GEÇİLEN DURAK cell (rendered only when valid stop-pass or scheduled info exists) */}
-            {hasStopPassRow && (
+            {/* Row 3 — Full-width SON GEÇİLEN DURAK cell (Normal Mode: only valid live stop-pass; Dev Mode: always with diagnostic reason) */}
+            {showStopPassRow && (
               <div
                 data-testid="bus-telemetry-line2"
                 className="px-3 sm:px-4 py-2 border-t border-surface-muted border-b border-surface-border flex flex-col items-center text-center gap-0.5 break-words"
@@ -1051,13 +1114,18 @@ function BusDetailSheet({
                 <p className="text-[10px] text-text-muted uppercase tracking-wider">
                   {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
                 </p>
-                <p
-                  className={`text-xs leading-snug break-words ${
-                    lastStopPassedInfo.isEmpty ? 'text-text-secondary font-medium' : 'text-text-primary font-bold'
-                  }`}
-                >
-                  {lastStopPassedInfo.text}
-                </p>
+                {hasValidLiveStopPass ? (
+                  <p className="text-xs font-bold text-text-primary leading-snug break-words">
+                    {lastStopPassedInfo.text}
+                  </p>
+                ) : (
+                  <p
+                    data-testid="dev-stop-pass-reason"
+                    className="text-[11px] font-normal text-text-secondary leading-snug break-words"
+                  >
+                    {devStopPassReason}
+                  </p>
+                )}
                 {isStopPassStale && (
                   <p
                     data-testid="stop-pass-stale-note"
@@ -2860,7 +2928,7 @@ export default function StopPage() {
                               onClick={() => {
                                 navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
                               }}
-                              className="relative z-10 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                             >
                               {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                             </button>
@@ -2894,7 +2962,7 @@ export default function StopPage() {
                                 onClick={() => {
                                   navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
                                 }}
-                                className="relative z-10 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                                className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                               >
                                 {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                               </button>

@@ -585,6 +585,27 @@ export function isVariantStopListIdenticalToCanonical(
   return false
 }
 
+export interface HeaderVariantBadge {
+  kind: 'depar' | 'main'
+  code: string
+}
+
+export function resolveHeaderVariantBadge(opts: {
+  routeVariant?: string | null
+  isTrueDepar?: boolean | null
+  rule?: RouteRule | null
+  devMode?: boolean
+}): HeaderVariantBadge | null {
+  const code = extractDeparCode(opts.routeVariant)
+  if (!code) return null
+  const isCanonicalEquivalent =
+    opts.isTrueDepar === false || isPrimaryRuleVariant(opts.rule, opts.routeVariant)
+  if (isCanonicalEquivalent) {
+    return opts.devMode ? { kind: 'main', code } : null
+  }
+  return { kind: 'depar', code }
+}
+
 export function resolveVisibleDeparCode(opts: {
   routeVariant?: string | null
   isTrueDepar?: boolean | null

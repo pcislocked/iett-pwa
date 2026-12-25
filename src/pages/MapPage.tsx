@@ -37,7 +37,7 @@ import { computeValidLastStopAgeSec, isStopPassTelemetryStale } from '@/utils/st
 import { clearAracReturnBus, peekAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
 import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
 import { useRouteRules } from '@/hooks/useRouteRules'
-import { getRouteRule, resolveVisibleDeparCode } from '@/utils/routeRulesEngine'
+import { getRouteRule, resolveHeaderVariantBadge } from '@/utils/routeRulesEngine'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import { DpadMapController } from '@/components/DpadMapController'
 
@@ -569,6 +569,7 @@ export default function MapPage() {
   const [selectedRouteMeta, setSelectedRouteMeta] = useState<RouteMetadata[] | null>(null)
   const [selectedFirstStop, setSelectedFirstStop] = useState<string | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState(false)
 
   // Fetch Bus detail when kapino selected (prefer user's sessionStorage token before autoDetail)
   useEffect(() => {
@@ -576,6 +577,7 @@ export default function MapPage() {
     setSelectedAracMissions(null)
     setSelectedRouteMeta(null)
     setSelectedFirstStop(null)
+    setDetailError(false)
     if (!selectedKapino) {
       return
     }
@@ -661,7 +663,10 @@ export default function MapPage() {
         }
       })
       .catch(() => {
-        if (alive && !signal.aborted) setDetailLoading(false)
+        if (alive && !signal.aborted) {
+          setDetailLoading(false)
+          setDetailError(true)
+        }
       })
     return () => {
       alive = false
@@ -701,14 +706,13 @@ export default function MapPage() {
     return { ...position, ...selectedDetail }
   }, [selectedDetail, selectedKapino, displayBuses])
 
-  const mapCardDeparCode = useMemo(
+  const mapHeaderVariantBadge = useMemo(
     () =>
-      resolveVisibleDeparCode({
+      resolveHeaderVariantBadge({
         routeVariant: mergedDetail?.route_variant,
         isTrueDepar: mergedDetail?.is_true_depar,
         rule: getRouteRule(mergedDetail?.resolved_route_code || mergedDetail?.route_code, routeRules),
         devMode: devDiagnosticsEnabled,
-        allowDevRaw: true,
       }),
     [
       mergedDetail?.route_variant,
@@ -756,6 +760,48 @@ export default function MapPage() {
       }),
     [mergedDetail, mapLastStopAgeSec],
   )
+
+  const mapHasValidStopPass = Boolean(mergedDetail?.last_stop_passed_at && mapLastStopAgeSec !== null)
+  const mapShowStopPassRow = mapHasValidStopPass || devDiagnosticsEnabled
+
+  const mapDevStopPassReason = useMemo(() => {
+    if (!devDiagnosticsEnabled || mapHasValidStopPass) return null
+    if (!selectedKapino) {
+      return t('stops.devStopPassNoKapino', {
+        defaultValue: 'Bilgi alınamadı: varış kaydında kapı no yok',
+      })
+    }
+    if (detailLoading) {
+      return t('stops.devStopPassLoading', {
+        defaultValue: 'Yükleniyor: hat araçları bekleniyor…',
+      })
+    }
+    if (detailError) {
+      return t('stops.devStopPassError', {
+        defaultValue: 'Bilgi alınamadı: hat araçları sorgusu hata verdi',
+      })
+    }
+    if (!mergedDetail) {
+      return t('stops.devStopPassNotInPointPassing', {
+        defaultValue: 'Bilgi alınamadı: araç point-passing listesinde yok',
+      })
+    }
+    if (mergedDetail.last_stop_name || mergedDetail.stop_sequence != null) {
+      const raw =
+        mergedDetail.last_stop_name && mergedDetail.stop_sequence != null
+          ? `${mergedDetail.last_stop_name} (#${mergedDetail.stop_sequence})`
+          : mergedDetail.last_stop_name
+            ? mergedDetail.last_stop_name
+            : `#${mergedDetail.stop_sequence}`
+      return t('stops.devStopPassNullTimestamp', {
+        raw,
+        defaultValue: `Bilgi alınamadı: geçiş zamanı boş (GECISZAMANI=null · ham: ${raw})`,
+      })
+    }
+    return t('stops.devStopPassNoFields', {
+      defaultValue: 'Bilgi alınamadı: point-passing alanı yok (SOAP/filo kaynağı)',
+    })
+  }, [devDiagnosticsEnabled, mapHasValidStopPass, selectedKapino, detailLoading, detailError, mergedDetail, t])
 
   const mapLastStopInfo = useMemo(() => {
     if (!mergedDetail?.last_stop_passed_at || mapLastStopAgeSec === null) {
@@ -1016,21 +1062,37 @@ export default function MapPage() {
                       <p className="text-xs text-text-secondary font-mono truncate">
                         {[formatPlate(mergedDetail?.plate), selectedKapino].filter(Boolean).join('  ·  ')}
                       </p>
-                      {mapCardDeparCode && (
-                        <button
-                          type="button"
-                          data-testid="map-depar-badge"
-                          disabled={!(mergedDetail?.resolved_route_code || mergedDetail?.route_code)}
-                          onClick={() => {
-                            const rc = mergedDetail?.resolved_route_code || mergedDetail?.route_code
-                            if (!rc || !mergedDetail?.route_variant) return
-                            navigate(buildDeparStopsUrl(rc, mergedDetail.route_variant, mergedDetail.direction_letter))
-                          }}
-                          className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer disabled:cursor-default text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 transition-colors"
-                        >
-                          {t('stops.deparWithCode', { code: mapCardDeparCode, defaultValue: `Depar · ${mapCardDeparCode}` })}
-                        </button>
-                      )}
+                      {mapHeaderVariantBadge && (() => {
+                        const isMain = mapHeaderVariantBadge.kind === 'main'
+                        const badgeTestId = isMain ? 'map-main-variant-badge' : 'map-depar-badge'
+                        const badgeLabel = isMain
+                          ? t('stops.mainRouteVariantWithCode', {
+                              code: mapHeaderVariantBadge.code,
+                              defaultValue: `Ana Hat · ${mapHeaderVariantBadge.code}`,
+                            })
+                          : t('stops.deparWithCode', {
+                              code: mapHeaderVariantBadge.code,
+                              defaultValue: `Depar · ${mapHeaderVariantBadge.code}`,
+                            })
+                        const toneClasses = isMain
+                          ? 'bg-surface-muted/70 hover:bg-surface-muted text-text-secondary border border-surface-border'
+                          : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30'
+                        return (
+                          <button
+                            type="button"
+                            data-testid={badgeTestId}
+                            disabled={!(mergedDetail?.resolved_route_code || mergedDetail?.route_code)}
+                            onClick={() => {
+                              const rc = mergedDetail?.resolved_route_code || mergedDetail?.route_code
+                              if (!rc || !mergedDetail?.route_variant) return
+                              navigate(buildDeparStopsUrl(rc, mergedDetail.route_variant, mergedDetail.direction_letter))
+                            }}
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-default shrink-0 transition-colors ${toneClasses}`}
+                          >
+                            {badgeLabel}
+                          </button>
+                        )
+                      })()}
                     </div>
                   </div>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -1126,8 +1188,8 @@ export default function MapPage() {
                   )}
                 </div>
 
-                {/* Full-width SON GEÇİLEN DURAK cell (rendered only when valid stop-pass telemetry exists) */}
-                {!mapLastStopInfo.isEmpty && (
+                {/* Full-width SON GEÇİLEN DURAK cell (Normal Mode: valid live stop-pass only; Dev Mode: always with diagnostic reason) */}
+                {mapShowStopPassRow && (
                   <div
                     data-testid="map-bus-last-stop"
                     className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-0.5 break-words"
@@ -1135,9 +1197,18 @@ export default function MapPage() {
                     <p className="text-[10px] text-text-muted uppercase tracking-wider">
                       {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
                     </p>
-                    <p className="text-xs font-bold text-text-primary leading-snug break-words">
-                      {mapLastStopInfo.text}
-                    </p>
+                    {mapHasValidStopPass ? (
+                      <p className="text-xs font-bold text-text-primary leading-snug break-words">
+                        {mapLastStopInfo.text}
+                      </p>
+                    ) : (
+                      <p
+                        data-testid="map-dev-stop-pass-reason"
+                        className="text-[11px] font-normal text-text-secondary leading-snug break-words"
+                      >
+                        {mapDevStopPassReason}
+                      </p>
+                    )}
                     {mapIsStopPassStale && (
                       <p
                         data-testid="map-stop-pass-stale-note"

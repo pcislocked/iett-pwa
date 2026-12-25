@@ -33,6 +33,12 @@ type ViewState =
   | 'not-found'
   | 'error'
 
+const FORCE_REFRESH_DELAY_MS = 60_000
+
+function getAracLastFetchKey(kapino: string): string {
+  return `iett:arac-last-fetch:${kapino.trim().toUpperCase()}`
+}
+
 
 
 function boolBadge(value: boolean | null | undefined, t: TFunction) {
@@ -153,6 +159,7 @@ export default function AracBusOverlayPage() {
   const [serverTime, setServerTime] = useState<string | null>(null)
   const [showTimeInfoModal, setShowTimeInfoModal] = useState(false)
   const [showRefreshButton, setShowRefreshButton] = useState(false)
+  const [canForceRefresh, setCanForceRefresh] = useState(false)
 
 
   const aliveRef = useRef(true)
@@ -186,6 +193,23 @@ export default function AracBusOverlayPage() {
     return () => clearInterval(interval)
   }, [lastFetchTime, viewState])
 
+  useEffect(() => {
+    if (!lastFetchTime || viewState !== 'ready') {
+      setCanForceRefresh(false)
+      return
+    }
+    const remaining = FORCE_REFRESH_DELAY_MS - (Date.now() - lastFetchTime)
+    if (remaining <= 0) {
+      setCanForceRefresh(true)
+      return
+    }
+    setCanForceRefresh(false)
+    const timer = window.setTimeout(() => {
+      setCanForceRefresh(true)
+    }, remaining)
+    return () => window.clearTimeout(timer)
+  }, [lastFetchTime, viewState, kapino])
+
   const fetchCaptcha = useCallback(async (signal?: AbortSignal) => {
     const challenge = await api.arac.captcha({ signal })
     if (!aliveRef.current || signal?.aborted) return challenge
@@ -201,10 +225,17 @@ export default function AracBusOverlayPage() {
     try {
       const res = await api.arac.detail(kapino, credentials, { signal })
       if (!aliveRef.current || signal?.aborted) return
+      const fetchedAt = Date.now()
       setProfile(res.profile)
       setMissionsData(res.missions)
       setServerTime(res.server_time ?? null)
-      setLastFetchTime(Date.now())
+      setLastFetchTime(fetchedAt)
+      setCanForceRefresh(false)
+      try {
+        sessionStorage.setItem(getAracLastFetchKey(kapino), String(fetchedAt))
+      } catch {
+        // ignore sessionStorage errors
+      }
       setInlineWarning(null)
       setFatalError(null)
       setViewState('ready')
@@ -225,6 +256,7 @@ export default function AracBusOverlayPage() {
       return
     }
     setFatalError(null)
+    setCanForceRefresh(false)
     setViewState('booting')
     setInlineWarning(null)
     if (forceReconnect) {
@@ -431,25 +463,30 @@ export default function AracBusOverlayPage() {
             <h1 className="text-base font-semibold text-text-primary truncate">{kapino ? t('arac.busTitle', { defaultValue: 'Araç {{kapino}}', kapino }) : t('arac.busTitleEmpty', { defaultValue: 'Araç Detay' })}</h1>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void startFlow()}
-              disabled={viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting'}
-              className="metro-tilt text-sm px-2.5 py-1.5 border border-surface-border text-text-secondary disabled:opacity-50 flex items-center gap-1.5 hover:bg-surface-muted transition-colors"
-              title={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
-              aria-label={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
-            >
-              <svg
-                className={`w-4 h-4 ${(viewState === 'booting' || viewState === 'loading-data' || viewState === 'manual-submitting') ? 'animate-spin' : ''}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
+            {canForceRefresh && viewState === 'ready' && (
+              <button
+                type="button"
+                data-testid="arac-force-refresh-btn"
+                onClick={() => {
+                  setCanForceRefresh(false)
+                  void startFlow()
+                }}
+                className="metro-tilt text-sm px-2.5 py-1.5 border border-surface-border text-text-secondary flex items-center gap-1.5 hover:bg-surface-muted anim-fade-in transition-opacity duration-300"
+                title={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
+                aria-label={t('arac.forceRefresh', { defaultValue: 'Yenile' })}
               >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-              </svg>
-              <span className="hidden sm:inline">{t('arac.forceRefresh', { defaultValue: 'Yenile' })}</span>
-            </button>
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                </svg>
+                <span className="hidden sm:inline">{t('arac.forceRefresh', { defaultValue: 'Yenile' })}</span>
+              </button>
+            )}
             <button
               onClick={() => navigate(-1)}
               className="metro-tilt text-sm px-3 py-1.5 border border-surface-border text-text-secondary"

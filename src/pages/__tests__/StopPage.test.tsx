@@ -716,13 +716,20 @@ describe('StopPage Announcements', () => {
     expect(amenityRow.querySelector('[data-amenity="accessible"]')?.getAttribute('data-available')).toBe('false')
     expect(amenityRow.querySelector('[data-amenity="bicycle"]')?.getAttribute('data-available')).toBe('true')
 
-    // Close and open scheduled arrival (amenities === null -> hidden, iett.istanbul source in dev mode + Planlı Kalkış)
+    // Close and open scheduled arrival (amenities === null -> hidden, iett.istanbul source in dev mode + Planlı Kalkış (Kalkmadı))
     fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
     fireEvent.click(screen.getByText('8 dk').closest('button')!)
-    expect(await screen.findByTestId('bus-telemetry-prediction')).toHaveTextContent('Planlı Kalkış')
+    expect(await screen.findByTestId('bus-telemetry-prediction')).toHaveTextContent('Planlı Kalkış (Kalkmadı)')
     expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('iett.istanbul')
-    expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('Henüz ilk duraktan kalkmadı')
+    // In Dev Mode, SON GEÇİLEN DURAK shows scheduled diagnostic reason (tahmintipi=0)
+    expect(screen.getByTestId('dev-stop-pass-reason')).toHaveTextContent('tahmintipi=0')
     expect(screen.queryByTestId('amenity-icons')).toBeNull()
+
+    // Disabling Dev Mode hides SON GEÇİLEN DURAK completely for scheduled arrival (Madde 25)
+    setDevDiagnosticsEnabled(false)
+    await waitFor(() => {
+      expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    })
   })
 
   it('restores helicopter mismatch text with parenthetical cause, handles null last_stop_passed_at, and scales stuck thresholds by next_stop_segment_m', async () => {
@@ -1310,6 +1317,9 @@ describe('StopPage Announcements', () => {
     expect(deparBtn.closest('a, button')).toBe(deparBtn)
     expect(deparBtn.parentElement?.closest('a, button')).toBeNull()
     expect(deparBtn.parentElement).toHaveTextContent('M-4742')
+    // Madde 29: expanded invisible mobile touch target via ::before pseudo-element
+    expect(deparBtn.className).toContain('before:-inset-y-2.5')
+    expect(deparBtn.className).toContain('before:-inset-x-2')
     fireEvent.click(deparBtn)
     expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent(
@@ -1317,7 +1327,7 @@ describe('StopPage Announcements', () => {
     )
   })
 
-  it('suppresses DEPAR badge for is_true_depar=false on passenger rows/sheet while revealing raw code in dev mode (Madde 24)', async () => {
+  it('suppresses DEPAR badge for is_true_depar=false in Normal Mode and renders neutral ANA HAT badge in Dev Mode (Madde 24 & 28)', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',
       name: 'Test Stop',
@@ -1359,15 +1369,137 @@ describe('StopPage Announcements', () => {
     expect(badges).toHaveLength(1)
     expect(badges[0].parentElement).toHaveTextContent('M-6233')
 
-    // Open BusDetailSheet for D6642 in normal passenger mode -> sheet-depar-badge hidden
+    // Open BusDetailSheet for D6642 in normal passenger mode -> neither badge renders
     fireEvent.click(screen.getByText('3 dk').closest('button')!)
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     expect(screen.queryByTestId('sheet-depar-badge')).toBeNull()
+    expect(screen.queryByTestId('sheet-main-variant-badge')).toBeNull()
 
-    // Enable Developer Diagnostics Mode -> raw Depar · D6642 appears on detail sheet (list row stays hidden)
+    // Enable Developer Diagnostics Mode -> neutral ANA HAT · D6642 appears (NOT amber sheet-depar-badge)
     setDevDiagnosticsEnabled(true)
-    expect(await screen.findByTestId('sheet-depar-badge')).toHaveTextContent('Depar · D6642')
+    const mainBadge = await screen.findByTestId('sheet-main-variant-badge')
+    expect(mainBadge).toHaveTextContent('Ana Hat · D6642')
+    expect(mainBadge.className).toContain('bg-surface-muted/70')
+    expect(mainBadge.className).toContain('before:-inset-y-2.5')
+    expect(screen.queryByTestId('sheet-depar-badge')).toBeNull()
     expect(screen.getAllByTestId('depar-badge')).toHaveLength(1)
+  })
+
+  it('always renders SON GEÇİLEN DURAK with exact diagnostic reasons in Dev Mode while hiding it in Normal Mode (Madde 27)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+
+    // 1. No kapino on arrival
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '15F', eta_minutes: 5, eta_raw: '5 dk', kapino: null, prediction_type: 'live' })],
+      headers: new Headers(),
+    })
+    const { unmount: u1 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('dev-stop-pass-reason')).toHaveTextContent('kapı no yok')
+    setDevDiagnosticsEnabled(false)
+    u1()
+
+    // 2. routeBusesLoading (pending promise)
+    let resolvePending!: (v: BusPosition[]) => void
+    vi.mocked(api.routes.buses).mockReturnValueOnce(new Promise<BusPosition[]>((r) => { resolvePending = r }))
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [createMockArrival({ route_code: '15F', eta_minutes: 5, eta_raw: '5 dk', kapino: 'M-1', prediction_type: 'live' })],
+      headers: new Headers(),
+    })
+    const { unmount: u2 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    expect(await screen.findByTestId('dev-stop-pass-reason')).toHaveTextContent('hat araçları bekleniyor')
+    resolvePending([])
+    // 3. After resolving empty -> not in point-passing list
+    await waitFor(() => {
+      expect(screen.getByTestId('dev-stop-pass-reason')).toHaveTextContent('point-passing listesinde yok')
+    })
+    setDevDiagnosticsEnabled(false)
+    u2()
+
+    // 4. routeBusesError
+    vi.mocked(api.routes.buses).mockRejectedValueOnce(new Error('network error'))
+    const { unmount: u3 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    await waitFor(() => {
+      expect(screen.getByTestId('dev-stop-pass-reason')).toHaveTextContent('hat araçları sorgusu hata verdi')
+    })
+    setDevDiagnosticsEnabled(false)
+    u3()
+
+    // 5. GECISZAMANI=null with raw stop name + seq
+    vi.mocked(api.routes.buses).mockResolvedValueOnce([
+      {
+        kapino: 'M-1',
+        plate: null,
+        latitude: 41.09,
+        longitude: 29.09,
+        speed: 20,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15F',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 7,
+        last_stop_name: 'KAVACIK',
+        last_stop_passed_at: null,
+      } as BusPosition,
+    ])
+    const { unmount: u4 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    await waitFor(() => {
+      expect(screen.getByTestId('dev-stop-pass-reason')).toHaveTextContent('GECISZAMANI=null · ham: KAVACIK (#7)')
+    })
+    setDevDiagnosticsEnabled(false)
+    u4()
+
+    // 6. Bus present with neither stop_sequence nor last_stop_name nor timestamp (SOAP/fleet fallback)
+    vi.mocked(api.routes.buses).mockResolvedValueOnce([
+      {
+        kapino: 'M-1',
+        plate: null,
+        latitude: 41.09,
+        longitude: 29.09,
+        speed: 20,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15F',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: null,
+        last_stop_name: null,
+        last_stop_passed_at: null,
+      } as BusPosition,
+    ])
+    renderPage('1234')
+    fireEvent.click((await screen.findByText('5 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('bus-telemetry-line2')).toBeNull()
+    setDevDiagnosticsEnabled(true)
+    await waitFor(() => {
+      expect(screen.getByTestId('dev-stop-pass-reason')).toHaveTextContent('SOAP/filo kaynağı')
+    })
   })
 
   it('syncs BusDetailSheet on same-path ?bus= query updates and closes when ?bus= is removed (MEDIUM #4)', async () => {

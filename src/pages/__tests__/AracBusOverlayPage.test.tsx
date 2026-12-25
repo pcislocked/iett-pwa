@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import AracBusOverlayPage from '@/pages/AracBusOverlayPage'
@@ -428,5 +428,83 @@ describe('AracBusOverlayPage', () => {
     expect(await screen.findByRole('heading', { name: 'Araç Bulunamadı' })).toBeInTheDocument()
     expect(mocks.captcha).not.toHaveBeenCalled()
     expect(mocks.clearAracSession).toHaveBeenCalledWith('A-4022')
+  })
+
+  it('hides header Force Refresh button on load, fades it in after 60s, and hides it again for 60s on click (Madde 26)', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.loadAracSession.mockReturnValue({
+        sessionId: 'C-1753',
+        sessionKey: 'skey-1',
+        savedAt: '2026-04-19T00:00:00Z',
+      })
+      mocks.detail.mockResolvedValue({
+        profile: {
+          kapino: 'C-1753',
+          plate: '34 HO 1753',
+          route_code: '14R',
+          direction: 'G',
+          operator_name: 'İstanbul Halk Ulaşım',
+          accessible: true,
+          has_usb: true,
+          has_wifi: false,
+          has_bicycle_rack: false,
+          is_air_conditioned: true,
+          last_seen: '2026-04-19 00:00:00',
+          latitude: 41.01,
+          longitude: 29.02,
+        },
+        missions: {
+          kapino: 'C-1753',
+          summary: { mission_count: 0, completed_count: 0, pending_count: 0, distinct_line_codes: [] },
+          missions: [],
+        },
+      })
+
+      renderPage()
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(screen.getByText(/34 HO 1753/i)).toBeInTheDocument()
+      // Initially NOT rendered in DOM
+      expect(screen.queryByTestId('arac-force-refresh-btn')).toBeNull()
+
+      // Still hidden at 59.9s
+      act(() => {
+        vi.advanceTimersByTime(59_900)
+      })
+      expect(screen.queryByTestId('arac-force-refresh-btn')).toBeNull()
+
+      // Appears with fade-in at 60s
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      const refreshBtn = screen.getByTestId('arac-force-refresh-btn')
+      expect(refreshBtn).toBeInTheDocument()
+      expect(refreshBtn.className).toContain('anim-fade-in')
+
+      // Clicking hides it immediately and triggers a fresh fetch
+      await act(async () => {
+        fireEvent.click(refreshBtn)
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(screen.queryByTestId('arac-force-refresh-btn')).toBeNull()
+      expect(mocks.detail).toHaveBeenCalledTimes(2)
+
+      // Stays hidden until another 60s passes
+      act(() => {
+        vi.advanceTimersByTime(59_900)
+      })
+      expect(screen.queryByTestId('arac-force-refresh-btn')).toBeNull()
+      act(() => {
+        vi.advanceTimersByTime(100)
+      })
+      expect(screen.getByTestId('arac-force-refresh-btn')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

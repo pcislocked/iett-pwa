@@ -806,7 +806,7 @@ export default function RoutePage() {
                         type="button"
                         data-testid="route-map-depar-badge"
                         onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, effectiveVariant, effectiveDir)))}
-                        className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                        className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                       >
                         {t('stops.deparWithCode', {
                           code: mapVariantDepar,
@@ -913,7 +913,7 @@ export default function RoutePage() {
                               type="button"
                               data-testid="route-popup-depar-badge"
                               onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, b.route_variant, b.direction_letter)))}
-                              className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                             >
                               {t('stops.deparWithCode', { code: busDeparCode, defaultValue: `Depar · ${busDeparCode}` })}
                             </button>

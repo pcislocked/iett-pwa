@@ -643,4 +643,56 @@ describe('MapPage', () => {
     expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('M-500')
     expect(sessionStorage.getItem('iett:arac-return-bus')).toBeNull()
   })
+
+  it('renders neutral ANA HAT badge and Dev Mode stop-pass diagnostic reason on MapPage (Madde 27 & 28)', async () => {
+    const freshTs = new Date(Date.now() - 30_000).toISOString()
+    vi.mocked(api.fleet.detail).mockResolvedValue({
+      kapino: 'M-4013',
+      plate: '34 HO 4013',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 25,
+      operator: null,
+      last_seen: freshTs,
+      route_code: '15KB',
+      route_variant: '15KB_G_D4013',
+      is_true_depar: false,
+      route_name: 'KAVACIK - KADIKÖY',
+      direction: 'KADIKÖY',
+      direction_letter: 'G',
+      nearest_stop: null,
+      stop_sequence: 4,
+      last_stop_name: 'KAVACIK',
+      last_stop_passed_at: null,
+      resolved_route_code: '15KB',
+      route_is_live: true,
+      route_stops: [],
+    })
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/map?bus=M-4013']}>
+          <Routes>
+            <Route path="/map" element={<MapPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('M-4013')
+    // Normal mode: hides canonical-equivalent badge and hides SON GEÇİLEN DURAK when timestamp is null
+    expect(screen.queryByTestId('map-depar-badge')).toBeNull()
+    expect(screen.queryByTestId('map-main-variant-badge')).toBeNull()
+    expect(screen.queryByTestId('map-bus-last-stop')).toBeNull()
+
+    // Dev mode: shows neutral ANA HAT · D4013 badge + GECISZAMANI=null diagnostic reason
+    setDevDiagnosticsEnabled(true)
+    const mainBadge = await screen.findByTestId('map-main-variant-badge')
+    expect(mainBadge).toHaveTextContent('Ana Hat · D4013')
+    expect(mainBadge.className).toContain('bg-surface-muted/70')
+    expect(mainBadge.className).toContain('before:-inset-y-2.5')
+    expect(screen.queryByTestId('map-depar-badge')).toBeNull()
+    expect(screen.getByTestId('map-dev-stop-pass-reason')).toHaveTextContent('GECISZAMANI=null · ham: KAVACIK (#4)')
+  })
 })
