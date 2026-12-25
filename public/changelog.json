@@ -11,8 +11,10 @@
       "changes": {
         "tr": [
           "Durak listesine depar belirteçleri eklendi.",
-          "Filo haritasındaki araç kartına küçültme düğmesi eklendi ve görev detayından çıkıldığında açık araç kartına geri dönülmesi sağlandı.",
+          "Varyantların yanına araç sayısı gösterimi eklendi.",
+          "Filo haritasındaki araç kartına küçültme düğmesi eklendi; durak ve haritada görev detayından çıkıldığında açık araç kartına geri dönülmesi sağlandı.",
           "Haritada aynı noktada çakışan otobüsler için araç seçim penceresi eklendi.",
+          "Filo kesintisi olması durumunda uyarı eklendi.",
           "Varış listesi görünüm seçeneklerine Kompakt ve Standart'a ek olarak Ferah görünüm eklendi.",
           "Hatları uygulama güncellemesi gerekmeden uzaktan birleştirip düzenleyebilen dinamik hat kuralları altyapısı eklendi.",
           "Artık hatlar da önbellekleniyor ve detayları hat sayfasındaki Hakkında panelinde gösteriliyor.",
@@ -21,8 +23,10 @@
         ],
         "en": [
           "Added branch indicators to the stop arrival list.",
-          "Added a minimize button to the Fleet Map vehicle card and automatic return to the open vehicle card after viewing trip details.",
+          "Added vehicle counts next to route variants.",
+          "Added a minimize button to the Fleet Map vehicle card and automatic return to the open vehicle card after viewing trip details on Stop and Map screens.",
           "Added a vehicle selector sheet for overlapping buses on the map.",
+          "Added a warning notice during fleet feed outages.",
           "Added a Cozy view option alongside Standard and Compact in arrival list layout settings.",
           "Added a dynamic route rules engine capable of merging and adjusting routes remotely without an app update.",
           "Routes are now cached as well, with cache details displayed in the Route page About panel.",
