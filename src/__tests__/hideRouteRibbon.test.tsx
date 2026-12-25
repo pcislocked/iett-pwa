@@ -21,6 +21,11 @@ vi.mock('@/api/client', () => ({
       arrivals: vi.fn(),
       routes: vi.fn(),
       announcements: vi.fn().mockResolvedValue([]),
+      announcementsEnvelope: vi.fn().mockResolvedValue({
+        items: [],
+        degraded: false,
+        failed_sources: [],
+      }),
     },
     routes: {
       announcements: vi.fn().mockResolvedValue([]),

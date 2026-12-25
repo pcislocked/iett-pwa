@@ -42,6 +42,7 @@ vi.mock('@/api/client', async () => {
         routes: vi.fn(),
         arrivals: vi.fn(),
         announcements: vi.fn(),
+        announcementsEnvelope: vi.fn(),
       },
       notices: {
         global: vi.fn(),
@@ -77,6 +78,11 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.mocked(api.stops.routes).mockResolvedValue(['15', '15F'])
     vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
     vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: false,
+      failed_sources: [],
+    })
     vi.mocked(api.notices.global).mockResolvedValue([])
     vi.mocked(api.routes.buses).mockResolvedValue([])
   })
@@ -86,36 +92,52 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
   })
 
   it.each([
-    ['iPhone CriOS', 'standalone', true],
-    ['iPhone CriOS', 'navigator', true],
-    ['iPad', 'fullscreen', true],
-    ['iPhone CriOS', 'browser', false],
-    ['Android Chrome', 'standalone', false],
-    ['Desktop Chrome', 'browser', false],
-  ] as const)('protects the top inset on %s in %s mode (BUG-14)', (userAgent, mode, enabled) => {
-    vi.stubGlobal('navigator', { userAgent, standalone: mode === 'navigator', onLine: true })
-    vi.stubGlobal('matchMedia', (media: string) => ({
-      media,
-      matches: media === `(display-mode: ${mode})`,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <App />
-      </QueryClientProvider>,
-    )
-    expect(!!container.querySelector('.app-shell[data-ios-standalone="true"]')).toBe(enabled)
-    const shield = container.querySelector('.ios-top-shield')
-    expect(!!shield).toBe(enabled)
-    if (enabled) expect(shield).toHaveClass('backdrop-blur-md', 'pointer-events-none')
-  })
+    ['iPhone CriOS', 'iPhone', 5, 'standalone', true, true, false],
+    ['iPhone CriOS', 'iPhone', 5, 'navigator', true, true, false],
+    ['iPad', 'iPad', 5, 'fullscreen', true, false, true],
+    ['Macintosh MacIntel', 'MacIntel', 5, 'standalone', true, false, true],
+    ['iPhone CriOS', 'iPhone', 5, 'browser', false, false, false],
+    ['Android Chrome', 'Linux armv8l', 5, 'standalone', false, false, false],
+    ['Desktop Chrome', 'MacIntel', 0, 'browser', false, false, false],
+  ] as const)(
+    'protects the top inset on iPhone while omitting blur shield on iPadOS (%s in %s mode)',
+    (userAgent, platform, maxTouchPoints, mode, standaloneIos, expectShield, expectIpad) => {
+      vi.stubGlobal('navigator', {
+        userAgent,
+        platform,
+        maxTouchPoints,
+        standalone: mode === 'navigator',
+        onLine: true,
+      })
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: media === `(display-mode: ${mode})`,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <App />
+        </QueryClientProvider>,
+      )
+      expect(!!container.querySelector('.app-shell[data-ios-standalone="true"]')).toBe(standaloneIos)
+      expect(!!container.querySelector('.app-shell[data-ipados="true"]')).toBe(expectIpad)
+      const shield = container.querySelector('.ios-top-shield')
+      expect(!!shield).toBe(expectShield)
+      if (expectShield) {
+        expect(shield).toHaveClass('backdrop-blur-md', 'overflow-hidden', 'pointer-events-none')
+      }
+    },
+  )
 
-  it('shares the iOS zero-inset fallback between headers and the blur shield (BUG-14)', () => {
+  it('shares the iPhone zero-inset fallback, keeps iPadOS at env(safe-area-inset-top), and guards kiosk attribution links (BUG-14)', () => {
     const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf-8')
     expect(css).toContain('--ios-safe-top: max(env(safe-area-inset-top, 0px), 20px)')
+    expect(css).toContain('--ios-safe-top: env(safe-area-inset-top, 0px)')
     expect(css).toMatch(/\.ios-top-safe\s*\{\s*padding-top: var\(--ios-safe-top, env\(safe-area-inset-top, 0px\)\)/)
-    expect(css).toMatch(/\.ios-top-shield\s*\{\s*height: var\(--ios-safe-top\)/)
+    expect(css).toMatch(/\.ios-top-shield\s*\{[^}]*height: var\(--ios-safe-top\);[^}]*overflow: hidden;/)
+    expect(css).toContain('.kiosk-map-locked .leaflet-control-attribution a')
+    expect(css).toContain('[data-kiosk-locked="true"] .leaflet-control-attribution a')
   })
 
   it('defaults showTimebar to false on fresh installs but preserves true on upgrade (BUG-16)', () => {

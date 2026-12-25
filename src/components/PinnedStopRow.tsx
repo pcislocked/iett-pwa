@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useArrivals } from '@/hooks/useArrivals'
 import { api, type StopDetail, type Arrival } from '@/api/client'
 import { etaTextClass } from '@/utils/etaColor'
+import { formatLocalizedEtaRaw } from '@/utils/etaFormat'
 import {
   backfillStopNameInStorage,
   isPlaceholderStopName,
@@ -162,7 +163,7 @@ export default function PinnedStopRow({
             const eta =
               a.eta_minutes !== null
                 ? `${a.eta_minutes}${t('common.min', { defaultValue: 'dk' })}`
-                : a.eta_raw
+                : formatLocalizedEtaRaw(a.eta_raw, t)
             const color = etaTextClass(a.eta_minutes)
             return (
               <span

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { isIOSDevice } from '../platform'
+import { isIOSDevice, isIPadOSDevice, isIPhoneDevice } from '../platform'
 
 describe('isIOSDevice', () => {
   const originalNavigator = window.navigator
@@ -24,6 +24,8 @@ describe('isIOSDevice', () => {
       writable: true,
     })
     expect(isIOSDevice()).toBe(true)
+    expect(isIPhoneDevice()).toBe(true)
+    expect(isIPadOSDevice()).toBe(false)
   })
 
   it('detects iPadOS 13+ (MacIntel with maxTouchPoints > 1)', () => {
@@ -37,6 +39,23 @@ describe('isIOSDevice', () => {
       writable: true,
     })
     expect(isIOSDevice()).toBe(true)
+    expect(isIPadOSDevice()).toBe(true)
+    expect(isIPhoneDevice()).toBe(false)
+  })
+
+  it('detects legacy iPad userAgent separately from iPhone', () => {
+    Object.defineProperty(window, 'navigator', {
+      value: {
+        userAgent: 'Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15',
+        platform: 'iPad',
+        maxTouchPoints: 5,
+      },
+      configurable: true,
+      writable: true,
+    })
+    expect(isIOSDevice()).toBe(true)
+    expect(isIPadOSDevice()).toBe(true)
+    expect(isIPhoneDevice()).toBe(false)
   })
 
   it('returns false for Android devices', () => {

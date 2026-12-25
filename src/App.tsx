@@ -14,7 +14,7 @@ import { useViewportLock } from '@/hooks/useViewportLock'
 import Home from '@/pages/Home'
 import { BottomBarContext, useBottomBarState } from '@/hooks/useBottomBar'
 import { syncIfStale } from '@/utils/timeSync'
-import { isIOSDevice } from '@/utils/platform'
+import { isIPadOSDevice, isIPhoneDevice } from '@/utils/platform'
 import { lazyWithRetry } from '@/utils/lazyWithRetry'
 import { prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
 import { onStartupSettled } from '@/utils/startupTrace'
@@ -252,21 +252,24 @@ function AppShell() {
   // An embedded document keeps its original framing policy across SPA navigation.
   if (window.self !== window.top && !embedConfig.isHeadless) return null
 
-  const isInstalledIOS =
-    isIOSDevice() &&
-    (window.matchMedia?.('(display-mode: standalone)').matches ||
-      window.matchMedia?.('(display-mode: fullscreen)').matches ||
-      (window.navigator as { standalone?: boolean } | undefined)?.standalone === true)
+  const isStandaloneDisplay =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: fullscreen)').matches ||
+    (window.navigator as { standalone?: boolean } | undefined)?.standalone === true
+  const isInstalledIPhone = isIPhoneDevice() && isStandaloneDisplay
+  const isInstalledIPadOS = isIPadOSDevice() && isStandaloneDisplay
+  const isInstalledIOS = isInstalledIPhone || isInstalledIPadOS
   return (
     <div
       className="app-shell flex flex-col bg-[var(--color-bg)] overflow-hidden"
       data-ios-standalone={isInstalledIOS || undefined}
+      data-ipados={isInstalledIPadOS ? 'true' : undefined}
     >
       <OrientationGuard />
-      {isInstalledIOS && (
+      {isInstalledIPhone && (
         <div
           aria-hidden="true"
-          className="ios-top-shield fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md pointer-events-none"
+          className="ios-top-shield fixed top-0 inset-x-0 z-[9999] bg-[var(--color-bg)]/90 backdrop-blur-md overflow-hidden pointer-events-none"
         />
       )}
       <InstallPromptContext.Provider value={install}>

@@ -2,9 +2,51 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 
 import StopPage from '@/pages/StopPage'
-import { api, ApiHttpError, type Arrival } from '@/api/client'
+import { api, ApiHttpError, type Arrival, type BusPosition } from '@/api/client'
+import i18n from '@/i18n'
+
+const mockContainerPoints = new Map<string, { x: number; y: number }>()
+
+vi.mock('react-leaflet', () => ({
+  MapContainer: ({ children, className }: { children?: ReactNode; className?: string }) => (
+    <div data-testid="mock-map" className={className}>
+      {children}
+    </div>
+  ),
+  TileLayer: () => null,
+  Marker: ({
+    position,
+    eventHandlers,
+  }: {
+    position: [number, number]
+    eventHandlers?: { click?: () => void }
+  }) => (
+    <button
+      type="button"
+      data-testid="mock-map-marker"
+      data-pos={`${position[0]},${position[1]}`}
+      onClick={() => eventHandlers?.click?.()}
+    />
+  ),
+  Popup: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  Polyline: () => null,
+  useMap: () => ({
+    flyTo: vi.fn(),
+    flyToBounds: vi.fn(),
+    fitBounds: vi.fn(),
+    on: vi.fn(),
+    off: vi.fn(),
+    latLngToContainerPoint: (latLng: [number, number]) =>
+      mockContainerPoints.get(`${latLng[0]},${latLng[1]}`) ?? {
+        x: latLng[1] * 1000,
+        y: latLng[0] * 1000,
+      },
+  }),
+  useMapEvents: () => null,
+}))
 
 vi.mock('@/api/client', () => ({
   ApiHttpError: class ApiHttpError extends Error {
@@ -20,9 +62,11 @@ vi.mock('@/api/client', () => ({
       arrivals: vi.fn().mockResolvedValue({ data: [], headers: new Headers() }),
       routes: vi.fn().mockResolvedValue([]),
       announcements: vi.fn().mockResolvedValue([]),
+      announcementsEnvelope: vi.fn().mockResolvedValue({ items: [], degraded: false, failed_sources: [] }),
     },
     routes: {
       announcements: vi.fn().mockResolvedValue([]),
+      buses: vi.fn().mockResolvedValue([]),
     },
     notices: {
       global: vi.fn().mockResolvedValue([]),
@@ -49,8 +93,15 @@ const createMockArrival = (overrides: Partial<Arrival> = {}): Arrival => ({
 describe('StopPage Announcements', () => {
   afterEach(() => {
     vi.clearAllMocks()
+    mockContainerPoints.clear()
     vi.mocked(api.stops.routes).mockResolvedValue([])
     vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: false,
+      failed_sources: [],
+    })
+    vi.mocked(api.routes.buses).mockResolvedValue([])
     vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
     localStorage.removeItem('iett-prefs')
   })
@@ -80,10 +131,14 @@ describe('StopPage Announcements', () => {
       headers: new Headers(),
     })
 
-    vi.mocked(api.stops.announcements).mockResolvedValue([
-      { type: 'Duyuru', updated_at: '2026-06-05', message: '15TY is delayed', route_code: '15TY', route_name: '' },
-      { type: 'Bilgi', updated_at: '2026-06-05', message: '11H extra bus added', route_code: '11H', route_name: '' }
-    ])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [
+        { type: 'Duyuru', updated_at: '2026-06-05', message: '15TY is delayed', route_code: '15TY', route_name: '' },
+        { type: 'Bilgi', updated_at: '2026-06-05', message: '11H extra bus added', route_code: '11H', route_name: '' },
+      ],
+      degraded: false,
+      failed_sources: [],
+    })
 
     renderPage()
 
@@ -119,13 +174,13 @@ describe('StopPage Announcements', () => {
     vi.mocked(api.stops.routes).mockResolvedValue(['15TY', '11H'])
 
     // Fails
-    vi.mocked(api.stops.announcements).mockRejectedValue(new Error('API Error'))
+    vi.mocked(api.stops.announcementsEnvelope).mockRejectedValue(new Error('API Error'))
 
     renderPage()
 
     // Verify error banner is displayed
     await waitFor(() => {
-      expect(screen.getByText(/Duyurular yüklenirken geçici bir hata oluştu/i)).toBeInTheDocument()
+      expect(screen.getByText(/Duyurular şu an kontrol edilemiyor/i)).toBeInTheDocument()
     })
   })
 
@@ -137,7 +192,11 @@ describe('StopPage Announcements', () => {
       longitude: 29
     })
     vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
-    vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: false,
+      failed_sources: [],
+    })
 
     renderPage()
 
@@ -168,7 +227,11 @@ describe('StopPage Announcements', () => {
       data: [createMockArrival({ route_code: '500T', destination: 'Cevizlibağ' })],
       headers: new Headers(),
     })
-    vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: false,
+      failed_sources: [],
+    })
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -205,7 +268,7 @@ describe('StopPage Announcements', () => {
     expect(route.closest('a')).toBeNull()
     expect(screen.getByTestId('stop-map-pane')).toHaveStyle({ height: '55%' })
     expect(screen.queryByRole('heading', { name: 'TEST' })).toBeNull()
-    expect(api.stops.announcements).not.toHaveBeenCalled()
+    expect(api.stops.announcementsEnvelope).not.toHaveBeenCalled()
   })
 
   it('renders sliding announcement card in kiosk mode with counter', async () => {
@@ -219,10 +282,14 @@ describe('StopPage Announcements', () => {
       data: [createMockArrival({ route_code: '500T', destination: 'Cevizlibağ' })],
       headers: new Headers(),
     })
-    vi.mocked(api.stops.announcements).mockResolvedValue([
-      { type: 'Duyuru', updated_at: '2026-10-26', message: '500T detour active', route_code: '500T', route_name: '' },
-      { type: 'Bilgi', updated_at: '2026-10-26', message: 'Winter schedule in effect', route_code: 'GENEL', route_name: '' },
-    ])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [
+        { type: 'Duyuru', updated_at: '2026-10-26', message: '500T detour active', route_code: '500T', route_name: '' },
+        { type: 'Bilgi', updated_at: '2026-10-26', message: 'Winter schedule in effect', route_code: 'GENEL', route_name: '' },
+      ],
+      degraded: false,
+      failed_sources: [],
+    })
 
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -413,9 +480,9 @@ describe('StopPage Announcements', () => {
       data: [],
       headers: new Headers(),
     })
-    vi.mocked(api.stops.announcements)
+    vi.mocked(api.stops.announcementsEnvelope)
       .mockRejectedValueOnce(new Error('502 Bad Gateway'))
-      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce({ items: [], degraded: false, failed_sources: [] })
 
     renderPage('1234')
 
@@ -427,7 +494,7 @@ describe('StopPage Announcements', () => {
     fireEvent.click(retryBtn)
 
     await waitFor(() => {
-      expect(api.stops.announcements).toHaveBeenCalledTimes(2)
+      expect(api.stops.announcementsEnvelope).toHaveBeenCalledTimes(2)
     })
     expect(await screen.findByText(/Aktif duyuru yok/i)).toBeInTheDocument()
   })
@@ -455,7 +522,7 @@ describe('StopPage Announcements', () => {
         page_pageid: '1',
       },
     ])
-    vi.mocked(api.stops.announcements).mockRejectedValueOnce(new Error('502 Bad Gateway'))
+    vi.mocked(api.stops.announcementsEnvelope).mockRejectedValueOnce(new Error('502 Bad Gateway'))
 
     try {
       renderPage('1234')
@@ -465,6 +532,348 @@ describe('StopPage Announcements', () => {
       expect(screen.getByText(/Duyurular.*\(1\)/)).toBeInTheDocument()
     } finally {
       vi.mocked(api.notices.global).mockResolvedValue([])
+    }
+  })
+
+  it('shows unavailable banner instead of empty state when announcements envelope is degraded with 0 items', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: true,
+      failed_sources: ['stop'],
+    })
+
+    renderPage('1234')
+
+    const alert = await screen.findByTestId('stop-announcements-error')
+    expect(alert.textContent).toContain('Duyurular şu an kontrol edilemiyor')
+    expect(screen.queryByText(/Aktif duyuru yok/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Tekrar Dene/i })).toBeInTheDocument()
+  })
+
+  it('shows announcements plus partial-degraded note when envelope is degraded with items', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41,
+      longitude: 29,
+    })
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [
+        { type: 'Duyuru', updated_at: '2026-12-25', message: '15TY active notice', route_code: '15TY', route_name: '' },
+      ],
+      degraded: true,
+      failed_sources: ['global'],
+    })
+
+    renderPage('1234')
+
+    expect(await screen.findByRole('button', { name: /Duyurular \(1\)/i })).toBeInTheDocument()
+    expect(screen.getByTestId('stop-announcements-partial-note')).toHaveTextContent(
+      'Bazı duyuru kaynaklarına şu an ulaşılamıyor.',
+    )
+    expect(screen.queryByTestId('stop-announcements-error')).toBeNull()
+  })
+
+  it('renders DEPAR badge for branch variants only, uniform 5-chip amenities, and zoom-safe telemetry', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY',
+          eta_minutes: 4,
+          eta_raw: '4 dk',
+          kapino: 'M-4742',
+          plate: '34TP4323',
+          lat: 41.091,
+          lon: 29.091,
+          last_seen_ts: '13:08:57',
+          route_variant: '15TY_D_D2886',
+          prediction_type: 'live',
+          amenities: { usb: true, wifi: false, ac: true, accessible: null, bicycle: true },
+        }),
+        createMockArrival({
+          route_code: '15KB',
+          destination: 'KAVACIK',
+          eta_minutes: 8,
+          eta_raw: '8 dk',
+          route_variant: '15KB_G_D0',
+          prediction_type: 'scheduled',
+          amenities: null,
+        }),
+      ],
+      headers: new Headers(),
+    })
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M4742',
+        plate: '34TP4323',
+        latitude: 41.091,
+        longitude: 29.091,
+        speed: 25,
+        operator: null,
+        last_seen: '13:08:57',
+        route_code: '15TY',
+        route_variant: '15TY_D_D2886',
+        route_name: null,
+        direction: null,
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 12,
+        last_stop_passed_at: '2026-12-25 13:04:00',
+        last_stop_passed_age_s: 300,
+        last_stop_code: '260211',
+        last_stop_name: 'KAVACIK SAPAĞI',
+      } as BusPosition,
+    ])
+
+    renderPage('1234')
+
+    // Only 15TY_D_D2886 gets DEPAR badge, not 15KB_G_D0
+    const deparBadges = await screen.findAllByTestId('depar-badge')
+    expect(deparBadges).toHaveLength(1)
+    expect(deparBadges[0]).toHaveTextContent('DEPAR')
+
+    // Quiet split-tap footnote is rendered
+    expect(screen.getByTestId('split-tap-footnote')).toBeInTheDocument()
+
+    // useRouteBuses is NOT called before BusDetailSheet opens
+    expect(api.routes.buses).not.toHaveBeenCalled()
+
+    // Open BusDetailSheet for 15TY
+    fireEvent.click(screen.getByText('4 dk').closest('button')!)
+
+    expect(await screen.findByTestId('sheet-depar-badge')).toHaveTextContent('Depar · D2886')
+
+    // Telemetry block is zoom-safe (no truncate / whitespace-nowrap) and shows named last stop passed
+    const telemetry = await screen.findByTestId('bus-telemetry-block')
+    expect(telemetry.className).not.toContain('truncate')
+    expect(telemetry.className).not.toContain('whitespace-nowrap')
+    expect(telemetry.className).toContain('break-words')
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent(
+        'Son Durak Geçişi: KAVACIK SAPAĞI (#12) · 5 dk önce (13:04)',
+      )
+    })
+
+    // Uniform 5-chip amenities (USB, Wi-Fi, Klima, Engelli, Bisiklet)
+    const amenityRow = screen.getByTestId('amenity-icons')
+    const chips = amenityRow.querySelectorAll('[data-amenity]')
+    expect(chips).toHaveLength(5)
+    expect(amenityRow.querySelector('[data-amenity="usb"]')?.getAttribute('data-available')).toBe('true')
+    expect(amenityRow.querySelector('[data-amenity="wifi"]')?.getAttribute('data-available')).toBe('false')
+    expect(amenityRow.querySelector('[data-amenity="wifi"]')?.className).toContain('line-through')
+    expect(amenityRow.querySelector('[data-amenity="accessible"]')?.getAttribute('data-available')).toBe('false')
+    expect(amenityRow.querySelector('[data-amenity="bicycle"]')?.getAttribute('data-available')).toBe('true')
+
+    // Close and open scheduled arrival (amenities === null -> hidden, predictionScheduled shown)
+    fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
+    fireEvent.click(screen.getByText('8 dk').closest('button')!)
+    expect(await screen.findByTestId('bus-telemetry-line2')).toHaveTextContent(
+      'Tahmin Tipi: Planlı sefer (henüz ilk duraktan kalkmadı)',
+    )
+    expect(screen.queryByTestId('amenity-icons')).toBeNull()
+  })
+
+  it('distinguishes stuck-mission (>=45m), wrong-order/dir, and generalized mismatch warnings', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.0,
+      longitude: 29.0,
+    })
+    // Bus is ~10km away with 2 min ETA -> triggers isMismatch
+    const mismatchArrival = createMockArrival({
+      route_code: '15KB',
+      destination: 'KAVACIK',
+      eta_minutes: 2,
+      eta_raw: '2 dk',
+      kapino: 'M-4742',
+      lat: 41.09,
+      lon: 29.09,
+      route_variant: '15KB_G_D0',
+      stop_order: 10,
+      prediction_type: 'live',
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [mismatchArrival],
+      headers: new Headers(),
+    })
+
+    // Case 1: Stuck mission (>= 2700s)
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M4742',
+        plate: null,
+        latitude: 41.09,
+        longitude: 29.09,
+        speed: 0,
+        operator: null,
+        last_seen: '',
+        route_code: '15KB',
+        route_variant: '15KB_G_D0',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 5,
+        last_stop_passed_at: '09:30:00',
+        last_stop_passed_age_s: 3600,
+      } as BusPosition,
+    ])
+
+    const { unmount } = renderPage('1234')
+    fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
+        'Görev kaydı güncellenmemiş görünüyor',
+      )
+      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent('09:30')
+    })
+    unmount()
+
+    // Case 2: Wrong direction / already past stop
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M4742',
+        plate: null,
+        latitude: 41.09,
+        longitude: 29.09,
+        speed: 30,
+        operator: null,
+        last_seen: '',
+        route_code: '15KB',
+        route_variant: '15KB_D_D0',
+        route_name: null,
+        direction: null,
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 5,
+        last_stop_passed_at: '13:05:00',
+        last_stop_passed_age_s: 120,
+      } as BusPosition,
+    ])
+    const { unmount: unmount2 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
+        'Görev veya yön uyuşmazlığı',
+      )
+    })
+    unmount2()
+
+    // Case 3: Generalized fallback (active bus, matching direction, not past stop)
+    vi.mocked(api.routes.buses).mockResolvedValue([])
+    renderPage('1234')
+    fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
+        'Mesafe ve varış süresi uyuşmuyor',
+      )
+    })
+  })
+
+  it('opens multi-bus picker mode when overlapping map bus markers are within <= 22px and transitions to single bus detail', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY',
+          eta_minutes: 3,
+          eta_raw: '3 dk',
+          kapino: 'M-1001',
+          plate: '34AA1001',
+          lat: 41.091,
+          lon: 29.091,
+          route_variant: '15TY_D_D2886',
+        }),
+        createMockArrival({
+          route_code: '11H',
+          destination: 'ÜMRANİYE',
+          eta_minutes: 6,
+          eta_raw: '6 dk',
+          kapino: 'C-2002',
+          plate: '34BB2002',
+          lat: 41.0911,
+          lon: 29.0911,
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    // Place both bus markers 10px apart (<= 22px)
+    mockContainerPoints.set('41.091,29.091', { x: 100, y: 100 })
+    mockContainerPoints.set('41.0911,29.0911', { x: 110, y: 100 })
+
+    renderPage('1234')
+
+    await screen.findByText('3 dk')
+    const markers = screen.getAllByTestId('mock-map-marker')
+    const busMarker = markers.find((m) => m.getAttribute('data-pos') === '41.091,29.091')
+    expect(busMarker).toBeTruthy()
+    fireEvent.click(busMarker!)
+
+    // Multi-bus picker opens
+    expect(await screen.findByText('Bu noktada 2 otobüs var')).toBeInTheDocument()
+    const pickerRows = screen.getAllByTestId('bus-picker-row')
+    expect(pickerRows).toHaveLength(2)
+
+    // Tapping a row transitions into single-bus detail with back button
+    fireEvent.click(pickerRows[0])
+    const backBtn = await screen.findByTestId('back-to-bus-picker-btn')
+    expect(backBtn).toHaveTextContent('← Listeye dön (2)')
+
+    // Clicking back returns to picker
+    fireEvent.click(backBtn)
+    expect(await screen.findByText('Bu noktada 2 otobüs var')).toBeInTheDocument()
+  })
+
+  it('applies kiosk-map-locked guard, compact kiosk row alignment, and EN raw ETA localization', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Kiosk Compact Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '500T',
+          destination: 'CEVİZLİBAĞ',
+          eta_minutes: null,
+          eta_raw: '4 dk',
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    await i18n.changeLanguage('en')
+    try {
+      const { container } = renderPage('1234?kiosk=1&density=compact')
+      expect(await screen.findByText('4 min')).toBeInTheDocument()
+      expect(container.querySelector('[data-kiosk-locked="true"]')).toBeTruthy()
+      expect(screen.getByTestId('stop-map-pane').className).toContain('kiosk-map-locked')
+      expect(screen.getByTestId('kiosk-eta-cell').className).toContain('py-1.5')
+      expect(screen.queryByTestId('split-tap-footnote')).toBeNull()
+    } finally {
+      await i18n.changeLanguage('tr')
     }
   })
 })

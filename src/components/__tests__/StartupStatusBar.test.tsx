@@ -27,7 +27,7 @@ describe('StartupStatusBar', () => {
     render(<StartupStatusBar />)
 
     const bar = screen.getByTestId('startup-status-bar')
-    expect(bar).toHaveClass('absolute', 'top-0.5', 'pointer-events-none')
+    expect(bar).toHaveClass('absolute', 'top-1', 'pointer-events-none')
     expect(bar).toHaveAttribute('data-phase', 'booting')
 
     act(() => {
@@ -79,5 +79,45 @@ describe('StartupStatusBar', () => {
     const lateBar = screen.getByTestId('startup-status-bar')
     expect(lateBar).toHaveAttribute('data-phase', 'late-nearby')
     expect(lateBar.textContent).not.toMatch(/\d+\.\d+s/)
+  })
+
+  it('preserves readyMs in combined label and extends hold timer when late nearby arrives before done', () => {
+    render(<StartupStatusBar />)
+
+    act(() => {
+      registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+      notifyStartupMeta([])
+      notifyStartupItem('stop', '301341', false)
+      completeStartupColdBatch({ ok: true, gpsStillLocating: true })
+    })
+    expect(screen.getByTestId('startup-status-bar')).toHaveAttribute('data-phase', 'ready')
+    expect(screen.getByText(/2\.183s/)).toBeInTheDocument()
+
+    // GPS settles 300ms later while the ready banner is still visible
+    act(() => {
+      vi.advanceTimersByTime(300)
+      notifyStartupLateNearbyReady(2)
+    })
+
+    const combinedBar = screen.getByTestId('startup-status-bar')
+    expect(combinedBar).toHaveAttribute('data-phase', 'late-nearby')
+    expect(combinedBar.textContent).toContain('2.183s')
+    expect(combinedBar.textContent).toContain('yakın duraklar eklendi')
+
+    // Hold timer was cleanly extended by 3s from late-nearby arrival (not cut short at original 3s)
+    act(() => {
+      vi.advanceTimersByTime(2_800)
+    })
+    expect(screen.getByTestId('startup-status-bar')).toHaveClass('opacity-100')
+
+    act(() => {
+      vi.advanceTimersByTime(200)
+    })
+    expect(screen.getByTestId('startup-status-bar')).toHaveClass('opacity-0')
+
+    act(() => {
+      vi.advanceTimersByTime(350)
+    })
+    expect(screen.queryByTestId('startup-status-bar')).not.toBeInTheDocument()
   })
 })

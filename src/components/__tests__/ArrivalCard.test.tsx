@@ -81,12 +81,18 @@ describe('ArrivalCard', () => {
     expect(eta).toHaveClass('eta-far')
   })
 
-  it('renders localized minute unit in English (BUG-4)', async () => {
+  it('renders localized minute unit and raw ETA in English (BUG-4)', async () => {
     const i18n = (await import('@/i18n')).default
     await i18n.changeLanguage('en')
     try {
-      render(<ArrivalCard arrival={makeArrival({ eta_minutes: 6 })} />)
+      const { rerender } = render(<ArrivalCard arrival={makeArrival({ eta_minutes: 6 })} />)
       expect(screen.getByText('6 min')).toBeInTheDocument()
+
+      rerender(<ArrivalCard arrival={makeArrival({ eta_minutes: null, eta_raw: '(00:10) 4 dk' })} />)
+      expect(screen.getByText('(00:10) 4 min')).toBeInTheDocument()
+
+      rerender(<ArrivalCard arrival={makeArrival({ eta_minutes: null, eta_raw: 'Yaklaşıyor' })} />)
+      expect(screen.getByText('Approaching')).toBeInTheDocument()
     } finally {
       await i18n.changeLanguage('tr')
     }

@@ -52,6 +52,7 @@ export interface StartupStatusSnapshot {
   gpsDelayed: boolean
   delayedCount: number
   readyMs: number | null
+  lateNearbyCombined: boolean
 }
 
 export interface StartupTraceReport {
@@ -185,6 +186,7 @@ let snapshot: StartupStatusSnapshot = coldBootEligible
       gpsDelayed: false,
       delayedCount: 0,
       readyMs: null,
+      lateNearbyCombined: false,
     }
   : {
       phase: 'done',
@@ -198,6 +200,7 @@ let snapshot: StartupStatusSnapshot = coldBootEligible
       gpsDelayed: false,
       delayedCount: 0,
       readyMs: null,
+      lateNearbyCombined: false,
     }
 
 function clearTimers(): void {
@@ -229,7 +232,7 @@ function scheduleFadeOut(holdMs: number): void {
     updateSnapshot({ fading: true })
     hideTimer = setTimeout(() => {
       hideTimer = null
-      updateSnapshot({ phase: 'done', fading: false })
+      updateSnapshot({ phase: 'done', fading: false, lateNearbyCombined: false })
     }, FADE_DURATION_MS)
   }, holdMs)
 }
@@ -404,7 +407,7 @@ export function dismissStartupColdBoot(): void {
   awaitingLateNearby = false
   activeColdBatches = 0
   if (snapshot.phase !== 'done') {
-    updateSnapshot({ phase: 'done', fading: false })
+    updateSnapshot({ phase: 'done', fading: false, lateNearbyCombined: false })
   }
 }
 
@@ -557,17 +560,21 @@ export function completeStartupColdBatch(opts: {
 
 /**
  * Fires once if GPS was delayed at cold-start completion and nearby stops arrive later.
- * Prints a brief follow-up notice WITHOUT a duration and WITHOUT altering `readyMs`.
+ * If the initial ready banner is still visible (`phase !== 'done'` and `readyMs !== null`),
+ * preserves `readyMs` in a combined notice and cleanly extends the hold timer instead of
+ * wiping the startup duration. Only displays a standalone notice once `phase === 'done'`.
  */
 export function notifyStartupLateNearbyReady(nearbyCount: number): void {
   if (!awaitingLateNearby || lateNearbyShown) return
   awaitingLateNearby = false
   lateNearbyShown = true
-  markStartupSpan('boot:late-nearby', { nearbyCount })
+  const combinedWithReady = snapshot.phase !== 'done' && snapshot.readyMs !== null
+  markStartupSpan('boot:late-nearby', { nearbyCount, combinedWithReady })
   updateSnapshot({
     phase: 'late-nearby',
     tone: 'muted',
     fading: false,
+    lateNearbyCombined: combinedWithReady,
   })
   scheduleFadeOut(READY_HOLD_MS)
 }
@@ -663,6 +670,7 @@ export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): voi
         gpsDelayed: false,
         delayedCount: 0,
         readyMs: null,
+        lateNearbyCombined: false,
       }
     : {
         phase: 'done',
@@ -676,6 +684,7 @@ export function resetStartupTraceForTests(opts?: { initialHome?: boolean }): voi
         gpsDelayed: false,
         delayedCount: 0,
         readyMs: null,
+        lateNearbyCombined: false,
       }
   emit()
 }

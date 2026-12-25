@@ -76,11 +76,12 @@ describe('startupTrace cold-start state machine', () => {
     vi.advanceTimersByTime(3_400)
     expect(getStartupStatusSnapshot().phase).toBe('done')
 
-    // Late GPS + nearby stops finally arrive later
+    // Late GPS + nearby stops finally arrive later (after phase reached 'done')
     vi.spyOn(performance, 'now').mockReturnValue(6800)
     notifyStartupLateNearbyReady(3)
     const late = getStartupStatusSnapshot()
     expect(late.phase).toBe('late-nearby')
+    expect(late.lateNearbyCombined).toBe(false)
     expect(late.readyMs).toBe(1421) // unchanged!
     expect(isStartupAwaitingLateNearby()).toBe(false)
 
@@ -93,6 +94,30 @@ describe('startupTrace cold-start state machine', () => {
     const report = getStartupTraceReport()
     expect(report.spans.some((s) => s.name === 'boot:ready')).toBe(true)
     expect(report.spans.some((s) => s.name === 'boot:late-nearby')).toBe(true)
+  })
+
+  it('sets lateNearbyCombined=true and preserves readyMs when late nearby arrives before fade-out finishes', () => {
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    notifyStartupMeta([])
+    notifyStartupItem('stop', '301341', false)
+    completeStartupColdBatch({ ok: true, gpsStillLocating: true })
+
+    vi.advanceTimersByTime(500)
+    notifyStartupLateNearbyReady(2)
+
+    const combined = getStartupStatusSnapshot()
+    expect(combined.phase).toBe('late-nearby')
+    expect(combined.lateNearbyCombined).toBe(true)
+    expect(combined.readyMs).toBe(1421)
+    expect(combined.fading).toBe(false)
+
+    // Hold timer reset to full 3s
+    vi.advanceTimersByTime(2_900)
+    expect(getStartupStatusSnapshot().phase).toBe('late-nearby')
+    expect(getStartupStatusSnapshot().fading).toBe(false)
+    vi.advanceTimersByTime(500)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupStatusSnapshot().lateNearbyCombined).toBe(false)
   })
 
   it('records gov cooldown, partial timeouts, and complete failures accurately', () => {

@@ -148,4 +148,30 @@ describe('MapStopCard (Variation A)', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('localizes raw Turkish ETA text in English when eta_minutes is null', async () => {
+    const i18n = (await import('@/i18n')).default
+    vi.spyOn(useArrivalsModule, 'useArrivals').mockReturnValue({
+      data: [
+        { ...mockArrivals[0], eta_minutes: null, eta_raw: '4 dk' },
+        { ...mockArrivals[1], eta_minutes: null, eta_raw: 'Yaklaşıyor' },
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+      forceRefresh: vi.fn(),
+      stale: false,
+      lastUpdated: null,
+      iettUpdatedAt: null,
+    })
+
+    await i18n.changeLanguage('en')
+    try {
+      render(<MapStopCard stop={defaultStop} onClose={onClose} onOpenStop={onOpenStop} />)
+      expect(screen.getByText('4 min')).toBeInTheDocument()
+      expect(screen.getByText('Approaching')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('tr')
+    }
+  })
 })
