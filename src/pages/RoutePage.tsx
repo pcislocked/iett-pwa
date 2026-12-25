@@ -13,7 +13,7 @@ import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName } from '@/utils/variantUtils'
-import { extractVariantDirectionLetter } from '@/utils/etaFormat'
+import { buildDeparStopsUrl, extractDeparCode, extractVariantDirectionLetter } from '@/utils/etaFormat'
 import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -429,18 +429,16 @@ export default function RoutePage() {
   const [activeVariant, setActiveVariant] = useState(() => variantParam)
   const [infoModalOpen, setInfoModalOpen] = useState(false)
 
+  const searchSyncKey = `${hatKodu ?? ''}:${tabParam ?? ''}:${variantParam}:${dirParam ?? ''}`
+  const prevSearchSyncKeyRef = useRef(searchSyncKey)
+
   useEffect(() => {
-    const mappedTab = parseRouteTabParam(tabParam)
-    if (mappedTab) setTab(mappedTab)
-    if (variantParam) {
-      const inferredDir = parseRouteDirParam(dirParam, variantParam)
-      if (inferredDir) setActiveDir(inferredDir)
-      setActiveVariant(variantParam)
-    } else {
-      const explicitDir = parseRouteDirParam(dirParam, null)
-      if (explicitDir) setActiveDir(explicitDir)
-    }
-  }, [tabParam, variantParam, dirParam])
+    if (searchSyncKey === prevSearchSyncKeyRef.current) return
+    prevSearchSyncKeyRef.current = searchSyncKey
+    setTab(parseRouteTabParam(tabParam) ?? 'schedule')
+    setActiveVariant(variantParam)
+    setActiveDir(parseRouteDirParam(dirParam, variantParam))
+  }, [searchSyncKey, tabParam, variantParam, dirParam])
 
   const handleSelectVariant = useCallback((variantCode: string, directionCode: string) => {
     triggerHaptic('selection', prefs.hapticFeedback)
@@ -789,6 +787,22 @@ export default function RoutePage() {
                   rule={routeRule}
                   onChange={handleChangeVariant}
                 />
+                {!locked && tab === 'map' && extractDeparCode(effectiveVariant) && (
+                  <div className="flex items-center justify-end -mt-1.5 mb-1">
+                    <button
+                      type="button"
+                      data-testid="route-map-depar-badge"
+                      onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, effectiveVariant, effectiveDir)))}
+                      className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                    >
+                      {t('stops.deparWithCode', {
+                        code: extractDeparCode(effectiveVariant)!,
+                        defaultValue: `Depar · ${extractDeparCode(effectiveVariant)!}`,
+                      })}
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
             <div className={`${mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'} ${locked ? 'kiosk-map-locked' : ''}`}>
@@ -852,6 +866,7 @@ export default function RoutePage() {
                     : undefined
                   const icon = createBusBlipIcon(b, hatKodu, accentColor)
                   const label = isUnifiedRing && ringLegs ? (leg ? ringLegs[leg].label : t('common.unknown')) : b.direction
+                  const busDeparCode = extractDeparCode(b.route_variant)
                   return (
                     <Marker
                       key={b.kapino}
@@ -868,6 +883,18 @@ export default function RoutePage() {
                       <Popup>
                         <strong>{b.kapino}</strong><br />
                         {label}
+                        {!locked && busDeparCode && b.route_variant && (
+                          <div className="mt-1.5">
+                            <button
+                              type="button"
+                              data-testid="route-popup-depar-badge"
+                              onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, b.route_variant, b.direction_letter)))}
+                              className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                            >
+                              {t('stops.deparWithCode', { code: busDeparCode, defaultValue: `Depar · ${busDeparCode}` })}
+                            </button>
+                          </div>
+                        )}
                       </Popup>
                     </Marker>
                   )

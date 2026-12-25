@@ -384,5 +384,29 @@ describe('Declarative Route Rules Engine', () => {
       const fallback = await fetchRemoteRouteRules()
       expect(fallback).toBe(BUNDLED_ROUTE_RULES)
     })
+
+    it('keeps built dist/index.html and Home entry chunk isolated from heavy lazy modules', () => {
+      const distIndexPath = path.join(PWA_ROOT, 'dist/index.html')
+      if (!fs.existsSync(distIndexPath)) return
+
+      const html = fs.readFileSync(distIndexPath, 'utf-8')
+      const forbiddenPattern = /(?:vendor-map|vendor-motion|useRouteRules|routeRulesEngine|StartupTracePanel)/
+      const tags = html.match(/<(?:script|link)\b[^>]*>/gi) ?? []
+      for (const tag of tags) {
+        if (/rel=["']modulepreload["']/i.test(tag) || /<script\b/i.test(tag)) {
+          expect(tag).not.toMatch(forbiddenPattern)
+        }
+      }
+
+      const entryMatch = html.match(/<script[^>]*type=["']module["'][^>]*src=["'](\/assets\/index-[^"']+\.js)["']/i)
+      expect(entryMatch).not.toBeNull()
+      const entryJsPath = path.join(PWA_ROOT, 'dist', entryMatch![1].replace(/^\//, ''))
+      expect(fs.existsSync(entryJsPath)).toBe(true)
+
+      const entryJs = fs.readFileSync(entryJsPath, 'utf-8')
+      const staticForbiddenImportRe =
+        /\bimport\s*(?:[^"';()]*?\s*from\s*)?["'][^"']*(?:vendor-map|vendor-motion|useRouteRules|routeRulesEngine|StartupTracePanel)/
+      expect(entryJs).not.toMatch(staticForbiddenImportRe)
+    })
   })
 })

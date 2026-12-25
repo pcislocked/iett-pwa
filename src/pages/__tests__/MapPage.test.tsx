@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import MapPage from '@/pages/MapPage'
 import { api, type BusPosition } from '@/api/client'
@@ -510,5 +511,61 @@ describe('MapPage', () => {
     expect(screen.getByTestId('map-loc-spy')).toHaveTextContent(
       '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
     )
+  })
+
+  it('syncs selectedKapino on same-path ?bus= query updates and clears when ?bus= is removed (HIGH #1)', async () => {
+    const freshTs = new Date(Date.now() - 30_000).toISOString()
+    vi.mocked(api.fleet.detail).mockImplementation(async (kapino: string) => ({
+      kapino,
+      plate: kapino === 'A-001' ? '34AA001' : '34BB002',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 30,
+      operator: null,
+      last_seen: freshTs,
+      route_code: '500T',
+      route_name: 'TUZLA - CEVİZLİBAĞ',
+      direction: 'CEVİZLİBAĞ',
+      direction_letter: 'G',
+      nearest_stop: null,
+      stop_sequence: 4,
+      resolved_route_code: '500T',
+      route_is_live: true,
+      route_stops: [],
+    }))
+
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber() {
+      const nav = useNavigate()
+      useEffect(() => { navFn = nav }, [nav])
+      return null
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/map?bus=A-001']}>
+          <NavGrabber />
+          <Routes>
+            <Route path="/map" element={<MapPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByTestId('map-bus-card')).toHaveTextContent('A-001')
+
+    // Same-path ?bus= switch A-001 -> B-002
+    fireEvent.click(document.body)
+    navFn('/map?bus=B-002', { replace: true })
+    await waitFor(() => {
+      expect(screen.getByTestId('map-bus-card')).toHaveTextContent('B-002')
+    })
+
+    // Same-path ?bus= removal -> closes bus card
+    navFn('/map', { replace: true })
+    await waitFor(() => {
+      expect(screen.queryByTestId('map-bus-card')).toBeNull()
+    })
   })
 })

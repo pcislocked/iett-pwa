@@ -298,7 +298,17 @@ describe('SettingsPage', () => {
     expect(screen.queryByTestId('startup-trace-waterfall')).toBeNull()
   })
 
+  it('redirects direct /settings/diagnostics to /settings/advanced when Developer Diagnostics toggle is disabled (MEDIUM #7)', async () => {
+    localStorage.removeItem('iett-dev-diagnostics-enabled')
+    renderSettings('/settings/diagnostics')
+
+    // Redirected to Advanced section without mounting StartupTracePanel
+    expect(await screen.findByTestId('toggle-dev-diagnostics')).toBeInTheDocument()
+    expect(screen.queryByTestId('startup-trace-panel')).toBeNull()
+  })
+
   it('renders deep diagnostics waterfall, paint timings, resources, CacheStorage, and copy/download JSON on /settings/diagnostics', async () => {
+    localStorage.setItem('iett-dev-diagnostics-enabled', 'true')
     resetStartupTraceForTests({ initialHome: true })
     vi.spyOn(performance, 'getEntriesByType').mockImplementation((type: string) => {
       if (type === 'navigation') {

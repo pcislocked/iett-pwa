@@ -2,6 +2,7 @@ import { RouteMetadata, RouteStop } from '@/api/client'
 import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { getVariantDisplayName } from '@/utils/variantUtils'
+import { extractDeparCode } from '@/utils/etaFormat'
 import { isGhostVariant, isHiddenDirection, type RouteRule } from '@/utils/routeRulesEngine'
 
 interface VariantSelectProps {
@@ -169,10 +170,18 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
           }}
           className="w-full bg-surface-card border border-surface-border hover:border-brand-500 rounded-xl px-3 py-2.5 text-sm text-text-primary focus:outline-none transition-colors flex items-center justify-between shadow-sm"
         >
-          <div className="flex flex-col items-start truncate">
-            <span className="truncate w-full text-left font-medium">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <span className="truncate text-left font-medium">
               {formatLabelWithCount(currentOption.name, currentOption.code)}
             </span>
+            {extractDeparCode(currentOption.code) && (
+              <span
+                data-testid="variant-depar-pill"
+                className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+              >
+                {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+              </span>
+            )}
           </div>
           <svg className={`w-4 h-4 text-text-secondary transition-transform shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
@@ -260,6 +269,14 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                           <span className="font-medium text-sm flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
                         ) : (
                           <span className="text-xs text-text-secondary flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
+                        )}
+                        {extractDeparCode(opt.code) && (
+                          <span
+                            data-testid="variant-option-depar-pill"
+                            className="shrink-0 ml-1.5 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                          >
+                            {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                          </span>
                         )}
                         {isSelected && (
                           <svg className="w-4 h-4 text-brand-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">

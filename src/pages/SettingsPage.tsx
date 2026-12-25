@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useEffect, useRef } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
@@ -1060,15 +1060,19 @@ export default function SettingsPage() {
 
       {/* ── SUB-MENU 6: DEVELOPER DIAGNOSTICS (/settings/diagnostics) ── */}
       {activeSection === 'diagnostics' && (
-        <Suspense
-          fallback={
-            <div className="settings-group p-4 text-xs text-text-muted">
-              {t('common.loading', { defaultValue: 'Yükleniyor…' })}
-            </div>
-          }
-        >
-          <StartupTracePanel />
-        </Suspense>
+        devDiagnosticsEnabled ? (
+          <Suspense
+            fallback={
+              <div className="settings-group p-4 text-xs text-text-muted">
+                {t('common.loading', { defaultValue: 'Yükleniyor…' })}
+              </div>
+            }
+          >
+            <StartupTracePanel />
+          </Suspense>
+        ) : (
+          <Navigate to="/settings/advanced" replace />
+        )
       )}
 
       {showConsentModal && (

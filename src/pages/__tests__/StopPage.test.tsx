@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 import StopPage from '@/pages/StopPage'
 import { api, ApiHttpError, type Arrival, type BusPosition } from '@/api/client'
@@ -1090,10 +1090,14 @@ describe('StopPage Announcements', () => {
     expect(busMarker).toBeTruthy()
     fireEvent.click(busMarker!)
 
-    // Multi-bus picker opens
+    // Multi-bus picker opens with zero nested interactive controls on picker-depar-badge
     expect(await screen.findByText('Bu noktada 2 otobüs var')).toBeInTheDocument()
     const pickerRows = screen.getAllByTestId('bus-picker-row')
     expect(pickerRows).toHaveLength(2)
+    const pickerDeparBtn = screen.getByTestId('picker-depar-badge')
+    expect(pickerDeparBtn.tagName).toBe('BUTTON')
+    expect(pickerDeparBtn.closest('a, button')).toBe(pickerDeparBtn)
+    expect(pickerDeparBtn.parentElement?.closest('a, button')).toBeNull()
 
     // Tapping a row transitions into single-bus detail with back button and moves focus onto dialog
     fireEvent.click(pickerRows[0])
@@ -1246,10 +1250,82 @@ describe('StopPage Announcements', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    fireEvent.click(await screen.findByTestId('depar-badge'))
+    const deparBtn = await screen.findByTestId('depar-badge')
+    expect(deparBtn.tagName).toBe('BUTTON')
+    expect(deparBtn.closest('a, button')).toBe(deparBtn)
+    expect(deparBtn.parentElement?.closest('a, button')).toBeNull()
+    fireEvent.click(deparBtn)
     expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
     expect(screen.getByTestId('loc-spy')).toHaveTextContent(
       '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
     )
+  })
+
+  it('syncs BusDetailSheet on same-path ?bus= query updates and closes when ?bus= is removed (MEDIUM #4)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY',
+          eta_minutes: 3,
+          eta_raw: '3 dk',
+          kapino: 'M-1001',
+          plate: '34AA1001',
+          lat: 41.091,
+          lon: 29.091,
+        }),
+        createMockArrival({
+          route_code: '11H',
+          destination: 'ÜMRANİYE',
+          eta_minutes: 6,
+          eta_raw: '6 dk',
+          kapino: 'C-2002',
+          plate: '34BB2002',
+          lat: 41.092,
+          lon: 29.092,
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber() {
+      const nav = useNavigate()
+      useEffect(() => { navFn = nav }, [nav])
+      return null
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stops/1234?bus=M-1001']}>
+          <NavGrabber />
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('M-1001')
+
+    // Same-path ?bus= switch M-1001 -> C-2002 replaces open sheet
+    navFn('/stops/1234?bus=C-2002', { replace: true })
+    await waitFor(() => {
+      expect(screen.getByRole('dialog')).toHaveTextContent('C-2002')
+    })
+
+    // Same-path ?bus= removal closes sheet and clears saved sessionStorage bus
+    navFn('/stops/1234', { replace: true })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBeNull()
   })
 })

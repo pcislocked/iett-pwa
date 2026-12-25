@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
-import { MemoryRouter, Routes, Route, useLocation, useNavigationType } from 'react-router-dom'
+import { MemoryRouter, Routes, Route, useLocation, useNavigationType, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import * as tickerClock from '@/hooks/useSharedRouteTickerClock'
@@ -646,5 +646,112 @@ describe('RoutePage', () => {
     expect(await screen.findByRole('tab', { name: 'Duraklar' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText('DEPAR OZEL DURAK')).toBeInTheDocument()
     expect(screen.queryByText('DONUS ANA DURAK')).toBeNull()
+  })
+
+  it('resets tab, variant, and direction when query params are removed or invalid on same-path navigation (MEDIUM #5)', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValue([
+      { hat_kodu: '15TY', variant_code: '15TY_G_D0', direction: 0, direction_name: 'TOKATKÖY - ÜMRANİYE', full_name: 'TOKATKÖY - ÜMRANİYE', depar_no: 0 },
+      { hat_kodu: '15TY', variant_code: '15TY_D_D0', direction: 1, direction_name: 'ÜMRANİYE - TOKATKÖY', full_name: 'ÜMRANİYE - TOKATKÖY', depar_no: 0 },
+      { hat_kodu: '15TY', variant_code: '15TY_D_D2886', direction: 1, direction_name: 'ÜMRANİYE - KAVACIK (DEPAR)', full_name: 'ÜMRANİYE - KAVACIK (DEPAR)', depar_no: 2886 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValue([
+      { route_code: '15TY_G_D0', direction: 'G', sequence: 1, stop_code: '100001', stop_name: 'GIDIS ANA DURAK', latitude: 41.0, longitude: 29.0, district: null },
+      { route_code: '15TY_D_D0', direction: 'D', sequence: 1, stop_code: '100002', stop_name: 'DONUS ANA DURAK', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15TY_D_D2886', direction: 'D', sequence: 1, stop_code: '100003', stop_name: 'DEPAR OZEL DURAK', latitude: 41.02, longitude: 29.02, district: null },
+    ])
+
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber() {
+      const nav = useNavigate()
+      React.useEffect(() => { navFn = nav }, [nav])
+      return null
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D']}>
+          <NavGrabber />
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('tab', { name: 'Duraklar' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('DEPAR OZEL DURAK')).toBeInTheDocument()
+
+    // Navigate to bare /routes/15TY -> resets to Tarife (schedule) and clears forced Depar variant
+    navFn('/routes/15TY', { replace: true })
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Tarife' })).toHaveAttribute('aria-selected', 'true')
+    })
+
+    // Switch back to Stops manually -> should show canonical DONUS ANA DURAK (not stale DEPAR OZEL DURAK)
+    fireEvent.click(screen.getByRole('tab', { name: 'Duraklar' }))
+    expect(await screen.findByText('DONUS ANA DURAK')).toBeInTheDocument()
+    expect(screen.queryByText('DEPAR OZEL DURAK')).toBeNull()
+
+    // Navigate with invalid tab -> resets back to Tarife (schedule)
+    navFn('/routes/15TY?tab=invalid', { replace: true })
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Tarife' })).toHaveAttribute('aria-selected', 'true')
+    })
+  })
+
+  it('renders keyboard-accessible DEPAR badge on RoutePage Map tab and bus popup and navigates to Stops tab (HIGH #2)', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValue([
+      { hat_kodu: '15TY', variant_code: '15TY_D_D0', direction: 1, direction_name: 'ÜMRANİYE - TOKATKÖY', full_name: 'ÜMRANİYE - TOKATKÖY', depar_no: 0 },
+      { hat_kodu: '15TY', variant_code: '15TY_D_D2886', direction: 1, direction_name: 'ÜMRANİYE - KAVACIK', full_name: 'ÜMRANİYE - KAVACIK', depar_no: 2886 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValue([
+      { route_code: '15TY_D_D0', direction: 'D', sequence: 1, stop_code: '100002', stop_name: 'DONUS ANA DURAK', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15TY_D_D2886', direction: 'D', sequence: 1, stop_code: '100003', stop_name: 'DEPAR OZEL DURAK', latitude: 41.02, longitude: 29.02, district: null },
+    ])
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M-2886',
+        plate: '34 HO 2886',
+        latitude: 41.02,
+        longitude: 29.02,
+        speed: 30,
+        operator: null,
+        last_seen: '12:00:00',
+        route_code: '15TY',
+        route_variant: '15TY_D_D2886',
+        route_name: '15TY',
+        direction: 'KAVACIK',
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 1,
+      },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/15TY?tab=map&variant=15TY_D_D2886&dir=D']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('tab', { name: 'Harita' })).toHaveAttribute('aria-selected', 'true')
+    // VariantSelect shows non-interactive DEPAR micro-pill
+    expect(await screen.findByTestId('variant-depar-pill')).toHaveTextContent('DEPAR')
+    // Map popup renders keyboard-accessible Depar button
+    expect(await screen.findByTestId('route-popup-depar-badge')).toHaveTextContent('Depar · D2886')
+    // Clicking route-map-depar-badge opens Stops tab with that Depar variant selected
+    const mapDeparBtn = screen.getByTestId('route-map-depar-badge')
+    expect(mapDeparBtn).toHaveTextContent('Depar · D2886')
+    fireEvent.click(mapDeparBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: 'Duraklar' })).toHaveAttribute('aria-selected', 'true')
+    })
+    expect(await screen.findByText('DEPAR OZEL DURAK')).toBeInTheDocument()
   })
 })

@@ -238,7 +238,9 @@ export default function MapPage() {
     [],
   )
   const initialZoom = initialSavedView?.zoom ?? 11
-  const initialBus = searchParams.get('bus') ?? initialSavedView?.selectedKapino ?? null
+  const busQueryParam = searchParams.get('bus')
+  const prevBusQueryRef = useRef<string | null>(busQueryParam)
+  const initialBus = busQueryParam?.trim() || initialSavedView?.selectedKapino || null
   const restoredBusOnMountRef = useRef<string | null>(initialBus)
 
   // State
@@ -262,6 +264,16 @@ export default function MapPage() {
   const [areaStops, setAreaStops] = useState<NearbyStop[]>([])
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
+
+  // Sync selectedKapino when same-path URL ?bus= changes (e.g. /map?bus=A -> /map?bus=B -> /map)
+  useEffect(() => {
+    if (busQueryParam === prevBusQueryRef.current) return
+    prevBusQueryRef.current = busQueryParam
+    const nextBus = busQueryParam?.trim() ? busQueryParam.trim() : null
+    setSelectedStop(null)
+    setPickerEntities(null)
+    setSelectedKapino(nextBus)
+  }, [busQueryParam])
 
   // Expand card whenever a new bus is selected
   useEffect(() => {
