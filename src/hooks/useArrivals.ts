@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import { LIVE_DATA_STALE_TIME_MS } from '@/utils/queryCache'
 
 function isAbortErr(err: unknown): boolean {
   return (
@@ -25,6 +26,7 @@ export function useArrivals(dcode: string, via?: string, refetchIntervalMs: numb
   const query = useQuery({
     queryKey: ['arrivals', dcode, via],
     queryFn: ({ signal }) => api.stops.arrivals(dcode, via, { signal }),
+    staleTime: LIVE_DATA_STALE_TIME_MS,
     refetchInterval: refetchIntervalMs,
     enabled: !!dcode,
   })

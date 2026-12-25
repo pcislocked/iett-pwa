@@ -1,5 +1,6 @@
 import { useQuery, UseQueryResult } from '@tanstack/react-query'
 import { api, BusPosition } from '@/api/client'
+import { LIVE_DATA_STALE_TIME_MS } from '@/utils/queryCache'
 
 function mapQuery<T>(query: UseQueryResult<T, Error>): { data: T | null; loading: boolean; error: string | null; refresh: () => void; stale: boolean; lastUpdated: Date | null } {
   return {
@@ -16,6 +17,7 @@ export function useFleet(options?: { enabled?: boolean }) {
   const query = useQuery<BusPosition[]>({
     queryKey: ['fleet'],
     queryFn: ({ signal }) => api.fleet.all({ signal }),
+    staleTime: 15_000,
     refetchInterval: 30_000,
     enabled: options?.enabled ?? true,
   })
@@ -26,6 +28,7 @@ export function useRouteBuses(hatKodu: string, refreshMs = 15_000) {
   const query = useQuery<BusPosition[]>({
     queryKey: ['route_buses', hatKodu],
     queryFn: ({ signal }) => api.routes.buses(hatKodu, { signal }),
+    staleTime: LIVE_DATA_STALE_TIME_MS,
     refetchInterval: refreshMs,
     enabled: !!hatKodu,
   })

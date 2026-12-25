@@ -11,6 +11,7 @@ import CompactBackButton from '@/components/CompactBackButton'
 import PinnedStopRow from '@/components/PinnedStopRow'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 import { useBoardNavigation } from '@/hooks/useEmbedConfig'
 import { triggerHaptic } from '@/utils/haptics'
 
@@ -103,7 +104,7 @@ export default function MetrobusPage() {
     queryKey: ['stops', '34G'],
     queryFn: ({ signal }) => api.routes.stops('34G', { signal }),
     select: getMetrobusStationNames,
-    staleTime: 300_000,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     retry: false,
   })
   const lineTerminals = (fromIndex: number, toIndex: number) => {
@@ -150,7 +151,7 @@ export default function MetrobusPage() {
     queryKey: ['metrobus-summary', dayType],
     queryFn: ({ signal }) => api.metrobus.summary(dayType, { signal }),
     enabled: tab === 'frequency' || tab === 'alerts',
-    staleTime: 300_000,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     retry: false,
   })
 
@@ -159,7 +160,7 @@ export default function MetrobusPage() {
     queryKey: ['metrobus-announcements', ALL_LINE_CODES],
     queryFn: ({ signal }) => api.routes.batchAnnouncements([...ALL_LINE_CODES], { signal }),
     enabled: shouldUseFallbackAlerts,
-    staleTime: 300_000,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     retry: false,
   })
 

@@ -13,6 +13,7 @@ import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName } from '@/utils/variantUtils'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
@@ -418,10 +419,10 @@ export default function RoutePage() {
   const announceFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.announcements(hatKodu ?? '', { signal }), [hatKodu])
   const metaFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.metadata(hatKodu ?? '', { signal }), [hatKodu])
 
-  const { data: stops, error: stopsError, refetch: refreshStops } = useQuery<RouteStop[]>({ queryKey: ['stops', hatKodu], queryFn: stopsFetcher, refetchInterval: 300_000, enabled: !!hatKodu })
-  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, refetchInterval: 300_000, enabled: !!hatKodu && !mapOnly })
-  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, refetchInterval: 300_000, enabled: !!hatKodu && showAlerts })
-  const { data: metadata, isLoading: metaLoading, error: metaError } = useQuery<RouteMetadata[]>({ queryKey: ['metadata', hatKodu], queryFn: metaFetcher, refetchInterval: 600_000, enabled: !!hatKodu })
+  const { data: stops, error: stopsError, refetch: refreshStops } = useQuery<RouteStop[]>({ queryKey: ['stops', hatKodu], queryFn: stopsFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu })
+  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu && !mapOnly })
+  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu && showAlerts })
+  const { data: metadata, isLoading: metaLoading, error: metaError } = useQuery<RouteMetadata[]>({ queryKey: ['metadata', hatKodu], queryFn: metaFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 600_000, enabled: !!hatKodu })
 
   const visibleMetadata = useMemo(() => filterMetadataByRule(metadata, routeRule), [metadata, routeRule])
   const visibleStops = useMemo(() => filterStopsByRule(stops, routeRule), [stops, routeRule])

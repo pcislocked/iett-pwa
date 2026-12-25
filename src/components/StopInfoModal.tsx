@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { QueryClientContext } from '@tanstack/react-query'
 import { api, type CacheInfo } from '@/api/client'
 import CacheInfoSection from '@/components/CacheInfoSection'
+import { invalidateStopQueries, STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
+import { purgeSwApiCacheForEntity } from '@/utils/swCachePurge'
 
 interface Props {
   dcode: string
@@ -27,12 +29,23 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
 
   useEffect(() => {
     if (!isOpen) return
+    const cached = queryClient?.getQueryState<StopInfoData>(['stopInfo', dcode])
+    if (
+      cached?.data !== undefined &&
+      !cached.isInvalidated &&
+      Date.now() - cached.dataUpdatedAt < STATIC_ENTITY_STALE_TIME_MS
+    ) {
+      setData(cached.data)
+      setLoading(false)
+      return
+    }
     let mounted = true
     const controller = new AbortController()
     setData(null)
     setLoading(true)
     api.stops.info(dcode, { signal: controller.signal })
       .then(res => {
+        queryClient?.setQueryData(['stopInfo', dcode], res)
         if (mounted) setData(res)
       })
       .catch((err) => {
@@ -46,7 +59,7 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
       mounted = false
       controller.abort()
     }
-  }, [dcode, isOpen])
+  }, [dcode, isOpen, queryClient])
 
   // Focus restoration & Escape listener & Focus trap
   useEffect(() => {
@@ -92,19 +105,16 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
     const res = await api.stops.refreshCache(dcode)
     const nextCacheInfo = res.cache_info ?? null
     setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    await purgeSwApiCacheForEntity('stop', dcode)
+    if (queryClient) {
+      await invalidateStopQueries(queryClient, dcode)
+    }
     try {
       const freshInfo = await api.stops.info(dcode)
+      queryClient?.setQueryData(['stopInfo', dcode], freshInfo)
       setData(freshInfo)
     } catch {
       // Keep updated cache_info even if info re-fetch fails
-    }
-    if (queryClient) {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['stopDetail', dcode] }),
-        queryClient.invalidateQueries({ queryKey: ['routesAtStop', dcode] }),
-        queryClient.invalidateQueries({ queryKey: ['stopAnnouncements', dcode] }),
-        queryClient.invalidateQueries({ queryKey: ['arrivals', dcode] }),
-      ])
     }
     return nextCacheInfo
   }

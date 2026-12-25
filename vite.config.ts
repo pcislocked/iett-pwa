@@ -153,12 +153,23 @@ export default defineConfig({
           },
           {
             urlPattern: ({ url }) =>
-              url.pathname.startsWith('/v1/') && !url.pathname.startsWith('/v1/arac/'),
+              url.pathname === '/v1/fleet/meta' || url.pathname.endsWith('/cache/refresh'),
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/v1/') &&
+              !url.pathname.startsWith('/v1/arac/') &&
+              url.pathname !== '/v1/fleet/meta' &&
+              !url.pathname.endsWith('/cache/refresh'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'iett-api',
               networkTimeoutSeconds: 4,
               expiration: { maxEntries: 100, maxAgeSeconds: 20 },
+              cacheableResponse: {
+                statuses: [200],
+              },
             },
           },
           {

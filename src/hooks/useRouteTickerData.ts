@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { api, type ScheduledDeparture, type RouteMetadata } from '@/api/client'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 type CacheEntry = { schedule: ScheduledDeparture[]; metadata: RouteMetadata[] | null }
 
@@ -14,8 +15,8 @@ export function useRouteTickerData(code: string) {
     queryFn: ({ signal }) => Promise.all([api.routes.scheduleLite(code, { signal }), api.routes.metadata(code, { signal })]).then(
       ([schedule, metadata]): CacheEntry => ({ schedule, metadata })
     ),
-    refetchInterval: 300_000,
-    staleTime: 300_000,
+    refetchInterval: STATIC_ENTITY_STALE_TIME_MS,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     enabled: !!code,
   })
 

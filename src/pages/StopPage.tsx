@@ -39,6 +39,7 @@ import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { loadSettings } from '@/utils/settings'
 import { DpadMapController } from '@/components/DpadMapController'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 import { useRouteRules } from '@/hooks/useRouteRules'
 import { formatRuleArrivalDestination, type RouteRulesConfig } from '@/utils/routeRulesEngine'
 import MetrobusIcon from '@/components/MetrobusIcon'
@@ -1387,6 +1388,7 @@ export default function StopPage() {
   const { data: routes } = useQuery<string[]>({
     queryKey: ['routesAtStop', dcode],
     queryFn: ({ signal }) => api.stops.routes(dcode ?? '', { signal }),
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 300_000,
     enabled: !!dcode,
   })
@@ -1423,6 +1425,7 @@ export default function StopPage() {
     queryKey: ['stopDetail', dcode],
     queryFn: ({ signal }) => api.stops.detail(dcode ?? '', { signal }),
     placeholderData: placeholderStopDetail,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 3_600_000,
     enabled: !!dcode,
   })
@@ -1524,6 +1527,7 @@ export default function StopPage() {
       if (!dcode) return { items: [], degraded: false, failed_sources: [] }
       return await api.stops.announcementsEnvelope(dcode, { signal })
     },
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 300_000,
     enabled: !!dcode && showAnnouncementsCard && effectivePaneMode !== 'map-only',
     placeholderData: (prev) => prev,
