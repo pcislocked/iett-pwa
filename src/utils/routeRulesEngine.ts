@@ -358,15 +358,26 @@ function parsePrimaryVariantByDirection(value: unknown): Record<string, string> 
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/
+
+export const SUPPORTED_ROUTE_RULES_VERSION = 1
+
+function sanitizeHexColor(value: unknown): string | undefined {
+  const s = cleanString(value)
+  return s && HEX_COLOR_RE.test(s) ? s : undefined
+}
+
 function parseRingLegs(value: unknown): RouteRingLegsConfig | undefined {
   if (!isRecord(value)) return undefined
+  const toColor = sanitizeHexColor(value.toColor)
+  const fromColor = sanitizeHexColor(value.fromColor)
   const cfg: RouteRingLegsConfig = {
     ...(cleanString(value.toLabelKey) ? { toLabelKey: cleanString(value.toLabelKey) } : {}),
     ...(cleanString(value.toLabel) ? { toLabel: cleanString(value.toLabel) } : {}),
     ...(cleanString(value.fromLabelKey) ? { fromLabelKey: cleanString(value.fromLabelKey) } : {}),
     ...(cleanString(value.fromLabel) ? { fromLabel: cleanString(value.fromLabel) } : {}),
-    ...(cleanString(value.toColor) ? { toColor: cleanString(value.toColor) } : {}),
-    ...(cleanString(value.fromColor) ? { fromColor: cleanString(value.fromColor) } : {}),
+    ...(toColor ? { toColor } : {}),
+    ...(fromColor ? { fromColor } : {}),
   }
   return Object.keys(cfg).length > 0 ? cfg : undefined
 }
@@ -434,7 +445,11 @@ function parseRouteRule(raw: unknown): RouteRule | null {
  */
 export function validateRouteRulesConfig(raw: unknown): RouteRulesConfig | null {
   if (!isRecord(raw)) return null
-  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) {
+  if (
+    typeof raw.version !== 'number' ||
+    !Number.isInteger(raw.version) ||
+    raw.version !== SUPPORTED_ROUTE_RULES_VERSION
+  ) {
     return null
   }
   if (!isRecord(raw.routes)) return null

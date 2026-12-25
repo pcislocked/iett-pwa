@@ -384,6 +384,15 @@ function BusDetailSheet({
   }, [onClose])
 
   const isPickerMode = !arrival && Boolean(pickerArrivals && pickerArrivals.length >= 2)
+  const prevSheetModeRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const modeKey = isPickerMode ? 'picker' : (arrival?.kapino ?? arrival?.route_code ?? 'detail')
+    if (prevSheetModeRef.current !== null && prevSheetModeRef.current !== modeKey) {
+      dialogRef.current?.focus()
+    }
+    prevSheetModeRef.current = modeKey
+  }, [isPickerMode, arrival?.kapino, arrival?.route_code])
 
   // Prefer live position from ntcapi ybs arrival; fall back to fleet-store busPos.
   const effectiveLat = arrival ? (arrival.lat ?? busPos?.latitude ?? null) : null
@@ -421,30 +430,32 @@ function BusDetailSheet({
       const parsedTs = parseGpsTimestamp(matchedRouteBus.last_stop_passed_at, openedAtMs)
       const ageSec =
         matchedRouteBus.last_stop_passed_age_s ??
-        (parsedTs ? Math.max(0, Math.floor((openedAtMs - parsedTs.getTime()) / 1000)) : 0)
-      const age = formatRelativeAgeSeconds(ageSec, t)
-      if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
-        return t('stops.lastStopPassedNamed', {
-          stopName: matchedRouteBus.last_stop_name,
-          seq: matchedRouteBus.stop_sequence,
+        (parsedTs ? Math.max(0, Math.floor((openedAtMs - parsedTs.getTime()) / 1000)) : null)
+      if (ageSec !== null) {
+        const age = formatRelativeAgeSeconds(ageSec, t)
+        if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
+          return t('stops.lastStopPassedNamed', {
+            stopName: matchedRouteBus.last_stop_name,
+            seq: matchedRouteBus.stop_sequence,
+            age,
+            time,
+            defaultValue: `Son Durak Geçişi: ${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence}) · ${age} (${time})`,
+          })
+        }
+        if (matchedRouteBus.stop_sequence != null) {
+          return t('stops.lastStopPassedSeq', {
+            seq: matchedRouteBus.stop_sequence,
+            age,
+            time,
+            defaultValue: `Son Durak Geçişi: ${matchedRouteBus.stop_sequence}. durak · ${age} (${time})`,
+          })
+        }
+        return t('stops.lastStopPassedTimeOnly', {
           age,
           time,
-          defaultValue: `Son Durak Geçişi: ${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence}) · ${age} (${time})`,
+          defaultValue: `Son Durak Geçişi: ${age} (${time})`,
         })
       }
-      if (matchedRouteBus.stop_sequence != null) {
-        return t('stops.lastStopPassedSeq', {
-          seq: matchedRouteBus.stop_sequence,
-          age,
-          time,
-          defaultValue: `Son Durak Geçişi: ${matchedRouteBus.stop_sequence}. durak · ${age} (${time})`,
-        })
-      }
-      return t('stops.lastStopPassedTimeOnly', {
-        age,
-        time,
-        defaultValue: `Son Durak Geçişi: ${age} (${time})`,
-      })
     }
     if (arrival.prediction_type === 'live') {
       return t('stops.predictionLive', { defaultValue: 'Tahmin Tipi: Canlı konum takibi' })
@@ -601,7 +612,7 @@ function BusDetailSheet({
                     type="button"
                     data-testid="back-to-bus-picker-btn"
                     onClick={onBackToPicker}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-primary hover:underline py-0.5"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-primary hover:underline py-1.5 min-h-[32px]"
                   >
                     {t('stops.backToBusList', {
                       count: pickerArrivals.length,

@@ -125,7 +125,7 @@ export default function StartupTracePanel() {
       document.body.appendChild(anchor)
       anchor.click()
       document.body.removeChild(anchor)
-      URL.revokeObjectURL(url)
+      setTimeout(() => URL.revokeObjectURL(url), 250)
     } catch {
       // Download unsupported in environment
     }

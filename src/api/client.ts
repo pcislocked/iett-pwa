@@ -690,8 +690,20 @@ export const api = {
     },
     routes: async (dcode: string, init?: RequestInit) => get<string[]>(`/v1/stops/${encodeURIComponent(dcode)}/routes`, init),
     announcements: (dcode: string, init?: RequestInit) => get<RouteAnnouncement[]>(`/v1/stops/${encodeURIComponent(dcode)}/announcements`, init),
-    announcementsEnvelope: (dcode: string, init?: RequestInit) =>
-      get<StopAnnouncementsEnvelope>(`/v1/stops/${encodeURIComponent(dcode)}/announcements?envelope=true`, init),
+    announcementsEnvelope: async (dcode: string, init?: RequestInit): Promise<StopAnnouncementsEnvelope> => {
+      const res = await get<StopAnnouncementsEnvelope | RouteAnnouncement[]>(
+        `/v1/stops/${encodeURIComponent(dcode)}/announcements?envelope=true`,
+        init,
+      )
+      if (Array.isArray(res)) {
+        return { items: res, degraded: false, failed_sources: [] }
+      }
+      return {
+        items: Array.isArray(res?.items) ? res.items : [],
+        degraded: Boolean(res?.degraded),
+        failed_sources: Array.isArray(res?.failed_sources) ? res.failed_sources : [],
+      }
+    },
     info: (dcode: string, init?: RequestInit) =>
       get<{ dcode: string; ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null; cache_info?: CacheInfo | null }>(`/v1/stops/${encodeURIComponent(dcode)}/info`, init),
     refreshCache: (dcode: string, init?: RequestInit) =>

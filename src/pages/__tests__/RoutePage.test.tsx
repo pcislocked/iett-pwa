@@ -535,7 +535,7 @@ describe('RoutePage', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          version: 2,
+          version: 1,
           routes: {
             '15X': {
               mode: 'standard',

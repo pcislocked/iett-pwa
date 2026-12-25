@@ -44,6 +44,10 @@ import {
 } from '@/utils/routeRulesEngine'
 import RingTimetableView from '@/components/RingTimetableView'
 
+const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/
+const MAX_BLIP_ICON_CACHE = 256
+const blipIconCache = new Map<string, L.DivIcon>()
+
 function escapeHtml(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
@@ -60,19 +64,30 @@ function createBusBlipIcon(
 ): L.DivIcon {
   const badgeText =
     bus.stop_sequence != null ? `#${bus.stop_sequence}` : (fallbackLabel || '🚌')
-  const headingDeg = computeTrailHeadingDeg(bus)
-  const bg = accentColor ?? '#0284c7'
+  const rawHeading = computeTrailHeadingDeg(bus)
+  const headingDeg = rawHeading !== null ? Math.round(rawHeading / 5) * 5 % 360 : null
+  const bg = accentColor && SAFE_HEX_COLOR_RE.test(accentColor) ? accentColor : '#0284c7'
+  const cacheKey = `${badgeText}|${headingDeg ?? 'none'}|${bg}`
+  const cached = blipIconCache.get(cacheKey)
+  if (cached) return cached
+
   const arrowHtml =
     headingDeg !== null
       ? `<div data-heading="${headingDeg}" style="position:absolute;inset:-8px;transform:rotate(${headingDeg}deg);pointer-events:none;display:flex;justify-content:center;align-items:flex-start;"><div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid ${bg};filter:drop-shadow(0 0 1.5px #ffffff);"></div></div>`
       : ''
 
-  return L.divIcon({
+  const icon = L.divIcon({
     className: '',
-    html: `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 5px;border-radius:9999px;background:${bg};color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:800;line-height:1;letter-spacing:-0.02em;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.55);white-space:nowrap;">${arrowHtml}<span>${escapeHtml(badgeText)}</span></div>`,
-    iconSize: [28, 22],
-    iconAnchor: [14, 11],
+    html: `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:22px;padding:0 5px;border-radius:9999px;background:${bg};color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:800;line-height:1;letter-spacing:-0.02em;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.55);white-space:nowrap;">${arrowHtml}<span>${escapeHtml(badgeText)}</span></div>`,
+    iconSize: [32, 22],
+    iconAnchor: [16, 11],
   })
+  if (blipIconCache.size >= MAX_BLIP_ICON_CACHE) {
+    const oldest = blipIconCache.keys().next().value
+    if (oldest !== undefined) blipIconCache.delete(oldest)
+  }
+  blipIconCache.set(cacheKey, icon)
+  return icon
 }
 
 const DAY_TYPES = [
@@ -410,7 +425,7 @@ export default function RoutePage() {
 
   const { data: routeBuses, stale } = useRouteBuses(hatKodu ?? '', isKiosk ? (config.refreshSec ?? 20) * 1000 : undefined)
   const buses = useMemo(
-    () => (routeRule ? routeBuses?.filter((b) => isRuleRingBus(routeRule, b)) : routeBuses),
+    () => (isUnifiedRingRule(routeRule) ? routeBuses?.filter((b) => isRuleRingBus(routeRule, b)) : routeBuses),
     [routeBuses, routeRule],
   )
 

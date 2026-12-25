@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { render, screen, fireEvent, within, renderHook } from '@testing-library/react'
+import { render, screen, fireEvent, within, renderHook, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -350,6 +350,8 @@ describe('SettingsPage', () => {
     fireEvent.click(screen.getByTestId('startup-trace-download-btn'))
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(anchorClick).toHaveBeenCalledTimes(1)
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-trace')
+    await waitFor(() => {
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-trace')
+    })
   })
 })

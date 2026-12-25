@@ -590,6 +590,7 @@ export default function MapPage() {
             </p>
             <button
               type="button"
+              aria-pressed={showStalePositions}
               onClick={() => setShowStalePositions((prev) => !prev)}
               className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-semibold transition-colors"
             >

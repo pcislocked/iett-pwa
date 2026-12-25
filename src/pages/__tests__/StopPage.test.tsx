@@ -835,14 +835,52 @@ describe('StopPage Announcements', () => {
     const pickerRows = screen.getAllByTestId('bus-picker-row')
     expect(pickerRows).toHaveLength(2)
 
-    // Tapping a row transitions into single-bus detail with back button
+    // Tapping a row transitions into single-bus detail with back button and moves focus onto dialog
     fireEvent.click(pickerRows[0])
     const backBtn = await screen.findByTestId('back-to-bus-picker-btn')
     expect(backBtn).toHaveTextContent('← Listeye dön (2)')
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
 
-    // Clicking back returns to picker
+    // Clicking back returns to picker and keeps focus on dialog
     fireEvent.click(backBtn)
     expect(await screen.findByText('Bu noktada 2 otobüs var')).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('dialog'))
+  })
+
+  it('api.stops.announcementsEnvelope normalizes legacy bare array responses from older servers', async () => {
+    const actualClient = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            route_code: '15F',
+            route_name: 'BEYKOZ - KADIKÖY',
+            type: 'Güzergah',
+            updated_at: '12:00',
+            message: 'Legacy sunucu duyurusu',
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    try {
+      const normalized = await actualClient.api.stops.announcementsEnvelope('260211')
+      expect(normalized).toEqual({
+        items: [
+          {
+            route_code: '15F',
+            route_name: 'BEYKOZ - KADIKÖY',
+            type: 'Güzergah',
+            updated_at: '12:00',
+            message: 'Legacy sunucu duyurusu',
+          },
+        ],
+        degraded: false,
+        failed_sources: [],
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('applies kiosk-map-locked guard, compact kiosk row alignment, and EN raw ETA localization', async () => {

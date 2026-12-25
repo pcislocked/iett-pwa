@@ -264,7 +264,7 @@ export default function RingTimetableView({
                     key={kind.id}
                     type="button"
                     data-testid={`ring-filter-${kind.id}`}
-                    aria-label={kind.label}
+                    aria-label={`${kind.shortBadge} (${count}) — ${kind.label}`}
                     aria-pressed={active}
                     onClick={() => setTripFilter(kind.id)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center gap-1 ${

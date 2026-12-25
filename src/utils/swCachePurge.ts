@@ -6,8 +6,8 @@
 
 export const SW_API_CACHE_NAME = 'iett-api'
 
-const ROUTE_SUFFIXES = ['', '/info', '/stops', '/schedule', '/announcements'] as const
-const STOP_SUFFIXES = ['', '/info', '/routes', '/announcements'] as const
+const ROUTE_SUFFIXES = ['', '/info', '/stops', '/schedule', '/announcements', '/buses', '/metadata'] as const
+const STOP_SUFFIXES = ['', '/info', '/routes', '/announcements', '/arrivals', '/detail'] as const
 
 function normalizePathname(rawUrl: string): string | null {
   try {

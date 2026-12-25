@@ -207,16 +207,21 @@ describe('Declarative Route Rules Engine', () => {
     it('merges valid OOB standard rules, supports disabled kill-switch, and rejects malformed payloads', () => {
       expect(mergeRouteRules(BUNDLED_ROUTE_RULES, null)).toBe(BUNDLED_ROUTE_RULES)
       expect(mergeRouteRules(BUNDLED_ROUTE_RULES, { version: 0, routes: {} })).toBe(BUNDLED_ROUTE_RULES)
+      expect(mergeRouteRules(BUNDLED_ROUTE_RULES, { version: 2, routes: {} })).toBe(BUNDLED_ROUTE_RULES)
       expect(mergeRouteRules(BUNDLED_ROUTE_RULES, { version: 1, routes: 'invalid' })).toBe(BUNDLED_ROUTE_RULES)
 
       const merged = mergeRouteRules(BUNDLED_ROUTE_RULES, {
-        version: 2,
+        version: 1,
         routes: {
           '15X': {
             mode: 'standard',
             primaryVariantByDirection: { G: '15X_G_D500' },
             hideDirections: ['D'],
             ghostVariants: ['15X_G_D9999'],
+            ringLegs: {
+              toColor: 'red"><img src=x onerror=alert(1)>',
+              fromColor: '#059669',
+            },
             directionTabOverrides: {
               G: { stopName: 'KADIKÖY RİHTIM', tagKind: 'departure' },
             },
@@ -228,11 +233,13 @@ describe('Declarative Route Rules Engine', () => {
         },
       })
 
-      expect(merged.version).toBe(2)
+      expect(merged.version).toBe(1)
       expect(getRouteRule('UK', merged)).toBeNull()
       expect(getRouteRule('98D', merged)).not.toBeNull()
 
       const rule15x = getRouteRule('15X', merged)!
+      expect(rule15x.ringLegs?.toColor).toBeUndefined()
+      expect(rule15x.ringLegs?.fromColor).toBe('#059669')
       expect(rule15x.mode).toBe('standard')
       expect(isUnifiedRingRule(rule15x)).toBe(false)
       expect(filterDirectionsByRule(['G', 'D'], rule15x)).toEqual(['G'])
@@ -300,7 +307,7 @@ describe('Declarative Route Rules Engine', () => {
       const fetchMock = vi.fn().mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            version: 3,
+            version: 1,
             routes: {
               '77A': {
                 mode: 'standard',
