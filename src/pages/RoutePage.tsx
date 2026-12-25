@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMap } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
@@ -13,6 +13,7 @@ import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
 import { getVariantDisplayName } from '@/utils/variantUtils'
+import { extractVariantDirectionLetter } from '@/utils/etaFormat'
 import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -374,6 +375,21 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
 
 type Tab = 'schedule' | 'map' | 'stops' | 'alerts'
 
+function parseRouteTabParam(raw: string | null): Tab | null {
+  const v = raw?.trim().toLowerCase()
+  if (v === 'stops') return 'stops'
+  if (v === 'map') return 'map'
+  if (v === 'timetable' || v === 'schedule') return 'schedule'
+  if (v === 'announcements' || v === 'alerts') return 'alerts'
+  return null
+}
+
+function parseRouteDirParam(dirRaw: string | null, variantRaw: string | null): string {
+  const dir = dirRaw?.trim().toUpperCase()
+  if (dir === 'G' || dir === 'D') return dir
+  return extractVariantDirectionLetter(variantRaw) ?? ''
+}
+
 function FitRoute({ stops }: { stops: RouteStop[] }) {
   const map = useMap()
   useEffect(() => {
@@ -392,6 +408,10 @@ export default function RoutePage() {
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const variantParam = searchParams.get('variant')?.trim() ?? ''
+  const dirParam = searchParams.get('dir')
   const { config, locked, href } = useBoardNavigation()
   const isKiosk = config.isHeadless
   const mapOnly = isKiosk && config.map === 'only'
@@ -403,11 +423,24 @@ export default function RoutePage() {
   const routeRule = useMemo(() => getRouteRule(hatKodu, routeRules), [hatKodu, routeRules])
   const isUnifiedRing = isUnifiedRingRule(routeRule)
   const isMetrobus = isMetrobusRoute(hatKodu)
-  const [selectedTab, setTab] = useState<Tab>('schedule')
+  const [selectedTab, setTab] = useState<Tab>(() => parseRouteTabParam(tabParam) ?? 'schedule')
   const tab = mapOnly ? 'map' : selectedTab
-  const [activeDir, setActiveDir] = useState('')
-  const [activeVariant, setActiveVariant] = useState('')
+  const [activeDir, setActiveDir] = useState(() => parseRouteDirParam(dirParam, variantParam))
+  const [activeVariant, setActiveVariant] = useState(() => variantParam)
   const [infoModalOpen, setInfoModalOpen] = useState(false)
+
+  useEffect(() => {
+    const mappedTab = parseRouteTabParam(tabParam)
+    if (mappedTab) setTab(mappedTab)
+    if (variantParam) {
+      const inferredDir = parseRouteDirParam(dirParam, variantParam)
+      if (inferredDir) setActiveDir(inferredDir)
+      setActiveVariant(variantParam)
+    } else {
+      const explicitDir = parseRouteDirParam(dirParam, null)
+      if (explicitDir) setActiveDir(explicitDir)
+    }
+  }, [tabParam, variantParam, dirParam])
 
   const handleSelectVariant = useCallback((variantCode: string, directionCode: string) => {
     triggerHaptic('selection', prefs.hapticFeedback)
@@ -465,9 +498,11 @@ export default function RoutePage() {
     [routeRule, effectiveDir, availableVariants],
   )
 
-  const effectiveVariant = availableVariants.includes(activeVariant)
-    ? activeVariant
-    : (preferredVariant ?? availableVariants[0] ?? '')
+  const matchedActiveVariant = activeVariant
+    ? availableVariants.find((v) => v.toUpperCase() === activeVariant.toUpperCase())
+    : undefined
+
+  const effectiveVariant = matchedActiveVariant ?? preferredVariant ?? availableVariants[0] ?? ''
 
   // Deduplicate by stop_code within the selected direction AND variant
   const stopsForDir = useMemo(() => {

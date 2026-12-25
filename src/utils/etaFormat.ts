@@ -90,3 +90,28 @@ export function formatRelativeAgeSeconds(ageSeconds: number, t: EtaTranslateFn):
 export function normalizeKapino(kapino?: string | null): string {
   return (kapino ?? '').replace(/[\s-]+/g, '').toUpperCase()
 }
+
+/**
+ * Builds the RoutePage URL targeting the Stops tab pre-selected to a specific
+ * Depar route variant and direction (e.g. `/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D`).
+ */
+export function buildDeparStopsUrl(
+  routeCode: string,
+  routeVariant?: string | null,
+  directionLetter?: string | null,
+): string {
+  const params = new URLSearchParams({ tab: 'stops' })
+  const trimmedVariant = routeVariant?.trim()
+  if (trimmedVariant) {
+    params.set('variant', trimmedVariant)
+  }
+  const rawDir = directionLetter?.trim().toUpperCase()
+  const dir =
+    rawDir === 'G' || rawDir === 'D'
+      ? rawDir
+      : extractVariantDirectionLetter(trimmedVariant)
+  if (dir) {
+    params.set('dir', dir)
+  }
+  return `/routes/${encodeURIComponent(routeCode)}?${params.toString()}`
+}

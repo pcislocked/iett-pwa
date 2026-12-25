@@ -128,6 +128,22 @@ export default function RingTimetableView({
     [allClassified, effectiveFilter],
   )
 
+  const hasSustainedHighFrequency = useMemo(() => {
+    const countsByHour = new Map<number, number>()
+    for (const dep of allClassified) {
+      const [h, m] = dep.departure_time.split(':').map(Number)
+      if (!Number.isFinite(h) || !Number.isFinite(m)) continue
+      countsByHour.set(h, (countsByHour.get(h) ?? 0) + 1)
+    }
+    let highFreqHourCount = 0
+    for (const count of countsByHour.values()) {
+      if (count > 8) highFreqHourCount += 1
+    }
+    return highFreqHourCount >= 3
+  }, [allClassified])
+
+  const effectiveViewMode: 'frequency' | 'raw' = hasSustainedHighFrequency ? viewMode : 'raw'
+
   const nowMinutes = effectiveDayType === today ? minuteOfDay : null
   const frequencySummary = useMemo(() => {
     return groupDepartureFrequencies(
@@ -191,23 +207,27 @@ export default function RingTimetableView({
         </div>
       </div>
 
-      <div className="flex border border-surface-border bg-surface-card">
-        {(['frequency', 'raw'] as const).map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            aria-pressed={viewMode === mode}
-            onClick={() => setViewMode(mode)}
-            className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
-              viewMode === mode
-                ? 'bg-surface-muted text-text-primary'
-                : 'text-text-secondary hover:text-text-primary'
-            }`}
-          >
-            {mode === 'frequency' ? t('routes.frequencyView') : t('routes.allTimesView')}
-          </button>
-        ))}
-      </div>
+      {hasSustainedHighFrequency && (
+        <div className="-mx-4 px-4">
+          <div className="flex border-b border-surface-border">
+            {(['frequency', 'raw'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={effectiveViewMode === mode}
+                onClick={() => setViewMode(mode)}
+                className={`flex-1 py-2 text-xs font-semibold border-b-2 -mb-px transition-colors ${
+                  effectiveViewMode === mode
+                    ? 'border-brand-primary text-brand-primary'
+                    : 'border-transparent text-text-muted hover:text-text-secondary'
+                }`}
+              >
+                {mode === 'frequency' ? t('routes.frequencyView') : t('routes.allTimesView')}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {!schedule && !scheduleError && (
         <div className="flex flex-col gap-2">
@@ -232,11 +252,11 @@ export default function RingTimetableView({
         </div>
       )}
 
-      {schedule && viewMode === 'frequency' && (
+      {schedule && effectiveViewMode === 'frequency' && (
         <FrequencyScheduleView summary={frequencySummary} />
       )}
 
-      {schedule && viewMode === 'raw' && (
+      {schedule && effectiveViewMode === 'raw' && (
         <div className="flex flex-col gap-3">
           {presentKinds.length > 1 && (
             <div
@@ -317,7 +337,7 @@ export default function RingTimetableView({
         </div>
       )}
 
-      {viewMode === 'raw' && nonPrimaryPresentKinds.length > 0 && (
+      {effectiveViewMode === 'raw' && nonPrimaryPresentKinds.length > 0 && (
         <div
           data-testid="ring-trip-footnotes"
           className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary"

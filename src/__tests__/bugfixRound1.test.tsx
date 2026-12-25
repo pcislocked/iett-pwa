@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BottomBarContext } from '@/hooks/useBottomBar'
 import { DEFAULT_PREFS, coercePrefs, prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
+import { validateBackupPayload } from '@/utils/backupValidation'
 import { clearRecent, getRecent, scheduleAddRecent } from '@/hooks/useRecentSearches'
 import App, { AnimatedMain } from '@/App'
 import OrientationGuard from '@/components/OrientationGuard'
@@ -179,21 +180,40 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('renders live Telegram-style ArrivalDensityPicker with 97, 19F, 41AT, 31dk preview cards (BUG-20)', () => {
+  it('renders 3-tier vertical 1:1 ArrivalDensityPicker (cozy/comfortable/compact) and supports cozy in prefs & backup validation (BUG-20 / Madde 11)', () => {
     const onChange = vi.fn()
     render(<ArrivalDensityPicker value="comfortable" onChange={onChange} hapticFeedback={false} />)
 
+    const cozy = screen.getByTestId('density-option-cozy')
     const comfort = screen.getByTestId('density-option-comfortable')
     const compact = screen.getByTestId('density-option-compact')
+    expect(cozy.getAttribute('aria-checked')).toBe('false')
     expect(comfort.getAttribute('aria-checked')).toBe('true')
     expect(compact.getAttribute('aria-checked')).toBe('false')
-    expect(compact.textContent).toContain('97')
-    expect(compact.textContent).toContain('19F')
-    expect(compact.textContent).toContain('41AT')
-    expect(compact.textContent).toContain('31dk')
 
+    expect(cozy.textContent).toContain('Ferah')
+    expect(comfort.textContent).toContain('Standart')
+    expect(compact.textContent).toContain('Kompakt')
+    expect(cozy.textContent).toContain('15TY')
+    expect(cozy.textContent).toContain('ÜSKÜDAR > ÜMRANİYE')
+    expect(cozy.textContent).toContain('34 HO 3517')
+    expect(cozy.textContent).toContain('C-1073')
+    expect(cozy.textContent).toContain('DEPAR')
+    expect(cozy.textContent).toContain('4 dk')
+
+    fireEvent.click(cozy)
+    expect(onChange).toHaveBeenCalledWith('cozy')
     fireEvent.click(compact)
     expect(onChange).toHaveBeenCalledWith('compact')
+
+    expect(coercePrefs({ arrivalListDensity: 'cozy' }).arrivalListDensity).toBe('cozy')
+    expect(
+      validateBackupPayload({
+        _schemaVersion: 2,
+        _app: 'iett-pwa',
+        preferences: { arrivalListDensity: 'cozy' },
+      }).valid,
+    ).toBe(true)
   })
 
   it('renders compact flat architecture strip and Force Refresh button in TimestampInfoModal (BUG-22)', () => {
@@ -658,6 +678,41 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('does not trigger exit transition or remount layer on same-pathname query/hash updates (Madde 13)', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber({ onNav }: { onNav: (n: ReturnType<typeof useNavigate>) => void }) {
+      const nav = useNavigate()
+      useEffect(() => { onNav(nav) }, [nav, onNav])
+      return null
+    }
+
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/']}>
+            <NavGrabber onNav={(n) => { navFn = n }} />
+            <AnimatedMain />
+          </MemoryRouter>
+        </BottomBarContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    const initialLayerNode = container.querySelector('[data-transition-mode]')
+    expect(initialLayerNode).toBeTruthy()
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+
+    // Same-pathname query update (?bus=M-100) must NOT create an exit layer or remount the DOM layer
+    act(() => { navFn('/?bus=M-100', { replace: true }) })
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+    expect(container.querySelector('[data-transition-mode]')).toBe(initialLayerNode)
+
+    // Same-pathname query clear must also keep the exact same DOM node with zero transition
+    act(() => { navFn('/', { replace: true }) })
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+    expect(container.querySelector('[data-transition-mode]')).toBe(initialLayerNode)
   })
 
   it('saves recent search immediately without delay when pageTransitions setting is disabled', () => {

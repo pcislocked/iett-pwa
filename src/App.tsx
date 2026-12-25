@@ -88,78 +88,105 @@ function MainRoutes({ loc }: { loc: ReturnType<typeof useLocation> }) {
  *  - Smooth 180ms fade for Home <-> /search, /search <-> Stop/Route, and wide desktop (>=768px)
  *  - Solid-opaque 260ms iOS-style parallax slide on mobile viewports
  */
+type RouteLayer = {
+  loc: ReturnType<typeof useLocation>
+  layerKey: string
+}
+
 export function AnimatedMain() {
   const location = useLocation()
   const navType = useNavigationType()
   const { prefs } = useUserPrefs()
 
-  const [renderedLoc, setRenderedLoc] = useState(location)
-  const [exitLoc, setExitLoc] = useState<ReturnType<typeof useLocation> | null>(null)
+  const [renderedLayer, setRenderedLayer] = useState<RouteLayer>(() => ({
+    loc: location,
+    layerKey: location.key,
+  }))
+  const [exitLayer, setExitLayer] = useState<RouteLayer | null>(null)
   const [navDir, setNavDir] = useState<'left' | 'right'>('left')
   const [navMode, setNavMode] = useState<'slide' | 'fade'>('slide')
 
   // Synchronous state-from-props transition derivation prevents any 1-frame flash before paint.
-  if (location.key !== renderedLoc.key) {
-    const oldLoc = renderedLoc
-    const animationsDisabled = !prefs.pageTransitions || prefersReducedMotionFromBrowser()
+  if (
+    location.key !== renderedLayer.loc.key ||
+    location.pathname !== renderedLayer.loc.pathname ||
+    location.search !== renderedLayer.loc.search ||
+    location.hash !== renderedLayer.loc.hash
+  ) {
+    const oldLayer = renderedLayer
+    const oldLoc = oldLayer.loc
 
-    setRenderedLoc(location)
-
-    if (animationsDisabled) {
-      setExitLoc(null)
-      setNavMode('slide')
+    if (location.pathname === oldLoc.pathname) {
+      // Same-pathname query/hash updates (e.g. ?tab=, ?variant=, ?bus=) update location in-place
+      // without triggering exit transitions or changing layerKey (prevents remounting pages/maps).
+      setRenderedLayer({ loc: location, layerKey: oldLayer.layerKey })
     } else {
-      const isReturningHome = location.pathname === '/' && oldLoc.pathname !== '/'
-      const isReturningSettingsHub =
-        location.pathname === '/settings' && oldLoc.pathname.startsWith('/settings/')
-      const dir: 'left' | 'right' =
-        navType === 'POP' || isReturningHome || isReturningSettingsHub ? 'right' : 'left'
+      const animationsDisabled = !prefs.pageTransitions || prefersReducedMotionFromBrowser()
+      const nextLayerKey =
+        exitLayer && exitLayer.loc.pathname === location.pathname
+          ? exitLayer.layerKey
+          : location.key === oldLayer.layerKey
+            ? `${location.pathname}:${location.key}`
+            : location.key
 
-      const locTransition = (location.state as { transition?: string } | null)?.transition
-      const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
-      const isDetailRoute = (p: string) =>
-        p.startsWith('/stops/') || p.startsWith('/routes/') || p === '/metrobus'
-      const isHomeSearchPair =
-        (oldLoc.pathname === '/' && location.pathname === '/search') ||
-        (oldLoc.pathname === '/search' && location.pathname === '/')
-      const isSearchDetailPair =
-        (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
-        (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
-      const isWideDesktop =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches
+      setRenderedLayer({ loc: location, layerKey: nextLayerKey })
 
-      const isFade =
-        isWideDesktop ||
-        isHomeSearchPair ||
-        isSearchDetailPair ||
-        locTransition === 'fade' ||
-        (dir === 'right' && oldTransition === 'fade')
+      if (animationsDisabled) {
+        setExitLayer(null)
+        setNavMode('slide')
+      } else {
+        const isReturningHome = location.pathname === '/' && oldLoc.pathname !== '/'
+        const isReturningSettingsHub =
+          location.pathname === '/settings' && oldLoc.pathname.startsWith('/settings/')
+        const dir: 'left' | 'right' =
+          navType === 'POP' || isReturningHome || isReturningSettingsHub ? 'right' : 'left'
 
-      setExitLoc(oldLoc)
-      setNavDir(dir)
-      setNavMode(isFade ? 'fade' : 'slide')
+        const locTransition = (location.state as { transition?: string } | null)?.transition
+        const oldTransition = (oldLoc.state as { transition?: string } | null)?.transition
+        const isDetailRoute = (p: string) =>
+          p.startsWith('/stops/') || p.startsWith('/routes/') || p === '/metrobus'
+        const isHomeSearchPair =
+          (oldLoc.pathname === '/' && location.pathname === '/search') ||
+          (oldLoc.pathname === '/search' && location.pathname === '/')
+        const isSearchDetailPair =
+          (oldLoc.pathname === '/search' && isDetailRoute(location.pathname)) ||
+          (isDetailRoute(oldLoc.pathname) && location.pathname === '/search')
+        const isWideDesktop =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(min-width: 768px) and (hover: hover) and (pointer: fine)').matches
+
+        const isFade =
+          isWideDesktop ||
+          isHomeSearchPair ||
+          isSearchDetailPair ||
+          locTransition === 'fade' ||
+          (dir === 'right' && oldTransition === 'fade')
+
+        setExitLayer(oldLayer)
+        setNavDir(dir)
+        setNavMode(isFade ? 'fade' : 'slide')
+      }
     }
   }
 
   useEffect(() => {
-    if (!exitLoc) return
+    if (!exitLayer) return
     const cleanupMs = navMode === 'fade' ? 210 : 290
     const t = window.setTimeout(() => {
-      setExitLoc(null)
+      setExitLayer(null)
     }, cleanupMs)
     return () => {
       window.clearTimeout(t)
     }
-  }, [exitLoc, navMode])
+  }, [exitLayer, navMode])
 
   const isFadeTransition = navMode === 'fade'
   const isForward = navDir === 'left'
 
   let exitAnimClass = ''
   let enterAnimClass = ''
-  if (exitLoc) {
+  if (exitLayer) {
     if (isFadeTransition) {
       // Forward fade keeps exiting screen solid behind while entering fades 0 -> 1 on top;
       // Back fade keeps entering screen solid behind while exiting fades 1 -> 0 on top.
@@ -176,23 +203,23 @@ export function AnimatedMain() {
     }
   }
 
-  // Render layers keyed by each location's OWN stable key so transitioning current -> exit
-  // reuses the exact DOM subtree instead of unmounting/remounting a blank frame.
-  const layers = exitLoc
+  // Render layers keyed by each pathname layer's stable key so transitioning current -> exit
+  // reuses the exact DOM subtree and same-pathname search/hash updates never remount.
+  const layers = exitLayer
     ? [
-        { loc: exitLoc, isExit: true },
-        { loc: renderedLoc, isExit: false },
+        { loc: exitLayer.loc, layerKey: exitLayer.layerKey, isExit: true },
+        { loc: renderedLayer.loc, layerKey: renderedLayer.layerKey, isExit: false },
       ]
-    : [{ loc: renderedLoc, isExit: false }]
+    : [{ loc: renderedLayer.loc, layerKey: renderedLayer.layerKey, isExit: false }]
 
   return (
     <div
       className="flex-1 min-h-0 relative overflow-hidden flex flex-col bg-[var(--color-bg)]"
       style={{ transform: 'translate3d(0, 0, 0)' }}
     >
-      {layers.map(({ loc, isExit }) => (
+      {layers.map(({ loc, layerKey, isExit }) => (
         <div
-          key={loc.key}
+          key={layerKey}
           ref={(el) => { if (el) el.inert = isExit }}
           data-dpad-exiting={isExit ? 'true' : undefined}
           data-transition-mode={!isExit ? navMode : undefined}
@@ -200,7 +227,7 @@ export function AnimatedMain() {
           className={`absolute inset-0 bg-[var(--color-bg)] overflow-y-auto overscroll-none flex flex-col ${
             isExit ? exitAnimClass : enterAnimClass
           }`}
-          style={exitLoc ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
+          style={exitLayer ? { willChange: isFadeTransition ? 'opacity' : 'transform' } : undefined}
         >
           <MainRoutes loc={loc} />
         </div>

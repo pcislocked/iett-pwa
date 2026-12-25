@@ -111,6 +111,15 @@ describe('RoutePage', () => {
     expect(stopLink.closest('[class~="overflow-y-auto"]')).toBeTruthy()
   })
   it('replaces the old Uzunçayır link without dropping kiosk options', async () => {
+    const trip = { route_code: 'UK', route_name: 'UK', direction: 'G', day_type: 'H', service_type: 'Normal', route_variant: 'UK_G_D0' }
+    // Sustained high-frequency UK schedule (>8 trips/hr across >=3 hours)
+    const denseUkSchedule = ['07', '08', '09'].flatMap((hh) =>
+      ['00', '06', '12', '18', '24', '30', '36', '42', '48'].map((mm) => ({
+        ...trip,
+        departure_time: `${hh}:${mm}`,
+      })),
+    )
+    vi.mocked(api.routes.schedule).mockResolvedValueOnce(denseUkSchedule)
     function LocationProbe() {
       const location = useLocation()
       return <output>{useNavigationType()} {location.pathname}{location.search}{location.hash}</output>
@@ -125,14 +134,25 @@ describe('RoutePage', () => {
       </QueryClientProvider>,
     )
     expect(await screen.findByText('REPLACE /routes/UK?kiosk=1#schedule')).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Sıklık Özeti' })).toBeInTheDocument()
+    const freqBtn = await screen.findByRole('button', { name: 'Sıklık Özeti' })
+    expect(freqBtn).toBeInTheDocument()
+    expect(freqBtn.className).toContain('border-b-2')
     expect(screen.queryByTestId('route-back-btn')).toBeNull()
   })
 
-  it('keeps UK bands static and shows short trips only in the full timetable', async () => {
+  it('keeps UK bands static on dense schedules and shows short trips only in the full timetable', async () => {
     const trip = { route_code: 'UK', route_name: 'UK', direction: 'G', day_type: 'H', service_type: 'Normal' }
+    // Sustained high frequency (>8 departures/hr in 07, 08, 09) so Frequency Summary tab is shown
+    const fillerHours = ['07', '08'].flatMap((hh) =>
+      ['00', '06', '12', '18', '24', '30', '36', '42', '48'].map((mm) => ({
+        ...trip,
+        departure_time: `${hh}:${mm}`,
+        route_variant: 'UK_G_D0',
+      })),
+    )
     vi.mocked(api.routes.schedule).mockResolvedValueOnce([
-      ...['09:00', '09:03', '09:06'].map(departure_time => ({
+      ...fillerHours,
+      ...['09:00', '09:03', '09:06', '09:12', '09:15', '09:18', '09:21', '09:24'].map(departure_time => ({
         ...trip, departure_time, route_variant: 'UK_G_D0',
       })),
       { ...trip, departure_time: '09:06', route_variant: 'UK_D_D7105', direction: 'D' },
@@ -140,8 +160,9 @@ describe('RoutePage', () => {
       { ...trip, departure_time: '09:22', route_variant: 'UK_G_D7178' },
     ])
     renderUkRoute()
-    const row = await screen.findByRole('listitem')
-    expect(row).toHaveTextContent('09:00 – 09:09')
+    const rows = await screen.findAllByRole('listitem')
+    const row = rows.find((r) => r.textContent?.includes('09:00 – 09:24'))!
+    expect(row).toBeTruthy()
     expect(row).toHaveTextContent('3 dk')
     expect(row.querySelector('button, [aria-expanded]')).toBeNull()
     fireEvent.click(row)
@@ -150,13 +171,16 @@ describe('RoutePage', () => {
     expect(screen.queryByText('K→U')).toBeNull()
     expect(screen.queryByRole('link', { name: /özel sayfası/ })).toBeNull()
     expect(screen.getByRole('tab', { name: 'Harita' })).toBeInTheDocument()
+    const freqToggle = screen.getByRole('button', { name: 'Sıklık Özeti' })
+    expect(freqToggle.className).toContain('border-b-2')
+    expect(freqToggle.className).toContain('border-brand-primary')
     fireEvent.click(screen.getByRole('button', { name: 'Tüm Saatler' }))
     expect(screen.getByTitle('Uzunçayır → Kadıköy')).toHaveTextContent('06U→K')
     expect(screen.getByTitle('Kadıköy → Uzunçayır')).toHaveTextContent('09K→U')
-    expect(screen.getAllByTitle('Kadıköy > Uzunçayır > Kadıköy')).toHaveLength(3)
+    expect(screen.getAllByTitle('Kadıköy > Uzunçayır > Kadıköy')).toHaveLength(26)
     expect(screen.queryByText('22')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Sıklık Özeti' }))
-    expect(screen.getByRole('listitem')).toHaveTextContent('3 dk')
+    expect(screen.getAllByRole('listitem').some((r) => r.textContent?.includes('3 dk'))).toBe(true)
   })
 
   it.each(['', '/embed'])('keeps both ends of the loop and omits the UK variant selector under %s/routes', async (prefix) => {
@@ -465,6 +489,10 @@ describe('RoutePage', () => {
       </QueryClientProvider>,
     )
 
+    // 98D has low frequency (< 3 hours with > 8 trips/hr), so Sıklık Özeti toggle is hidden
+    expect(screen.queryByRole('button', { name: 'Sıklık Özeti' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Tüm Saatler' })).toBeNull()
+
     // 98D defaults to raw view with trip-kind filters and footnotes, excluding ghost 07:45
     const filters = await screen.findByTestId('ring-trip-kind-filters')
     expect(filters).toHaveTextContent('Ring')
@@ -522,6 +550,7 @@ describe('RoutePage', () => {
     )
 
     expect(await screen.findByTitle('Küçüksu Kasrı > Ümraniye > Küçüksu Kasrı')).toHaveTextContent('00')
+    expect(screen.queryByRole('button', { name: 'Sıklık Özeti' })).toBeNull()
     expect(screen.getByTitle('Küçüksu Kasrı → Ümraniye E.A.H.')).toHaveTextContent('20K→EAH')
     expect(screen.queryByText('55')).toBeNull()
     expect(screen.getByTestId('ring-trip-footnotes')).toHaveTextContent('Küçüksu Kasrı → Ümraniye E.A.H.')
@@ -589,5 +618,33 @@ describe('RoutePage', () => {
     } finally {
       fetchSpy.mockRestore()
     }
+  })
+
+  it('opens directly on Stops tab with the requested Depar variant selected via ?tab=stops&variant=&dir= (Madde 12)', async () => {
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      { hat_kodu: '15TY', variant_code: '15TY_G_D0', direction: 0, direction_name: 'TOKATKÖY - ÜMRANİYE', full_name: 'TOKATKÖY - ÜMRANİYE', depar_no: 0 },
+      { hat_kodu: '15TY', variant_code: '15TY_D_D0', direction: 1, direction_name: 'ÜMRANİYE - TOKATKÖY', full_name: 'ÜMRANİYE - TOKATKÖY', depar_no: 0 },
+      { hat_kodu: '15TY', variant_code: '15TY_D_D2886', direction: 1, direction_name: 'ÜMRANİYE - KAVACIK (DEPAR)', full_name: 'ÜMRANİYE - KAVACIK (DEPAR)', depar_no: 2886 },
+    ])
+    vi.mocked(api.routes.stops).mockResolvedValueOnce([
+      { route_code: '15TY_G_D0', direction: 'G', sequence: 1, stop_code: '100001', stop_name: 'GIDIS ANA DURAK', latitude: 41.0, longitude: 29.0, district: null },
+      { route_code: '15TY_D_D0', direction: 'D', sequence: 1, stop_code: '100002', stop_name: 'DONUS ANA DURAK', latitude: 41.01, longitude: 29.01, district: null },
+      { route_code: '15TY_D_D2886', direction: 'D', sequence: 1, stop_code: '100003', stop_name: 'DEPAR OZEL DURAK', latitude: 41.02, longitude: 29.02, district: null },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D']}>
+          <Routes>
+            <Route path="/routes/:hatKodu" element={<RoutePage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('tab', { name: 'Duraklar' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('DEPAR OZEL DURAK')).toBeInTheDocument()
+    expect(screen.queryByText('DONUS ANA DURAK')).toBeNull()
   })
 })

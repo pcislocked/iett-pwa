@@ -69,7 +69,7 @@ export function parseEmbedConfig(pathname: string, search: string): EmbedConfig 
 
   const rawDensity = params.get('density')?.trim().toLowerCase()
   const density: ArrivalListDensity | null =
-    rawDensity === 'compact' || rawDensity === 'comfortable' ? rawDensity : null
+    rawDensity === 'cozy' || rawDensity === 'compact' || rawDensity === 'comfortable' ? rawDensity : null
 
   const rawRoutes = params.get('routes')
   const routes = rawRoutes
@@ -135,12 +135,27 @@ export function useBoardNavigation() {
     if (!config.isHeadless) return path
     const params = new URLSearchParams(search)
     const embedDocument = /^\/(?:stops|routes)\//.test(path)
-    if (embedDocument) return `/embed${path}${search}`
+    if (embedDocument) {
+      if (!path.includes('?')) return `/embed${path}${search}`
+      const [basePath, existingQuery] = path.split('?')
+      const merged = new URLSearchParams(existingQuery)
+      params.forEach((value, key) => {
+        if (!merged.has(key)) merged.set(key, value)
+      })
+      const qs = merged.toString()
+      return qs ? `/embed${basePath}?${qs}` : `/embed${basePath}`
+    }
     // Keep direct /embed/* boards embedded when a link targets a normal SPA page.
     if (config.isEmbedPath && !params.has('embed')) params.set('embed', '1')
     const query = params.toString()
-    const suffix = query ? `?${query}` : ''
-    return `${path}${suffix}`
+    if (!query) return path
+    if (!path.includes('?')) return `${path}?${query}`
+    const [basePath, existingQuery] = path.split('?')
+    const merged = new URLSearchParams(existingQuery)
+    params.forEach((value, key) => {
+      if (!merged.has(key)) merged.set(key, value)
+    })
+    return `${basePath}?${merged.toString()}`
   }
   return { config, locked, href }
 }

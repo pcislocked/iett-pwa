@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
@@ -111,6 +111,7 @@ describe('StopPage Announcements', () => {
     vi.mocked(api.arac.detail).mockResolvedValue(null as never)
     vi.mocked(api.arac.autoDetail).mockResolvedValue(null as never)
     clearAracSession()
+    sessionStorage.clear()
     localStorage.removeItem('iett-prefs')
   })
 
@@ -681,7 +682,10 @@ describe('StopPage Announcements', () => {
     expect(telemetry.className).toContain('grid-cols-3')
     expect(telemetry.className).toContain('break-words')
     expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Canlı Konum')
-    expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('NTCAPI')
+    const sourceEl = screen.getByTestId('bus-telemetry-source')
+    expect(sourceEl).toHaveTextContent('Otobüsüm Nerede')
+    expect(sourceEl.className).toContain('text-[11px]')
+    expect(sourceEl.className).toContain('font-medium')
     await waitFor(() => {
       expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent(
         'KAVACIK SAPAĞI (#12) · 5 dk önce (13:04)',
@@ -700,16 +704,16 @@ describe('StopPage Announcements', () => {
     expect(amenityRow.querySelector('[data-amenity="accessible"]')?.getAttribute('data-available')).toBe('false')
     expect(amenityRow.querySelector('[data-amenity="bicycle"]')?.getAttribute('data-available')).toBe('true')
 
-    // Close and open scheduled arrival (amenities === null -> hidden, IETT HTML source + Planlı Kalkış)
+    // Close and open scheduled arrival (amenities === null -> hidden, iett.istanbul source + Planlı Kalkış)
     fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
     fireEvent.click(screen.getByText('8 dk').closest('button')!)
     expect(await screen.findByTestId('bus-telemetry-prediction')).toHaveTextContent('Planlı Kalkış')
-    expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('İETT HTML')
+    expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('iett.istanbul')
     expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('Henüz ilk duraktan kalkmadı')
     expect(screen.queryByTestId('amenity-icons')).toBeNull()
   })
 
-  it('distinguishes concise mismatch warnings and renders non-critical onboard-computer note without ETA warning when isMismatch is false', async () => {
+  it('restores helicopter mismatch text with parenthetical cause, handles null last_stop_passed_at, and scales stuck thresholds by next_stop_segment_m', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',
       name: 'Test Stop',
@@ -736,7 +740,7 @@ describe('StopPage Announcements', () => {
       headers: new Headers(),
     })
 
-    // Case 1: Stuck mission (>= 2700s) WITH physical mismatch -> concise mismatch warning
+    // Case 1: Stuck mission on urban 450m segment (6000m / 29m = 1740s) WITH physical mismatch -> helicopter text + parenthetical stuck note
     vi.mocked(api.routes.buses).mockResolvedValue([
       {
         kapino: 'M4742',
@@ -754,23 +758,26 @@ describe('StopPage Announcements', () => {
         nearest_stop: null,
         stop_sequence: 5,
         last_stop_passed_at: '09:30:00',
-        last_stop_passed_age_s: 3600,
+        last_stop_passed_age_s: 1740,
+        last_stop_distance_m: 6000,
+        next_stop_segment_m: 450,
       } as BusPosition,
     ])
 
     const { unmount } = renderPage('1234')
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
-      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Mesafe ve ETA uyuşmuyor · Son durak geçişi 09:30',
-      )
+      const warning = screen.getByTestId('bus-mismatch-warning')
+      expect(warning).toHaveTextContent('helikopterle getirmiyorsa')
+      expect(warning).toHaveTextContent('(Son durak geçişi 09:30 · 29 dk önce; araç bilgisayarı veya görev kaydı takılmış olabilir.)')
       expect(screen.getByTestId('stop-pass-stale-note')).toHaveTextContent(
         'Araç bilgisayarı takılmış olabilir',
       )
     })
     unmount()
+    sessionStorage.clear()
 
-    // Case 2: Wrong direction / already past stop WITH physical mismatch
+    // Case 2: Wrong direction / already past stop WITH physical mismatch -> helicopter text + parenthetical dir/order note
     vi.mocked(api.routes.buses).mockResolvedValue([
       {
         kapino: 'M4742',
@@ -794,27 +801,93 @@ describe('StopPage Announcements', () => {
     const { unmount: unmount2 } = renderPage('1234')
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
-      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Araç farklı yönde veya bu durağı geçmiş görünüyor',
-      )
+      const warning = screen.getByTestId('bus-mismatch-warning')
+      expect(warning).toHaveTextContent('helikopterle getirmiyorsa')
+      expect(warning).toHaveTextContent('(Araç farklı yönde veya bu durağı geçmiş görünüyor.)')
     })
     unmount2()
+    sessionStorage.clear()
 
-    // Case 3: Generalized fallback WITH physical mismatch
+    // Case 3: Pure helicopter fallback WITH physical mismatch (no stuck/dir contradiction)
     vi.mocked(api.routes.buses).mockResolvedValue([])
     const { unmount: unmount3 } = renderPage('1234')
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
-      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Yoğun trafik veya hatalı İETT tahmini olabilir',
-      )
+      const warning = screen.getByTestId('bus-mismatch-warning')
+      expect(warning).toHaveTextContent('helikopterle getirmiyorsa')
+      expect(warning.textContent).not.toContain('(')
     })
     unmount3()
+    sessionStorage.clear()
 
-    // Case 4: Plausible ETA (isMismatch === false), fresh GPS, but stale stop-pass (distance >= 1800m):
-    // NO yellow ⚠️ next to dk, NO bus-mismatch-warning, ONLY concise onboard-computer note in SON GEÇİLEN DURAK!
+    // Case 4: null last_stop_passed_at hides misleading stop name, renders "Durak geçiş bilgisi yok",
+    // never triggers "Araç bilgisayarı takılmış olabilir", and prediction_type: null renders "Bilinmiyor"
     vi.mocked(api.stops.arrivals).mockResolvedValue({
       data: [
+        createMockArrival({
+          route_code: '500T',
+          destination: 'CEVİZLİBAĞ',
+          eta_minutes: 15,
+          eta_raw: '15 dk',
+          kapino: 'M-NULL',
+          lat: 41.005,
+          lon: 29.005,
+          last_seen_ts: freshIso,
+          prediction_type: null,
+          data_source: 'iett_html',
+        }),
+      ],
+      headers: new Headers(),
+    })
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'MNULL',
+        plate: null,
+        latitude: 41.005,
+        longitude: 29.005,
+        speed: 45,
+        operator: null,
+        last_seen: freshIso,
+        route_code: '500T',
+        route_variant: '500T_G_D0',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: 'YANILTICI DURAK',
+        stop_sequence: 9,
+        last_stop_name: 'YANILTICI DURAK',
+        last_stop_passed_at: null,
+        last_stop_passed_age_s: 3600,
+        last_stop_distance_m: 9000,
+      } as BusPosition,
+    ])
+    const { unmount: unmount4 } = renderPage('1234')
+    fireEvent.click((await screen.findByText('15 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Bilinmiyor')
+      expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('Durak geçiş bilgisi yok')
+      expect(screen.getByTestId('bus-telemetry-line2')).not.toHaveTextContent('YANILTICI DURAK')
+    })
+    expect(screen.queryByTestId('stop-pass-stale-note')).toBeNull()
+    unmount4()
+    sessionStorage.clear()
+
+    // Case 5: Long bridge/TEM segment (FSM Bridge 5800m & 500T TEM 13500m) suppresses false-positive stuck alert,
+    // while plausible ETA with short urban segment (450m) at 2400m triggers low-severity stuck note without ETA warning
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '500T',
+          destination: 'TUZLA',
+          eta_minutes: 18,
+          eta_raw: '18 dk',
+          kapino: 'C-TEM',
+          lat: 41.005,
+          lon: 29.005,
+          last_seen_ts: freshIso,
+          route_variant: '500T_G_D0',
+          prediction_type: 'live',
+        }),
         createMockArrival({
           route_code: '15KB',
           destination: 'KAVACIK',
@@ -839,29 +912,66 @@ describe('StopPage Announcements', () => {
       ],
       headers: new Headers(),
     })
-    vi.mocked(api.routes.buses).mockResolvedValue([
-      {
-        kapino: 'M4742',
-        plate: null,
-        latitude: 41.005,
-        longitude: 29.005,
-        speed: 20,
-        operator: null,
-        last_seen: freshIso,
-        route_code: '15KB',
-        route_variant: '15KB_G_D0',
-        route_name: null,
-        direction: null,
-        direction_letter: 'G',
-        nearest_stop: null,
-        stop_sequence: 1,
-        last_stop_name: 'TEKEL DEPOSU',
-        last_stop_passed_at: '18:33:00',
-        last_stop_passed_age_s: 600,
-        last_stop_distance_m: 2400,
-      } as BusPosition,
-    ])
+    vi.mocked(api.routes.buses).mockImplementation(async (hatKodu: string) => {
+      if (hatKodu === '500T') {
+        return [
+          {
+            kapino: 'CTEM',
+            plate: null,
+            latitude: 41.005,
+            longitude: 29.005,
+            speed: 75,
+            operator: null,
+            last_seen: freshIso,
+            route_code: '500T',
+            route_variant: '500T_G_D0',
+            route_name: null,
+            direction: null,
+            direction_letter: 'G',
+            nearest_stop: null,
+            stop_sequence: 14,
+            last_stop_name: 'KAVACIK KÖPRÜSÜ',
+            last_stop_passed_at: '18:20:00',
+            last_stop_passed_age_s: 1500,
+            last_stop_distance_m: 11000,
+            next_stop_segment_m: 13500,
+          } as BusPosition,
+        ]
+      }
+      return [
+        {
+          kapino: 'M4742',
+          plate: null,
+          latitude: 41.005,
+          longitude: 29.005,
+          speed: 20,
+          operator: null,
+          last_seen: freshIso,
+          route_code: '15KB',
+          route_variant: '15KB_G_D0',
+          route_name: null,
+          direction: null,
+          direction_letter: 'G',
+          nearest_stop: null,
+          stop_sequence: 1,
+          last_stop_name: 'TEKEL DEPOSU',
+          last_stop_passed_at: '18:33:00',
+          last_stop_passed_age_s: 600,
+          last_stop_distance_m: 2400,
+          next_stop_segment_m: 450,
+        } as BusPosition,
+      ]
+    })
     renderPage('1234')
+    // 500T across 13.5km TEM hop (11km, 25m) -> NOT stuck
+    fireEvent.click((await screen.findByText('18 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('KAVACIK KÖPRÜSÜ (#14)')
+    })
+    expect(screen.queryByTestId('stop-pass-stale-note')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
+
+    // 15KB urban hop (450m segment, 2400m past stop) -> low-severity stuck note, no ETA warning
     fireEvent.click((await screen.findByText('20 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('stop-pass-stale-note')).toHaveTextContent(
@@ -1063,5 +1173,83 @@ describe('StopPage Announcements', () => {
     } finally {
       await i18n.changeLanguage('tr')
     }
+  })
+
+  it('persists selected bus in sessionStorage without URL churn and navigates on DEPAR badge click (Madde 12 & 13)', async () => {
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY - ÜMRANİYE',
+          eta_minutes: 4,
+          eta_raw: '4 dk',
+          kapino: 'M-4742',
+          plate: '34TP4323',
+          lat: 41.091,
+          lon: 29.091,
+          route_variant: '15TY_D_D2886',
+          prediction_type: 'live',
+        }),
+      ],
+      headers: new Headers(),
+    })
+
+    function LocationSpy() {
+      const loc = useLocation()
+      return <output data-testid="loc-spy">{loc.pathname}{loc.search}</output>
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/stops/1234']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+            <Route path="/routes/:hatKodu" element={<div data-testid="route-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // Opening BusDetailSheet persists kapino in sessionStorage WITHOUT mutating URL ?bus=
+    fireEvent.click((await screen.findByText('4 dk')).closest('button')!)
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByTestId('loc-spy')).toHaveTextContent('/stops/1234')
+    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBe('M-4742')
+
+    // Clicking sheet-depar-badge closes sheet, clears saved bus, and navigates to Depar Stops URL
+    fireEvent.click(screen.getByTestId('sheet-depar-badge'))
+    expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
+    expect(screen.getByTestId('loc-spy')).toHaveTextContent(
+      '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
+    )
+    expect(sessionStorage.getItem('iett:stop-selected-bus:1234')).toBeNull()
+    unmount()
+
+    // Clicking list row DEPAR badge also navigates to Depar Stops URL (not bare /routes/15TY)
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc2}>
+        <MemoryRouter initialEntries={['/stops/1234']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/stops/:dcode" element={<StopPage />} />
+            <Route path="/routes/:hatKodu" element={<div data-testid="route-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(await screen.findByTestId('depar-badge'))
+    expect(await screen.findByTestId('route-dest')).toBeInTheDocument()
+    expect(screen.getByTestId('loc-spy')).toHaveTextContent(
+      '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
+    )
   })
 })

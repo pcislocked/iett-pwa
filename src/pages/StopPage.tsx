@@ -22,11 +22,12 @@ import BusAmenityChips from '@/components/BusAmenityChips'
 import { useRouteBuses } from '@/hooks/useFleet'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useBottomBar } from '@/hooks/useBottomBar'
-import { PINNED_STOPS_MAX, useUserPrefs } from '@/hooks/useUserPrefs'
+import { PINNED_STOPS_MAX, useUserPrefs, type ArrivalListDensity } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
 import { useGlobalNotices } from '@/hooks/useGlobalNotices'
 import { etaChipClass } from '@/utils/etaColor'
 import {
+  buildDeparStopsUrl,
   extractDeparCode,
   extractHHMM,
   extractVariantDirectionLetter,
@@ -34,6 +35,11 @@ import {
   formatRelativeAgeSeconds,
   normalizeKapino,
 } from '@/utils/etaFormat'
+import {
+  computeValidLastStopAgeSec,
+  getStopPassStaleThresholds,
+  isStopPassTelemetryStale,
+} from '@/utils/stopPassTelemetry'
 import { isGpsStale, parseGpsTimestamp, formatGpsTimestamp } from '@/utils/dateUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -447,57 +453,62 @@ function BusDetailSheet({
     }
   }, [arrival?.kapino])
 
-  const lastStopAgeSec = useMemo(() => {
-    if (!matchedRouteBus) return null
-    if (matchedRouteBus.last_stop_passed_age_s != null) {
-      return matchedRouteBus.last_stop_passed_age_s
-    }
-    if (!matchedRouteBus.last_stop_passed_at) return null
-    const parsedTs = parseGpsTimestamp(matchedRouteBus.last_stop_passed_at, openedAtMs)
-    return parsedTs ? Math.max(0, Math.floor((openedAtMs - parsedTs.getTime()) / 1000)) : null
-  }, [matchedRouteBus, openedAtMs])
-
-  const isStopPassStale = Boolean(
-    arrival &&
-      arrival.prediction_type !== 'scheduled' &&
-      !isGpsStale(arrival.last_seen_ts) &&
-      matchedRouteBus &&
-      ((matchedRouteBus.last_stop_distance_m != null && matchedRouteBus.last_stop_distance_m >= 1800) ||
-        (lastStopAgeSec != null && lastStopAgeSec >= 900)),
+  const lastStopAgeSec = useMemo(
+    () => computeValidLastStopAgeSec(matchedRouteBus, openedAtMs),
+    [matchedRouteBus, openedAtMs],
   )
 
-  const lastStopPassedValue = useMemo(() => {
-    if (!arrival) return '—'
+  const isStopPassStale = useMemo(
+    () =>
+      isStopPassTelemetryStale({
+        bus: matchedRouteBus,
+        lastStopAgeSec,
+        gpsLastSeenTs: arrival?.last_seen_ts,
+        predictionType: arrival?.prediction_type,
+      }),
+    [arrival?.last_seen_ts, arrival?.prediction_type, lastStopAgeSec, matchedRouteBus],
+  )
+
+  const lastStopPassedInfo = useMemo(() => {
+    if (!arrival) return { text: '—', isEmpty: true }
     if (arrival.prediction_type === 'scheduled') {
-      return t('stops.notDepartedYet', { defaultValue: 'Henüz ilk duraktan kalkmadı' })
-    }
-    if (matchedRouteBus && (matchedRouteBus.last_stop_passed_at || matchedRouteBus.stop_sequence != null)) {
-      const time = matchedRouteBus.last_stop_passed_at
-        ? (extractHHMM(matchedRouteBus.last_stop_passed_at) ?? matchedRouteBus.last_stop_passed_at)
-        : null
-      if (lastStopAgeSec !== null && time) {
-        const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
-        if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
-          return `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence}) · ${age} (${time})`
-        }
-        if (matchedRouteBus.stop_sequence != null) {
-          return t('stops.lastStopPassedSeqValue', {
-            seq: matchedRouteBus.stop_sequence,
-            age,
-            time,
-            defaultValue: `${matchedRouteBus.stop_sequence}. durak · ${age} (${time})`,
-          })
-        }
-        return `${age} (${time})`
-      }
-      if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
-        return `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence})`
-      }
-      if (matchedRouteBus.stop_sequence != null) {
-        return `#${matchedRouteBus.stop_sequence}`
+      return {
+        text: t('stops.notDepartedYet', { defaultValue: 'Henüz ilk duraktan kalkmadı' }),
+        isEmpty: false,
       }
     }
-    return '—'
+    if (!matchedRouteBus?.last_stop_passed_at || lastStopAgeSec === null) {
+      return {
+        text: t('stops.noStopPassData', { defaultValue: 'Durak geçiş bilgisi yok' }),
+        isEmpty: true,
+      }
+    }
+    const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? matchedRouteBus.last_stop_passed_at
+    const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
+    if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
+      return {
+        text: `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence}) · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (matchedRouteBus.last_stop_name) {
+      return {
+        text: `${matchedRouteBus.last_stop_name} · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (matchedRouteBus.stop_sequence != null) {
+      return {
+        text: t('stops.lastStopPassedSeqValue', {
+          seq: matchedRouteBus.stop_sequence,
+          age,
+          time,
+          defaultValue: `${matchedRouteBus.stop_sequence}. durak · ${age} (${time})`,
+        }),
+        isEmpty: false,
+      }
+    }
+    return { text: `${age} (${time})`, isEmpty: false }
   }, [arrival, matchedRouteBus, lastStopAgeSec, t])
 
   const predictionTypeLabel = useMemo(() => {
@@ -508,20 +519,20 @@ function BusDetailSheet({
     if (arrival.prediction_type === 'scheduled') {
       return t('stops.predictionScheduledShort', { defaultValue: 'Planlı Kalkış' })
     }
-    return '—'
+    return t('stops.predictionUnknownShort', { defaultValue: 'Bilinmiyor' })
   }, [arrival, t])
 
   const dataSourceInfo = useMemo(() => {
     if (!arrival) return { label: '—', isAmber: false }
     if (isStaleArrivals) {
       return {
-        label: t('stops.sourceStaleCache', { defaultValue: 'Bayat Önbellek' }),
+        label: t('stops.sourceStaleCache', { defaultValue: 'Önbellek' }),
         isAmber: true,
       }
     }
     if (arrival.data_source === 'iett_html') {
       return {
-        label: t('stops.sourceIettHtml', { defaultValue: 'İETT HTML' }),
+        label: t('stops.sourceIettHtml', { defaultValue: 'iett.istanbul' }),
         isAmber: false,
       }
     }
@@ -531,32 +542,36 @@ function BusDetailSheet({
       arrival.amenities != null
     ) {
       return {
-        label: t('stops.sourceNtcapi', { defaultValue: 'NTCAPI' }),
+        label: t('stops.sourceNtcapi', { defaultValue: 'Otobüsüm Nerede' }),
         isAmber: false,
       }
     }
-    return { label: '—', isAmber: false }
+    return {
+      label: t('stops.predictionUnknownShort', { defaultValue: 'Bilinmiyor' }),
+      isAmber: false,
+    }
   }, [arrival, isStaleArrivals, t])
 
   const mismatchMessage = useMemo(() => {
     if (!arrival || !isMismatch) return null
+    const base = t('stops.mathMismatchWarningDesc')
     const isLiveMission = arrival.prediction_type !== 'scheduled'
-    if (
+    const { maxAgeSec } = getStopPassStaleThresholds(matchedRouteBus?.next_stop_segment_m)
+    const isStuckForMismatch = Boolean(
       isLiveMission &&
-      ((lastStopAgeSec != null && lastStopAgeSec >= STUCK_MISSION_AGE_S) || isStopPassStale)
-    ) {
-      if (lastStopAgeSec != null && matchedRouteBus?.last_stop_passed_at) {
-        const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? '--:--'
-        const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
-        return t('stops.mismatchStuckMission', {
-          time,
-          age,
-          defaultValue: `Mesafe ve ETA uyuşmuyor · Son durak geçişi ${time} (${age}); araç bilgisayarı veya görev kaydı takılmış olabilir.`,
-        })
-      }
-      return t('stops.mismatchStuckComputerOnly', {
-        defaultValue: 'Mesafe ve ETA uyuşmuyor · Araç bilgisayarı veya görev kaydı takılmış olabilir.',
+        matchedRouteBus?.last_stop_passed_at &&
+        lastStopAgeSec != null &&
+        (isStopPassStale || lastStopAgeSec >= Math.max(STUCK_MISSION_AGE_S, maxAgeSec)),
+    )
+    if (isStuckForMismatch && matchedRouteBus?.last_stop_passed_at && lastStopAgeSec != null) {
+      const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? '--:--'
+      const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
+      const paren = t('stops.mismatchParenStuck', {
+        time,
+        age,
+        defaultValue: `Son durak geçişi ${time} · ${age}; araç bilgisayarı veya görev kaydı takılmış olabilir.`,
       })
+      return `${base} (${paren})`
     }
     const arrivalDir = extractVariantDirectionLetter(arrival.route_variant)
     const rawBusDir = matchedRouteBus?.direction_letter?.trim().toUpperCase()
@@ -572,13 +587,12 @@ function BusDetailSheet({
         matchedRouteBus.stop_sequence > arrival.stop_order + 1,
     )
     if (hasDirContradiction || hasOrderContradiction) {
-      return t('stops.mismatchWrongOrderOrDir', {
-        defaultValue: 'Mesafe ve ETA uyuşmuyor · Araç farklı yönde veya bu durağı geçmiş görünüyor.',
+      const paren = t('stops.mismatchParenWrongDirOrOrder', {
+        defaultValue: 'Araç farklı yönde veya bu durağı geçmiş görünüyor.',
       })
+      return `${base} (${paren})`
     }
-    return t('stops.mismatchGeneralized', {
-      defaultValue: 'Mesafe ve ETA uyuşmuyor · Yoğun trafik veya hatalı İETT tahmini olabilir.',
-    })
+    return base
   }, [arrival, isMismatch, isStopPassStale, lastStopAgeSec, matchedRouteBus, t])
 
   const activeAracMission = useMemo(() => {
@@ -735,12 +749,27 @@ function BusDetailSheet({
                         </p>
                       )}
                       {deparCode && (
-                        <span
-                          data-testid="sheet-depar-badge"
-                          className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0"
-                        >
-                          {t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
-                        </span>
+                        !config.isHeadless || config.interactive ? (
+                          <button
+                            type="button"
+                            data-testid="sheet-depar-badge"
+                            onClick={() => {
+                              if (!arrival.route_code || !arrival.route_variant) return
+                              onClose()
+                              navigate(href(buildDeparStopsUrl(arrival.route_code, arrival.route_variant)))
+                            }}
+                            className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 transition-colors"
+                          >
+                            {t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                          </button>
+                        ) : (
+                          <span
+                            data-testid="sheet-depar-badge"
+                            className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                          >
+                            {t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                          </span>
+                        )
                       )}
                     </div>
                   )}
@@ -798,8 +827,27 @@ function BusDetailSheet({
                       </p>
                       {rowDepar && (
                         <span
+                          role="link"
+                          tabIndex={0}
+                          data-testid="picker-depar-badge"
                           title={t('stops.deparWithCode', { code: rowDepar, defaultValue: `Depar · ${rowDepar}` })}
-                          className="shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            if (!item.route_code || !item.route_variant) return
+                            onClose()
+                            navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              e.stopPropagation()
+                              if (!item.route_code || !item.route_variant) return
+                              onClose()
+                              navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
+                            }
+                          }}
+                          className="shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
                         >
                           {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                         </span>
@@ -942,8 +990,8 @@ function BusDetailSheet({
                 </p>
                 <p
                   data-testid="bus-telemetry-source"
-                  className={`text-xs font-bold leading-snug break-words ${
-                    dataSourceInfo.isAmber ? 'text-amber-400' : 'text-text-primary'
+                  className={`text-[11px] font-medium leading-snug break-words ${
+                    dataSourceInfo.isAmber ? 'text-amber-400' : 'text-text-secondary'
                   }`}
                 >
                   {dataSourceInfo.label}
@@ -959,8 +1007,12 @@ function BusDetailSheet({
               <p className="text-[10px] text-text-muted uppercase tracking-wider">
                 {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
               </p>
-              <p className="text-xs font-bold text-text-primary leading-snug break-words">
-                {lastStopPassedValue}
+              <p
+                className={`text-xs leading-snug break-words ${
+                  lastStopPassedInfo.isEmpty ? 'text-text-secondary font-medium' : 'text-text-primary font-bold'
+                }`}
+              >
+                {lastStopPassedInfo.text}
               </p>
               {isStopPassStale && (
                 <p
@@ -1144,6 +1196,65 @@ const SPLIT_DPAD_STEP_PX = 40
 
 const globalRouteIconCache = new Map<string, L.DivIcon>()
 
+function getStopSelectedBusKey(dcode: string | undefined): string | null {
+  return dcode ? `iett:stop-selected-bus:${dcode}` : null
+}
+
+function readSavedStopBus(dcode: string | undefined): string | null {
+  const key = getStopSelectedBusKey(dcode)
+  if (!key) return null
+  try {
+    const val = sessionStorage.getItem(key)
+    return val && val.trim() ? val.trim() : null
+  } catch {
+    return null
+  }
+}
+
+function writeSavedStopBus(dcode: string | undefined, kapino: string | null): void {
+  const key = getStopSelectedBusKey(dcode)
+  if (!key) return
+  try {
+    if (kapino) sessionStorage.setItem(key, kapino)
+    else sessionStorage.removeItem(key)
+  } catch {
+    // ignore sessionStorage errors
+  }
+}
+
+const STOP_DENSITY_STYLES: Record<
+  ArrivalListDensity,
+  {
+    outer: string
+    cardGap: string
+    rowPad: string
+    badge: string
+    etaPad: string
+  }
+> = {
+  cozy: {
+    outer: 'px-4 pt-2.5 pb-4',
+    cardGap: 'mb-2.5',
+    rowPad: 'gap-3 px-3.5 py-2.5',
+    badge: 'px-2.5 py-1.5 min-w-[54px] text-xs rounded-xl',
+    etaPad: 'px-3.5 py-2.5',
+  },
+  comfortable: {
+    outer: 'px-2.5 pt-2 pb-4',
+    cardGap: 'mb-1.5',
+    rowPad: 'gap-3 px-3 py-2',
+    badge: 'px-2.5 py-1.5 min-w-[50px] text-xs rounded-xl',
+    etaPad: 'px-3 py-2',
+  },
+  compact: {
+    outer: 'px-1.5 pt-1.5 pb-3',
+    cardGap: 'mb-1',
+    rowPad: 'gap-2 px-2 py-1.5',
+    badge: 'px-2 py-1 min-w-[44px] text-[11px] rounded-lg',
+    etaPad: 'px-2 py-1.5',
+  },
+}
+
 export default function StopPage() {
   const { t } = useTranslation()
   const { rules: routeRules } = useRouteRules()
@@ -1162,9 +1273,9 @@ export default function StopPage() {
   })
   const { dcode } = useParams<{ dcode: string }>()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const busQueryParam = searchParams.get('bus')
-  const pendingRestoreBusRef = useRef<string | null>(busQueryParam)
+  const pendingRestoreBusRef = useRef<string | null>(busQueryParam || readSavedStopBus(dcode))
   const lastRestoreDcodeRef = useRef<string | undefined>(dcode)
   const [activeRoutes, setActiveRoutes] = useState<Set<string>>(
     () => new Set(embedConfig.routes ?? []),
@@ -1190,10 +1301,15 @@ export default function StopPage() {
   }, [])
 
   const useHamburgerHeader = !isKiosk && (isCompactViewport || windowWidth < 420)
-  const isCompactList =
-    embedConfig.density !== null
-      ? embedConfig.density === 'compact'
-      : !isKiosk && prefs.arrivalListDensity === 'compact'
+  const listDensity: ArrivalListDensity = kioskLocked
+    ? 'compact'
+    : embedConfig.density !== null
+      ? embedConfig.density
+      : isKiosk
+        ? 'comfortable'
+        : prefs.arrivalListDensity
+  const isCompactList = listDensity === 'compact'
+  const densityStyles = STOP_DENSITY_STYLES[listDensity]
   const showHeader = embedConfig.header !== null ? embedConfig.header : true
   const showAnnouncementsCard = embedConfig.announcements !== null ? embedConfig.announcements : true
   const showTimebarStrip =
@@ -1250,47 +1366,37 @@ export default function StopPage() {
     }
   }, [actionsMenuOpen])
 
-  const syncBusSearchParam = useCallback(
+  const persistSelectedBus = useCallback(
     (kapino: string | null) => {
       if (isKiosk) return
-      setSearchParams(
-        (prev) => {
-          const current = prev.get('bus')
-          if ((current ?? null) === kapino) return prev
-          const next = new URLSearchParams(prev)
-          if (kapino) next.set('bus', kapino)
-          else next.delete('bus')
-          return next
-        },
-        { replace: true },
-      )
+      writeSavedStopBus(dcode, kapino)
     },
-    [isKiosk, setSearchParams],
+    [dcode, isKiosk],
   )
 
   const handleCloseBusSheet = useCallback(() => {
     pendingRestoreBusRef.current = null
     setSelectedArrival(null)
     setPickerArrivals(null)
-    syncBusSearchParam(null)
-  }, [syncBusSearchParam])
+    persistSelectedBus(null)
+  }, [persistSelectedBus])
   const handleSelectSingleArrival = useCallback(
     (a: Arrival) => {
       pendingRestoreBusRef.current = null
       setPickerArrivals(null)
       setSelectedArrival(a)
-      syncBusSearchParam(a.kapino ?? null)
+      persistSelectedBus(a.kapino ?? null)
     },
-    [syncBusSearchParam],
+    [persistSelectedBus],
   )
   const handleSelectClusterArrivals = useCallback(
     (cluster: Arrival[]) => {
       pendingRestoreBusRef.current = null
       setSelectedArrival(null)
       setPickerArrivals(cluster)
-      syncBusSearchParam(null)
+      persistSelectedBus(null)
     },
-    [syncBusSearchParam],
+    [persistSelectedBus],
   )
 
   // Android-style pixel split-screen state (minimum usable pane sizes + collapse thresholds)
@@ -1578,11 +1684,11 @@ export default function StopPage() {
     embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : defaultRefreshMs,
   )
 
-  // Restore open BusDetailSheet once on mount/stop load when returning from /arac/bus/:kapino (?bus=<kapino>)
+  // Restore open BusDetailSheet once on mount/stop load when returning from /arac/bus/:kapino (sessionStorage or deep-link ?bus=)
   useEffect(() => {
     if (lastRestoreDcodeRef.current !== dcode) {
       lastRestoreDcodeRef.current = dcode
-      pendingRestoreBusRef.current = busQueryParam
+      pendingRestoreBusRef.current = busQueryParam || readSavedStopBus(dcode)
     }
     const busToRestore = pendingRestoreBusRef.current
     if (isKiosk || !busToRestore || selectedArrival || !arrivals?.length) return
@@ -2397,7 +2503,7 @@ export default function StopPage() {
         {/* Arrivals — visible in split and list-only modes */}
         {effectivePaneMode !== 'map-only' && (() => {
           const arrivalsContent = (
-            <div className={isCompactList ? 'px-1.5 pt-1.5 pb-3' : 'px-2.5 pt-2 pb-4'}>
+            <div data-testid="stop-arrivals-list" data-density={listDensity} className={densityStyles.outer}>
           {/* Announcements Section */}
           {showAnnouncementsCard && (
           <div className="mb-2 space-y-2">
@@ -2610,22 +2716,16 @@ export default function StopPage() {
                   exit={{ opacity: 0, scale: 0.95 }}
                   transition={{ duration: 0.2 }}
                   key={`${a.route_code}-${a.destination}-${a.kapino || a.eta_raw || i}`}
-                  className={`${isCompactList ? 'mb-1' : 'mb-2'} shrink-0 card flex items-stretch gap-0 p-0 overflow-hidden hover:border-slate-500 transition-colors`}
+                  className={`${densityStyles.cardGap} shrink-0 card flex items-stretch gap-0 p-0 overflow-hidden hover:border-slate-500 transition-colors`}
                 >
                   {/* LEFT half — navigate to route page */}
                   {isKiosk ? (
                     <div
-                      className={`flex items-center flex-1 min-w-0 ${
-                        isCompactList ? 'gap-2 py-1.5 px-2' : 'gap-3 py-2 px-3'
-                      }`}
+                      className={`flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}
                     >
                       <div
                         style={{ backgroundColor: routeColor }}
-                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${
-                          isCompactList
-                            ? 'text-[11px] rounded-lg px-1.5 py-1 min-w-[42px]'
-                            : 'text-xs rounded-xl px-2.5 py-1.5 min-w-[50px]'
-                        }`}
+                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${densityStyles.badge}`}
                       >
                         {a.route_code}
                       </div>
@@ -2680,17 +2780,11 @@ export default function StopPage() {
                   ) : (
                     <Link
                       to={href(`/routes/${encodeURIComponent(a.route_code)}`)}
-                      className={`flex items-center flex-1 min-w-0 ${
-                        isCompactList ? 'gap-2 py-1.5 px-2' : 'gap-3 py-2 px-3'
-                      }`}
+                      className={`flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}
                     >
                       <div
                         style={{ backgroundColor: routeColor }}
-                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${
-                          isCompactList
-                            ? 'text-[11px] rounded-lg px-1.5 py-1 min-w-[42px]'
-                            : 'text-xs rounded-xl px-2.5 py-1.5 min-w-[50px]'
-                        }`}
+                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${densityStyles.badge}`}
                       >
                         {a.route_code}
                       </div>
@@ -2701,9 +2795,27 @@ export default function StopPage() {
                           </p>
                           {!hasVehicle && deparCode && (
                             <span
+                              role="link"
+                              tabIndex={0}
                               data-testid="depar-badge"
                               title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
-                              className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                              onClick={(e) => {
+                                e.preventDefault()
+                                e.stopPropagation()
+                                if (a.route_code && a.route_variant) {
+                                  navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  if (a.route_code && a.route_variant) {
+                                    navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                                  }
+                                }
+                              }}
+                              className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                             >
                               {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                             </span>
@@ -2731,9 +2843,27 @@ export default function StopPage() {
                             </p>
                             {deparCode && (
                               <span
+                                role="link"
+                                tabIndex={0}
                                 data-testid="depar-badge"
                                 title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
-                                className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                                onClick={(e) => {
+                                  e.preventDefault()
+                                  e.stopPropagation()
+                                  if (a.route_code && a.route_variant) {
+                                    navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                                  }
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    if (a.route_code && a.route_variant) {
+                                      navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                                    }
+                                  }
+                                }}
+                                className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
                               >
                                 {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
                               </span>
@@ -2751,9 +2881,7 @@ export default function StopPage() {
                   {kioskLocked ? (
                     <div
                       data-testid="kiosk-eta-cell"
-                      className={`shrink-0 flex items-center justify-center ${
-                        isCompactList ? 'px-2 py-1.5' : 'px-3 py-2'
-                      }`}
+                      className={`shrink-0 flex items-center justify-center ${densityStyles.etaPad}`}
                     >
                       <EtaChip
                         compact={isCompactList}
@@ -2768,9 +2896,7 @@ export default function StopPage() {
                         triggerHaptic('light', prefs.hapticFeedback)
                         handleSelectSingleArrival(a)
                       }}
-                      className={`shrink-0 flex items-center justify-center hover:bg-surface-muted/50 transition-colors ${
-                        isCompactList ? 'px-2 py-1.5' : 'px-3 py-2'
-                      }`}
+                      className={`shrink-0 flex items-center justify-center hover:bg-surface-muted/50 transition-colors ${densityStyles.etaPad}`}
                     >
                       <EtaChip
                         compact={isCompactList}
@@ -2913,12 +3039,12 @@ export default function StopPage() {
               onSelectFromPicker={(a) => {
                 pendingRestoreBusRef.current = null
                 setSelectedArrival(a)
-                syncBusSearchParam(a.kapino ?? null)
+                persistSelectedBus(a.kapino ?? null)
               }}
               onBackToPicker={() => {
                 pendingRestoreBusRef.current = null
                 setSelectedArrival(null)
-                syncBusSearchParam(null)
+                persistSelectedBus(null)
               }}
               onClose={handleCloseBusSheet}
             />

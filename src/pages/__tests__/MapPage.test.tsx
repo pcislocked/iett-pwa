@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import MapPage from '@/pages/MapPage'
 import { api, type BusPosition } from '@/api/client'
@@ -421,5 +421,94 @@ describe('MapPage', () => {
 
     fireEvent.click(screen.getByTestId('map-bus-minimize-btn'))
     expect(await screen.findByTestId('map-bus-profile-missions')).toBeInTheDocument()
+    // Null last_stop_passed_at hides misleading nearest_stop ('BEŞİKTAŞ') and shows 'Durak geçiş bilgisi yok'
+    const lastStopBox = screen.getByTestId('map-bus-last-stop')
+    expect(lastStopBox).toHaveTextContent('Durak geçiş bilgisi yok')
+    expect(lastStopBox).not.toHaveTextContent('BEŞİKTAŞ')
+    expect(screen.queryByTestId('map-stop-pass-stale-note')).toBeNull()
+  })
+
+  it('persists selectedKapino in iett:map-view-state without URL churn and navigates on DEPAR badge click (Madde 12 & 13)', async () => {
+    const freshTs = new Date(Date.now() - 30_000).toISOString()
+    vi.mocked(api.fleet.all).mockResolvedValue([
+      {
+        kapino: 'M-500',
+        plate: '34 HO 500',
+        latitude: 41.04,
+        longitude: 29.01,
+        speed: 35,
+        operator: null,
+        last_seen: freshTs,
+        route_code: '15TY',
+        route_variant: '15TY_D_D2886',
+        route_name: 'TOKATKÖY - ÜMRANİYE',
+        direction: 'ÜMRANİYE',
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 5,
+        last_stop_passed_at: '13:04:00',
+        last_stop_passed_age_s: 120,
+        last_stop_name: 'KAVACIK',
+      },
+    ])
+    vi.mocked(api.fleet.detail).mockResolvedValue({
+      kapino: 'M-500',
+      plate: '34 HO 500',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 35,
+      operator: null,
+      last_seen: freshTs,
+      route_code: '15TY',
+      route_variant: '15TY_D_D2886',
+      route_name: 'TOKATKÖY - ÜMRANİYE',
+      direction: 'ÜMRANİYE',
+      direction_letter: 'D',
+      nearest_stop: null,
+      stop_sequence: 5,
+      last_stop_passed_at: '13:04:00',
+      last_stop_passed_age_s: 120,
+      last_stop_name: 'KAVACIK',
+      resolved_route_code: '15TY',
+      route_is_live: true,
+      route_stops: [],
+    })
+
+    function LocationSpy() {
+      const loc = useLocation()
+      return <output data-testid="map-loc-spy">{loc.pathname}{loc.search}</output>
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/map']}>
+          <LocationSpy />
+          <Routes>
+            <Route path="/map" element={<MapPage />} />
+            <Route path="/routes/:hatKodu" element={<div data-testid="map-route-dest" />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => {
+      expect(lastOnBusClick).toBeTruthy()
+    })
+    lastOnBusClick?.('M-500')
+
+    expect(await screen.findByTestId('map-bus-card')).toBeInTheDocument()
+    // Zero URL churn on bus click
+    expect(screen.getByTestId('map-loc-spy')).toHaveTextContent('/map')
+    const saved = JSON.parse(sessionStorage.getItem('iett:map-view-state') || '{}')
+    expect(saved.selectedKapino).toBe('M-500')
+    expect(screen.getByTestId('map-bus-last-stop')).toHaveTextContent('KAVACIK (#5)')
+
+    // Clicking DEPAR navigates to RoutePage Stops tab for that Depar variant
+    fireEvent.click(screen.getByTestId('map-depar-badge'))
+    expect(await screen.findByTestId('map-route-dest')).toBeInTheDocument()
+    expect(screen.getByTestId('map-loc-spy')).toHaveTextContent(
+      '/routes/15TY?tab=stops&variant=15TY_D_D2886&dir=D',
+    )
   })
 })

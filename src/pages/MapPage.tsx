@@ -32,11 +32,13 @@ import { formatGpsTimestamp, isGpsStale, parseGpsTimestamp } from '@/utils/dateU
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
-import { extractDeparCode } from '@/utils/etaFormat'
+import { buildDeparStopsUrl, extractDeparCode, extractHHMM, formatRelativeAgeSeconds } from '@/utils/etaFormat'
+import { computeValidLastStopAgeSec, isStopPassTelemetryStale } from '@/utils/stopPassTelemetry'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import { DpadMapController } from '@/components/DpadMapController'
 
-const MAP_VIEW_STATE_KEY = 'iett-map-view-state'
+const MAP_VIEW_STATE_KEY = 'iett:map-view-state'
+const LEGACY_MAP_VIEW_STATE_KEY = 'iett-map-view-state'
 
 interface SavedMapViewState {
   lat: number
@@ -45,11 +47,12 @@ interface SavedMapViewState {
   selectedRoutes: string[]
   selectedStops: { dcode: string; name: string }[]
   fleetVisible: boolean
+  selectedKapino: string | null
 }
 
 function loadSavedMapViewState(): SavedMapViewState | null {
   try {
-    const raw = sessionStorage.getItem(MAP_VIEW_STATE_KEY)
+    const raw = sessionStorage.getItem(MAP_VIEW_STATE_KEY) ?? sessionStorage.getItem(LEGACY_MAP_VIEW_STATE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<SavedMapViewState>
     if (!parsed || typeof parsed !== 'object') return null
@@ -66,7 +69,11 @@ function loadSavedMapViewState(): SavedMapViewState | null {
         )
       : []
     const fleetVisible = typeof parsed.fleetVisible === 'boolean' ? parsed.fleetVisible : true
-    return { lat, lon, zoom, selectedRoutes, selectedStops, fleetVisible }
+    const selectedKapino =
+      typeof parsed.selectedKapino === 'string' && parsed.selectedKapino.trim()
+        ? parsed.selectedKapino.trim()
+        : null
+    return { lat, lon, zoom, selectedRoutes, selectedStops, fleetVisible, selectedKapino }
   } catch {
     return null
   }
@@ -213,7 +220,7 @@ const pulseStopIcon = L.divIcon({
 export default function MapPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const mapRef = useRef<L.Map | null>(null)
   const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
@@ -231,7 +238,8 @@ export default function MapPage() {
     [],
   )
   const initialZoom = initialSavedView?.zoom ?? 11
-  const restoredBusOnMountRef = useRef<string | null>(searchParams.get('bus'))
+  const initialBus = searchParams.get('bus') ?? initialSavedView?.selectedKapino ?? null
+  const restoredBusOnMountRef = useRef<string | null>(initialBus)
 
   // State
 
@@ -242,7 +250,7 @@ export default function MapPage() {
     () => initialSavedView?.selectedStops ?? [],
   )
 
-  const [selectedKapino, setSelectedKapino] = useState<string | null>(() => searchParams.get('bus'))
+  const [selectedKapino, setSelectedKapino] = useState<string | null>(() => initialBus)
   const [busCardMinimized, setBusCardMinimized] = useState(false)
   const [selectedStop, setSelectedStop] = useState<NearbyStop | null>(null)
   const [pickerEntities, setPickerEntities] = useState<{ buses: BusPosition[]; stops: NearbyStop[] } | null>(null)
@@ -255,27 +263,12 @@ export default function MapPage() {
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
 
-  // Sync selectedKapino with URL ?bus=<kapino> using replace so back-navigation restores selection
-  useEffect(() => {
-    const currentParam = searchParams.get('bus')
-    if ((currentParam ?? null) === selectedKapino) return
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        if (selectedKapino) next.set('bus', selectedKapino)
-        else next.delete('bus')
-        return next
-      },
-      { replace: true },
-    )
-  }, [selectedKapino, searchParams, setSearchParams])
-
   // Expand card whenever a new bus is selected
   useEffect(() => {
     setBusCardMinimized(false)
   }, [selectedKapino])
 
-  // Persist viewport + active filters in sessionStorage
+  // Persist viewport + active filters + selectedKapino in sessionStorage (zero URL churn)
   useEffect(() => {
     saveMapViewState({
       lat: mapCenter?.lat ?? initialCenter[0],
@@ -284,8 +277,9 @@ export default function MapPage() {
       selectedRoutes,
       selectedStops,
       fleetVisible,
+      selectedKapino,
     })
-  }, [mapCenter, mapZoom, selectedRoutes, selectedStops, fleetVisible, initialCenter])
+  }, [mapCenter, mapZoom, selectedRoutes, selectedStops, fleetVisible, selectedKapino, initialCenter])
 
   useEffect(() => {
     return () => {
@@ -709,6 +703,56 @@ export default function MapPage() {
     return missions.find((m) => m.state !== 'T') ?? missions[0]
   }, [selectedAracMissions])
 
+  const mapLastStopAgeSec = useMemo(
+    () => computeValidLastStopAgeSec(mergedDetail),
+    [mergedDetail],
+  )
+
+  const mapIsStopPassStale = useMemo(
+    () =>
+      isStopPassTelemetryStale({
+        bus: mergedDetail,
+        lastStopAgeSec: mapLastStopAgeSec,
+        gpsLastSeenTs: mergedDetail?.last_seen,
+      }),
+    [mergedDetail, mapLastStopAgeSec],
+  )
+
+  const mapLastStopInfo = useMemo(() => {
+    if (!mergedDetail?.last_stop_passed_at || mapLastStopAgeSec === null) {
+      return {
+        text: t('stops.noStopPassData', { defaultValue: 'Durak geçiş bilgisi yok' }),
+        isEmpty: true,
+      }
+    }
+    const time = extractHHMM(mergedDetail.last_stop_passed_at) ?? mergedDetail.last_stop_passed_at
+    const age = formatRelativeAgeSeconds(mapLastStopAgeSec, t)
+    if (mergedDetail.last_stop_name && mergedDetail.stop_sequence != null) {
+      return {
+        text: `${mergedDetail.last_stop_name} (#${mergedDetail.stop_sequence}) · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (mergedDetail.last_stop_name) {
+      return {
+        text: `${mergedDetail.last_stop_name} · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (mergedDetail.stop_sequence != null) {
+      return {
+        text: t('stops.lastStopPassedSeqValue', {
+          seq: mergedDetail.stop_sequence,
+          age,
+          time,
+          defaultValue: `${mergedDetail.stop_sequence}. durak · ${age} (${time})`,
+        }),
+        isEmpty: false,
+      }
+    }
+    return { text: `${age} (${time})`, isEmpty: false }
+  }, [mergedDetail, mapLastStopAgeSec, t])
+
   return (
     <div className="relative flex flex-col overflow-hidden h-full bg-[#1e1e1e]">
       {isFleetStale && (
@@ -934,12 +978,19 @@ export default function MapPage() {
                         {[formatPlate(mergedDetail?.plate), selectedKapino].filter(Boolean).join('  ·  ')}
                       </p>
                       {mapCardDeparCode && (
-                        <span
+                        <button
+                          type="button"
                           data-testid="map-depar-badge"
-                          className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                          disabled={!(mergedDetail?.resolved_route_code || mergedDetail?.route_code)}
+                          onClick={() => {
+                            const rc = mergedDetail?.resolved_route_code || mergedDetail?.route_code
+                            if (!rc || !mergedDetail?.route_variant) return
+                            navigate(buildDeparStopsUrl(rc, mergedDetail.route_variant, mergedDetail.direction_letter))
+                          }}
+                          className="inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer disabled:cursor-default text-amber-500 dark:text-amber-400 border border-amber-500/30 shrink-0 transition-colors"
                         >
                           {t('stops.deparWithCode', { code: mapCardDeparCode, defaultValue: `Depar · ${mapCardDeparCode}` })}
-                        </span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -1016,9 +1067,9 @@ export default function MapPage() {
                         <p className="text-[10px] text-text-muted uppercase tracking-wider">
                           {t('stops.dataSourceLabel', { defaultValue: 'Veri Kaynağı' })}
                         </p>
-                        <p className={`text-xs font-bold leading-snug ${isFleetStale ? 'text-amber-400' : 'text-text-primary'}`}>
+                        <p className={`text-[11px] font-medium leading-snug break-words ${isFleetStale ? 'text-amber-400' : 'text-text-secondary'}`}>
                           {isFleetStale
-                            ? t('stops.sourceStaleCache', { defaultValue: 'Bayat Önbellek' })
+                            ? t('stops.sourceStaleCache', { defaultValue: 'Önbellek' })
                             : t('map.sourceFleetLive', { defaultValue: 'Canlı Filo' })}
                         </p>
                       </>
@@ -1026,12 +1077,35 @@ export default function MapPage() {
                   </div>
                 </div>
 
-                {/* Operator / Vehicle Model & Last Stop / Mission Summary */}
+                {/* Full-width SON GEÇİLEN DURAK cell (parity with StopPage; hides misleading stop name when last_stop_passed_at is null) */}
+                <div
+                  data-testid="map-bus-last-stop"
+                  className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-0.5 break-words"
+                >
+                  <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                    {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
+                  </p>
+                  <p
+                    className={`text-xs leading-snug break-words ${
+                      mapLastStopInfo.isEmpty ? 'text-text-secondary font-medium' : 'text-text-primary font-bold'
+                    }`}
+                  >
+                    {mapLastStopInfo.text}
+                  </p>
+                  {mapIsStopPassStale && (
+                    <p
+                      data-testid="map-stop-pass-stale-note"
+                      className="text-[11px] text-amber-500 dark:text-amber-400 font-medium leading-snug break-words"
+                    >
+                      {t('stops.onboardComputerStuckNote', { defaultValue: 'Araç bilgisayarı takılmış olabilir' })}
+                    </p>
+                  )}
+                </div>
+
+                {/* Operator / Vehicle Model & Mission Summary */}
                 {(mergedDetail?.operator_name ||
                   mergedDetail?.operator ||
                   mergedDetail?.vehicle_brand ||
-                  mergedDetail?.last_stop_name ||
-                  mergedDetail?.nearest_stop ||
                   selectedAracMissions?.summary) && (
                   <div
                     data-testid="map-bus-profile-missions"
@@ -1047,25 +1121,18 @@ export default function MapPage() {
                           .join(' · ')}
                       </p>
                     )}
-                    {(mergedDetail?.last_stop_name || mergedDetail?.nearest_stop || selectedAracMissions?.summary) && (
+                    {selectedAracMissions?.summary && (
                       <div className="flex flex-col items-center gap-0.5">
                         <p className="text-[10px] text-text-muted uppercase tracking-wider">
                           {t('map.lastStopAndMission', { defaultValue: 'Son Durak / Görev Özeti' })}
                         </p>
                         <p className="text-xs font-semibold text-text-primary leading-snug break-words">
                           {[
-                            mergedDetail?.last_stop_name
-                              ? mergedDetail.stop_sequence != null
-                                ? `${mergedDetail.last_stop_name} (#${mergedDetail.stop_sequence})`
-                                : mergedDetail.last_stop_name
-                              : mergedDetail?.nearest_stop || null,
-                            selectedAracMissions?.summary
-                              ? t('arac.missionsSummary', {
-                                  count: selectedAracMissions.summary.mission_count,
-                                  completed: selectedAracMissions.summary.completed_count,
-                                  defaultValue: `${selectedAracMissions.summary.mission_count} sefer, ${selectedAracMissions.summary.completed_count} tamamlandı`,
-                                })
-                              : null,
+                            t('arac.missionsSummary', {
+                              count: selectedAracMissions.summary.mission_count,
+                              completed: selectedAracMissions.summary.completed_count,
+                              defaultValue: `${selectedAracMissions.summary.mission_count} sefer, ${selectedAracMissions.summary.completed_count} tamamlandı`,
+                            }),
                             activeAracMission?.departure_time
                               ? t('map.activeMissionDeparture', {
                                   time: activeAracMission.departure_time,
