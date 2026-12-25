@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { ApiHttpError, type CacheInfo } from '@/api/client'
@@ -98,13 +98,26 @@ function isRateLimitError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { status?: number }).status === 429
 }
 
+function isAbortError(error: unknown): boolean {
+  if (error instanceof Error && error.name === 'AbortError') return true
+  return typeof error === 'object' && error !== null && (error as { name?: string }).name === 'AbortError'
+}
+
 export default function CacheInfoSection({ cacheInfo, onRefresh }: CacheInfoSectionProps) {
   const { t } = useTranslation()
+  const mountedRef = useRef(true)
   const [refreshing, setRefreshing] = useState(false)
   const [cooldownSec, setCooldownSec] = useState(() =>
     Math.max(0, Math.ceil(cacheInfo.refresh_cooldown_remaining_s ?? 0)),
   )
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'warn' | 'error'; message: string } | null>(null)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     setCooldownSec(Math.max(0, Math.ceil(cacheInfo.refresh_cooldown_remaining_s ?? 0)))
@@ -139,6 +152,7 @@ export default function CacheInfoSection({ cacheInfo, onRefresh }: CacheInfoSect
     setFeedback(null)
     try {
       const updated = await onRefresh()
+      if (!mountedRef.current) return
       if (updated) {
         setCooldownSec(Math.max(0, Math.ceil(updated.refresh_cooldown_remaining_s ?? 0)))
       }
@@ -147,6 +161,7 @@ export default function CacheInfoSection({ cacheInfo, onRefresh }: CacheInfoSect
         message: t('cache.refreshedOk', { defaultValue: '✓ Önbellek güncellendi' }),
       })
     } catch (error) {
+      if (!mountedRef.current || isAbortError(error)) return
       if (isRateLimitError(error)) {
         const retrySec = extractRetryAfterSeconds(error) ?? 60
         setCooldownSec(retrySec)
@@ -164,7 +179,9 @@ export default function CacheInfoSection({ cacheInfo, onRefresh }: CacheInfoSect
         })
       }
     } finally {
-      setRefreshing(false)
+      if (mountedRef.current) {
+        setRefreshing(false)
+      }
     }
   }
 

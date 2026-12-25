@@ -185,8 +185,11 @@ const EMPTY_STATE: HydratedBundleState = {
 }
 
 function normalizeHydratedAmenities(raw: unknown): Amenities | null {
-  if (!raw || typeof raw !== 'object') return null
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const a = raw as Record<string, unknown>
+  const knownKeys = ['usb', 'wifi', 'ac', 'accessible', 'bicycle'] as const
+  const hasAnyValidField = knownKeys.some((k) => typeof a[k] === 'boolean')
+  if (!hasAnyValidField) return null
   return {
     usb: typeof a.usb === 'boolean' ? a.usb : (a.usb === null ? null : undefined),
     wifi: typeof a.wifi === 'boolean' ? a.wifi : (a.wifi === null ? null : undefined),

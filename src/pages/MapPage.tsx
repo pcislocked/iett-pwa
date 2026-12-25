@@ -368,21 +368,30 @@ export default function MapPage() {
     const nowMs = Date.now()
     const STALE_FLEET_GHOST_THRESHOLD_MS = 900_000 // 15 minutes
 
+    const parseSeenMs = (lastSeen: string | null | undefined): number | null => {
+      if (!lastSeen) return null
+      const parsed = parseGpsTimestamp(lastSeen, nowMs) ?? parseIsoDate(lastSeen)
+      return parsed ? parsed.getTime() : null
+    }
+
     if (fleetVisible && fleet) {
       for (const b of fleet) {
-        if (filterGhosts) {
-          const seenAt = parseGpsTimestamp(b.last_seen, nowMs) ?? parseIsoDate(b.last_seen)
-          if (!seenAt || nowMs - seenAt.getTime() > STALE_FLEET_GHOST_THRESHOLD_MS) {
-            continue
-          }
+        const seenMs = parseSeenMs(b.last_seen)
+        if (filterGhosts && (seenMs === null || nowMs - seenMs > STALE_FLEET_GHOST_THRESHOLD_MS)) {
+          continue
         }
         map.set(b.kapino, b)
       }
     }
     for (const buses of routeBusMap.values()) {
       for (const b of buses) {
+        const seenMs = parseSeenMs(b.last_seen)
+        if (filterGhosts && (seenMs === null || nowMs - seenMs > STALE_FLEET_GHOST_THRESHOLD_MS)) {
+          continue
+        }
         const existing = map.get(b.kapino)
-        if (!existing || (parseIsoDate(b.last_seen)?.getTime() ?? 0) > (parseIsoDate(existing.last_seen)?.getTime() ?? 0)) {
+        const existingMs = existing ? (parseSeenMs(existing.last_seen) ?? 0) : -1
+        if (!existing || (seenMs ?? 0) > existingMs) {
           map.set(b.kapino, b)
         }
       }

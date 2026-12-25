@@ -27,6 +27,14 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const refreshAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort()
+      refreshAbortRef.current = null
+    }
+  }, [hatKodu, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -103,19 +111,33 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
   }, [isOpen, onClose])
 
   const handleForceRefresh = async (): Promise<CacheInfo | null> => {
-    const res = await api.routes.refreshCache(hatKodu)
+    const targetCode = hatKodu
+    refreshAbortRef.current?.abort()
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+
+    const res = await api.routes.refreshCache(targetCode, { signal: controller.signal })
     const nextCacheInfo = res.cache_info ?? null
-    setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
-    await purgeSwApiCacheForEntity('route', hatKodu)
+    const isStillActive = () => !controller.signal.aborted
+
+    if (isStillActive()) {
+      setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    }
+    await purgeSwApiCacheForEntity('route', targetCode)
     if (queryClient) {
-      await invalidateRouteQueries(queryClient, hatKodu)
+      await invalidateRouteQueries(queryClient, targetCode)
+    }
+    if (!isStillActive()) {
+      return nextCacheInfo
     }
     try {
-      const freshInfo = await api.routes.info(hatKodu)
-      queryClient?.setQueryData(['routeInfo', hatKodu], freshInfo)
-      setData(freshInfo)
+      const freshInfo = await api.routes.info(targetCode, { signal: controller.signal })
+      queryClient?.setQueryData(['routeInfo', targetCode], freshInfo)
+      if (isStillActive()) {
+        setData(freshInfo)
+      }
     } catch {
-      // Keep updated cache_info even if info re-fetch fails
+      // Keep updated cache_info even if info re-fetch fails or aborts
     }
     return nextCacheInfo
   }
@@ -188,7 +210,7 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
               </>
             )}
             {data.cache_info && (
-              <CacheInfoSection cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
+              <CacheInfoSection key={hatKodu} cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
             )}
           </div>
         ) : (

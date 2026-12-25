@@ -269,6 +269,17 @@ describe('Declarative Route Rules Engine', () => {
         G: { stopName: 'ESKİ DURAK', tagKind: 'direction' },
       })
       expect(tabs.G).toEqual({ stopName: 'KADIKÖY RİHTIM', tagKind: 'departure' })
+
+      // Colliding override on a 2-direction tab bar is rejected to preserve disjoint terminal invariant
+      const baseDisjoint = {
+        G: { stopName: 'KADIKÖY RİHTIM', tagKind: 'departure' as const },
+        D: { stopName: 'BOSTANCI', tagKind: 'departure' as const },
+      }
+      const collidingSingle: RouteRule = {
+        mode: 'standard',
+        directionTabOverrides: { D: { stopName: 'kadıköy rihtım', tagKind: 'departure' } },
+      }
+      expect(applyDirectionTabOverrides(collidingSingle, baseDisjoint)).toEqual(baseDisjoint)
     })
 
     it('VariantSelect hides ghostVariants & hideDirections and promotes primaryVariantByDirection first', () => {

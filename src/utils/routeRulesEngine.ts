@@ -791,12 +791,23 @@ export function applyDirectionTabOverrides(
 ): Record<string, DirectionTabLabel> {
   if (!rule?.directionTabOverrides) return labels
   const next: Record<string, DirectionTabLabel> = { ...labels }
+  const overriddenDirs = new Set<string>()
   for (const [dir, override] of Object.entries(rule.directionTabOverrides)) {
     const existing = next[dir]
     if (!existing) continue
+    overriddenDirs.add(dir)
     next[dir] = {
       stopName: override.stopName,
       tagKind: override.tagKind !== undefined ? override.tagKind : existing.tagKind,
+    }
+  }
+  const keys = Object.keys(next)
+  if (keys.length === 2 && overriddenDirs.size > 0) {
+    const [d1, d2] = keys
+    const norm1 = next[d1].stopName.trim().toLocaleUpperCase('tr-TR')
+    const norm2 = next[d2].stopName.trim().toLocaleUpperCase('tr-TR')
+    if (norm1 && norm1 === norm2) {
+      return labels
     }
   }
   return next

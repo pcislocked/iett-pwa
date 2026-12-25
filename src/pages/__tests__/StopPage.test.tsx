@@ -775,13 +775,71 @@ describe('StopPage Announcements', () => {
 
     // Case 3: Generalized fallback (active bus, matching direction, not past stop)
     vi.mocked(api.routes.buses).mockResolvedValue([])
-    renderPage('1234')
+    const { unmount: unmount3 } = renderPage('1234')
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
         'Mesafe ve varış süresi uyuşmuyor',
       )
     })
+    unmount3()
+
+    // Case 4: Plausible straight-line ETA (no physics mismatch), yet stuck mission >=45m still warns
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15KB',
+          destination: 'KAVACIK',
+          eta_minutes: 20,
+          eta_raw: '20 dk',
+          kapino: 'M-4742',
+          lat: 41.005,
+          lon: 29.005,
+          route_variant: '15KB_G_D0',
+          prediction_type: 'live',
+        }),
+        createMockArrival({
+          route_code: '14M',
+          destination: 'KADIKÖY',
+          eta_minutes: 10,
+          eta_raw: '10 dk',
+          kapino: 'C-NAN',
+          lat: Number.NaN,
+          lon: Number.NaN,
+        }),
+      ],
+      headers: new Headers(),
+    })
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'M4742',
+        plate: null,
+        latitude: 41.005,
+        longitude: 29.005,
+        speed: 0,
+        operator: null,
+        last_seen: '',
+        route_code: '15KB',
+        route_variant: '15KB_G_D0',
+        route_name: null,
+        direction: null,
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 3,
+        last_stop_passed_at: '08:15:00',
+        last_stop_passed_age_s: 4200,
+      } as BusPosition,
+    ])
+    renderPage('1234')
+    fireEvent.click((await screen.findByText('20 dk')).closest('button')!)
+    await waitFor(() => {
+      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
+        'Görev kaydı güncellenmemiş görünüyor',
+      )
+    })
+    expect(
+      screen.getAllByTestId('mock-map-marker').some((m) => m.getAttribute('data-pos')?.includes('NaN')),
+    ).toBe(false)
   })
 
   it('opens multi-bus picker mode when overlapping map bus markers are within <= 22px and transitions to single bus detail', async () => {

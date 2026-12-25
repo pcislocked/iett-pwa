@@ -82,6 +82,33 @@ describe('routeDirectionLabels', () => {
     expect(labels.D.stopName).not.toBe(labels.G.stopName)
     expect(labels.D.tagKind).toBe('departure')
   })
+
+  it('repairs terminal collisions even when one direction falls back to a null-tag metadata label', () => {
+    const metadata: RouteMetadata[] = [
+      {
+        hat_kodu: '99X',
+        variant_code: '99X_G_G0',
+        direction: 0,
+        direction_name: 'KADIKÖY - ÜSKÜDAR',
+        full_name: 'KADIKÖY - ÜSKÜDAR',
+        depar_no: 0,
+      },
+      {
+        hat_kodu: '99X',
+        variant_code: '99X_D_D0',
+        direction: 1,
+        direction_name: 'KADIKÖY',
+        full_name: 'KADIKÖY',
+        depar_no: 0,
+      },
+    ]
+    const stops: RouteStop[] = [
+      { route_code: '99X_G_G0', direction: 'G', sequence: 1, stop_code: '1', stop_name: 'KADIKÖY', latitude: 41, longitude: 29, district: null },
+      { route_code: '99X_G_G0', direction: 'G', sequence: 10, stop_code: '2', stop_name: 'ÜSKÜDAR', latitude: 41.02, longitude: 29.01, district: null },
+    ]
+    const labels = resolveDirectionTabLabels(['G', 'D'], metadata, stops)
+    expect(labels.G.stopName).not.toBe(labels.D.stopName)
+  })
 })
 
 describe('routeMapHelpers', () => {

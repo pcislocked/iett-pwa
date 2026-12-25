@@ -117,7 +117,10 @@ function AutoFitBuses({
   const hasFitOnce = useRef(false)
 
   useEffect(() => {
-    const withPos = buses.filter((b) => b.latitude != null && b.longitude != null).slice(0, 3)
+    if (!Number.isFinite(stopLat) || !Number.isFinite(stopLon)) return
+    const withPos = buses
+      .filter((b) => typeof b.latitude === 'number' && typeof b.longitude === 'number' && Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
+      .slice(0, 3)
 
     const isFilterChange = lastFilterKey.current !== filterKey
     const isInitialData = !hasFitOnce.current && withPos.length > 0
@@ -397,7 +400,13 @@ function BusDetailSheet({
   // Prefer live position from ntcapi ybs arrival; fall back to fleet-store busPos.
   const effectiveLat = arrival ? (arrival.lat ?? busPos?.latitude ?? null) : null
   const effectiveLon = arrival ? (arrival.lon ?? busPos?.longitude ?? null) : null
-  const hasPosition = effectiveLat !== null && effectiveLon !== null
+  const hasPosition =
+    typeof effectiveLat === 'number' &&
+    typeof effectiveLon === 'number' &&
+    Number.isFinite(effectiveLat) &&
+    Number.isFinite(effectiveLon) &&
+    Number.isFinite(stopLat) &&
+    Number.isFinite(stopLon)
 
   const isMismatch = arrival ? checkMathMismatch(arrival, busPos, stopLat, stopLon) : false
 
@@ -464,8 +473,10 @@ function BusDetailSheet({
   }, [arrival, matchedRouteBus, openedAtMs, t])
 
   const mismatchMessage = useMemo(() => {
-    if (!arrival || !isMismatch) return null
+    if (!arrival) return null
+    const isLiveMission = arrival.prediction_type !== 'scheduled'
     if (
+      isLiveMission &&
       matchedRouteBus?.last_stop_passed_age_s != null &&
       matchedRouteBus.last_stop_passed_age_s >= STUCK_MISSION_AGE_S
     ) {
@@ -483,9 +494,10 @@ function BusDetailSheet({
       rawBusDir === 'G' || rawBusDir === 'D'
         ? rawBusDir
         : extractVariantDirectionLetter(matchedRouteBus?.route_variant)
-    const hasDirContradiction = Boolean(arrivalDir && busDir && arrivalDir !== busDir)
+    const hasDirContradiction = Boolean(isLiveMission && arrivalDir && busDir && arrivalDir !== busDir)
     const hasOrderContradiction = Boolean(
-      arrival.stop_order != null &&
+      isLiveMission &&
+        arrival.stop_order != null &&
         matchedRouteBus?.stop_sequence != null &&
         matchedRouteBus.stop_sequence > arrival.stop_order + 1,
     )
@@ -495,11 +507,13 @@ function BusDetailSheet({
           'Görev veya yön uyuşmazlığı: Canlı hat verisinde bu araç farklı yönde veya bu durağı geçmiş görünüyor; İETT görev kaydı güncellenmemiş olabilir.',
       })
     }
+    if (!isMismatch) return null
     return t('stops.mismatchGeneralized', {
       defaultValue:
         'Mesafe ve varış süresi uyuşmuyor: Araç yoğun trafikte bekliyor, İETT tahmini yanılıyor veya aracın görev kaydı henüz güncellenmemiş olabilir.',
     })
   }, [arrival, isMismatch, matchedRouteBus, t])
+  const hasDiagnosticMismatch = Boolean(mismatchMessage)
 
   const dist =
     hasPosition ? haversineM(effectiveLat!, effectiveLon!, stopLat, stopLon) : null
@@ -537,16 +551,24 @@ function BusDetailSheet({
   const y = useMotionValue(0)
   const backdropOpacity = useTransform(y, [0, 800], [1, 0])
   const deparCode = arrival ? extractDeparCode(arrival.route_variant) : null
+  const prefersReducedMotion =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      setMapReady(true)
+    }
+  }, [prefersReducedMotion])
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-end overflow-hidden pointer-events-none">
       {/* Backdrop */}
       <motion.div
         className="absolute inset-0 bg-black/60 pointer-events-auto"
-        initial={{ opacity: 0 }}
+        initial={prefersReducedMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.3 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.3 }}
         style={{ opacity: backdropOpacity }}
         onClick={onClose}
       />
@@ -557,7 +579,7 @@ function BusDetailSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="bus-detail-title"
-        drag="y"
+        drag={prefersReducedMotion ? false : 'y'}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={0.2}
         onDragEnd={(_, info) => {
@@ -566,10 +588,10 @@ function BusDetailSheet({
           }
         }}
         style={{ y }}
-        initial={{ y: 800 }}
+        initial={prefersReducedMotion ? false : { y: 800 }}
         animate={{ y: 0 }}
-        exit={{ y: 800 }}
-        transition={{ type: "spring", bounce: 0, duration: 0.4 }}
+        exit={prefersReducedMotion ? { opacity: 0 } : { y: 800 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.4 }}
         onAnimationComplete={() => setMapReady(true)}
         className="relative w-full max-w-2xl mx-auto max-h-[94%] flex flex-col bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
@@ -775,7 +797,7 @@ function BusDetailSheet({
                   {arrival.eta_minutes !== null
                     ? `${arrival.eta_minutes} ${t('common.min', { defaultValue: 'dk' })}`
                     : formatLocalizedEtaRaw(arrival.eta_raw, t)}
-                  {isMismatch && (
+                  {hasDiagnosticMismatch && (
                     <span
                       role="img"
                       aria-label={t('stops.mathMismatchWarning')}
@@ -836,9 +858,9 @@ function BusDetailSheet({
             )}
 
             {/* Explanatory Warnings Block */}
-            {(isMismatch || (arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts))) && (
+            {(hasDiagnosticMismatch || (arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts))) && (
               <div className="px-4 py-2 border-b border-surface-border flex flex-col gap-2">
-                {isMismatch && mismatchMessage && (
+                {hasDiagnosticMismatch && mismatchMessage && (
                   <div
                     data-testid="bus-mismatch-warning"
                     className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg p-2.5"
@@ -1476,7 +1498,11 @@ export default function StopPage() {
     () =>
       (arrivals ?? [])
         .filter((a): a is Arrival & { lat: number; lon: number } =>
-          a.lat != null && a.lon != null && a.kapino != null,
+          typeof a.lat === 'number' &&
+          typeof a.lon === 'number' &&
+          Number.isFinite(a.lat) &&
+          Number.isFinite(a.lon) &&
+          a.kapino != null,
         )
         .map((a) => ({
           kapino: a.kapino!,

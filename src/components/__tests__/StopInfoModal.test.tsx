@@ -145,10 +145,38 @@ describe('StopInfoModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zorla Yenile' }))
 
     expect(await screen.findByText('✓ Önbellek güncellendi')).toBeInTheDocument()
-    expect(api.stops.refreshCache).toHaveBeenCalledWith('100123')
+    expect(api.stops.refreshCache).toHaveBeenCalledWith('100123', expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['stopDetail', '100123'] })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['routesAtStop', '100123'] })
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['arrivals', '100123'] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['home-bundle-v2-state'] })
+  })
+
+  it('aborts in-flight stop force refresh when modal closes', async () => {
+    let capturedSignal: AbortSignal | null | undefined
+    vi.mocked(api.stops.info).mockResolvedValueOnce({
+      dcode: '100123',
+      ilce: 'Kadıköy',
+      fiziki_durum: 'Kapalı Durak',
+      akilli_durak: true,
+      cache_info: {
+        cached_at: '2026-12-25T10:00:00Z',
+        age_seconds: 60,
+        source: 'disk',
+        refresh_cooldown_remaining_s: 0,
+      },
+    })
+    vi.mocked(api.stops.refreshCache).mockImplementationOnce((_code, opts) => {
+      capturedSignal = opts?.signal
+      return new Promise(() => {})
+    })
+
+    const { rerender } = render(<StopInfoModal dcode="100123" isOpen={true} onClose={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Zorla Yenile' }))
+    expect(capturedSignal?.aborted).toBe(false)
+
+    rerender(<StopInfoModal dcode="100123" isOpen={false} onClose={vi.fn()} />)
+    expect(capturedSignal?.aborted).toBe(true)
   })
 
   it('extracts Retry-After header on HTTP 429 stop force refresh', async () => {

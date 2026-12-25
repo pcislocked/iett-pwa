@@ -156,14 +156,14 @@ export function resolveDirectionTabLabels(
     result[code] = { ...candidatesByDir[code].primary }
   }
 
-  // Enforce disjoint terminal stop names when two directions collide (e.g. 85C)
+  // Enforce disjoint terminal stop names when two directions collide (e.g. 85C or null-tag fallbacks)
   if (directions.length === 2) {
     const [d1, d2] = directions
     const r1 = result[d1]
     const r2 = result[d2]
     if (
-      r1.tagKind !== null &&
-      r2.tagKind !== null &&
+      r1?.stopName &&
+      r2?.stopName &&
       normalizeTerminalKey(r1.stopName) === normalizeTerminalKey(r2.stopName)
     ) {
       const sharedKey = normalizeTerminalKey(r1.stopName)
@@ -186,8 +186,10 @@ export function resolveDirectionTabLabels(
         return null
       }
 
-      // Prefer switching whichever tab fell back to 'direction', else switch the second tab (or first if second has no contrast)
-      const preferFirst = r1.tagKind === 'direction' && r2.tagKind === 'departure'
+      // Prefer switching whichever tab fell back to null/'direction', else switch the second tab
+      const preferFirst =
+        (r1.tagKind === null && r2.tagKind !== null) ||
+        (r1.tagKind === 'direction' && r2.tagKind === 'departure')
       if (preferFirst) {
         const replacement = pickContrast(d1, d2)
         if (replacement) result[d1] = replacement

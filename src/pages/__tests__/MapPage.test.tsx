@@ -65,6 +65,8 @@ vi.mock('@/api/client', () => ({
         },
       ]),
       routes: vi.fn().mockResolvedValue([]),
+      search: vi.fn().mockResolvedValue([]),
+      detail: vi.fn().mockResolvedValue(null),
     },
     fleet: {
       all: vi.fn().mockResolvedValue([]),
@@ -77,6 +79,8 @@ vi.mock('@/api/client', () => ({
     },
     routes: {
       metadata: vi.fn().mockResolvedValue(null),
+      search: vi.fn().mockResolvedValue([]),
+      buses: vi.fn().mockResolvedValue([]),
     },
   },
 }))
@@ -233,5 +237,80 @@ describe('MapPage', () => {
     lastOnBusClick?.('C-LIVE')
     expect(await screen.findByText(/🚲/)).toBeInTheDocument()
     expect(screen.getByText(/Bisiklet/i)).toBeInTheDocument()
+  })
+
+  it('applies the 15-minute stale ghost filter to selected-route routeBusMap vehicles during fleet outages', async () => {
+    const now = Date.now()
+    const freshTs = new Date(now - 2 * 60_000).toISOString()
+    const ghostTs = new Date(now - 45 * 60_000).toISOString()
+
+    vi.mocked(api.fleet.meta).mockResolvedValue({
+      bus_count: 0,
+      updated_at: ghostTs,
+      is_full_snapshot: true,
+      age_seconds: 2700,
+      stale: true,
+    })
+    vi.mocked(api.fleet.all).mockResolvedValue([])
+    vi.mocked(api.routes.search).mockResolvedValue([{ hat_kodu: '500T', name: 'TUZLA - CEVİZLİBAĞ' }])
+    vi.mocked(api.routes.buses).mockResolvedValue([
+      {
+        kapino: 'R-FRESH',
+        plate: '34 AA 001',
+        latitude: 41.04,
+        longitude: 29.01,
+        speed: 30,
+        operator: null,
+        last_seen: freshTs,
+        route_code: '500T',
+        route_name: '500T',
+        direction: 'CEVİZLİBAĞ',
+        direction_letter: 'G',
+        nearest_stop: null,
+        stop_sequence: 3,
+      },
+      {
+        kapino: 'R-STALE',
+        plate: '34 AA 999',
+        latitude: 41.05,
+        longitude: 29.02,
+        speed: 0,
+        operator: null,
+        last_seen: ghostTs,
+        route_code: '500T',
+        route_name: '500T',
+        direction: 'TUZLA',
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 1,
+      },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <MapPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByTestId('stale-fleet-banner')).toBeInTheDocument()
+
+    // Select route 500T via MapSearchPanel
+    const input = screen.getByRole('textbox')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '500T' } })
+    fireEvent.click(await screen.findByText('TUZLA - CEVİZLİBAĞ'))
+
+    await waitFor(() => {
+      expect(lastCanvasBuses.map((b) => b.kapino)).toEqual(['R-FRESH'])
+    })
+
+    // Toggling stale positions on reveals R-STALE as well
+    fireEvent.click(screen.getByRole('button', { name: /Eski konumları da göster/i }))
+    await waitFor(() => {
+      expect(lastCanvasBuses.map((b) => b.kapino)).toEqual(['R-FRESH', 'R-STALE'])
+    })
   })
 })

@@ -26,6 +26,14 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const refreshAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort()
+      refreshAbortRef.current = null
+    }
+  }, [dcode, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
@@ -102,19 +110,33 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
   }, [isOpen, onClose])
 
   const handleForceRefresh = async (): Promise<CacheInfo | null> => {
-    const res = await api.stops.refreshCache(dcode)
+    const targetCode = dcode
+    refreshAbortRef.current?.abort()
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+
+    const res = await api.stops.refreshCache(targetCode, { signal: controller.signal })
     const nextCacheInfo = res.cache_info ?? null
-    setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
-    await purgeSwApiCacheForEntity('stop', dcode)
+    const isStillActive = () => !controller.signal.aborted
+
+    if (isStillActive()) {
+      setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    }
+    await purgeSwApiCacheForEntity('stop', targetCode)
     if (queryClient) {
-      await invalidateStopQueries(queryClient, dcode)
+      await invalidateStopQueries(queryClient, targetCode)
+    }
+    if (!isStillActive()) {
+      return nextCacheInfo
     }
     try {
-      const freshInfo = await api.stops.info(dcode)
-      queryClient?.setQueryData(['stopInfo', dcode], freshInfo)
-      setData(freshInfo)
+      const freshInfo = await api.stops.info(targetCode, { signal: controller.signal })
+      queryClient?.setQueryData(['stopInfo', targetCode], freshInfo)
+      if (isStillActive()) {
+        setData(freshInfo)
+      }
     } catch {
-      // Keep updated cache_info even if info re-fetch fails
+      // Keep updated cache_info even if info re-fetch fails or aborts
     }
     return nextCacheInfo
   }
@@ -168,7 +190,7 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
               <span className="text-base text-text-primary">{data.akilli_durak ? t('common.yes', { defaultValue: 'Var' }) : (data.akilli_durak === false ? t('common.no', { defaultValue: 'Yok' }) : '-')}</span>
             </div>
             {data.cache_info && (
-              <CacheInfoSection cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
+              <CacheInfoSection key={dcode} cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
             )}
           </div>
         ) : (

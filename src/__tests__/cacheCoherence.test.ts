@@ -153,6 +153,15 @@ describe('Cache coherence (SW, React Query tiered staleTime, Home hydration)', (
     })
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(['home-bundle-v2-state'], {
+      routes: { '500T': { metadata: [], schedule: [] }, '14M': { metadata: [], schedule: [] } },
+      stops: { '260211': { detail: null, arrivals: [] } },
+      _meta: {
+        routeHydratedAt: { '500T': 12345, '14M': 12345 },
+        routeHydratedDay: { '500T': '2026-12-25', '14M': '2026-12-25' },
+        stopHydratedAt: { '260211': 12345 },
+      },
+    })
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
 
     vi.mocked(api.routes.info)
@@ -206,13 +215,20 @@ describe('Cache coherence (SW, React Query tiered staleTime, Home hydration)', (
     fireEvent.click(refreshBtn)
 
     await waitFor(() => {
-      expect(api.routes.refreshCache).toHaveBeenCalledWith('500T')
+      expect(api.routes.refreshCache).toHaveBeenCalledWith('500T', expect.objectContaining({ signal: expect.any(AbortSignal) }))
       expect(entries.size).toBe(1)
     })
 
     for (const key of routeEntityQueryKeys('500T')) {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...key] })
     }
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['home-bundle-v2-state'] })
+    const homeSnap = queryClient.getQueryData<Record<string, Record<string, unknown>>>(['home-bundle-v2-state'])!
+    expect(homeSnap.routes['500T']).toBeUndefined()
+    expect(homeSnap.routes['14M']).toBeDefined()
+    expect((homeSnap._meta.routeHydratedAt as Record<string, unknown>)['500T']).toBeUndefined()
+    expect((homeSnap._meta.routeHydratedDay as Record<string, unknown>)['500T']).toBeUndefined()
+    expect((homeSnap._meta.routeHydratedAt as Record<string, unknown>)['14M']).toBe(12345)
   })
 
   it('StopInfoModal force-refresh purges SW iett-api cache and invalidates all stop React Query keys', async () => {
@@ -230,6 +246,15 @@ describe('Cache coherence (SW, React Query tiered staleTime, Home hydration)', (
     })
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(['home-bundle-v2-state'], {
+      routes: { '500T': { metadata: [], schedule: [] }, '14M': { metadata: [], schedule: [] } },
+      stops: { '260211': { detail: null, arrivals: [] } },
+      _meta: {
+        routeHydratedAt: { '500T': 12345, '14M': 12345 },
+        routeHydratedDay: { '500T': '2026-12-25', '14M': '2026-12-25' },
+        stopHydratedAt: { '260211': 12345 },
+      },
+    })
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
 
     vi.mocked(api.stops.info)
@@ -283,23 +308,24 @@ describe('Cache coherence (SW, React Query tiered staleTime, Home hydration)', (
     fireEvent.click(refreshBtn)
 
     await waitFor(() => {
-      expect(api.stops.refreshCache).toHaveBeenCalledWith('100123')
+      expect(api.stops.refreshCache).toHaveBeenCalledWith('100123', expect.objectContaining({ signal: expect.any(AbortSignal) }))
       expect(entries.size).toBe(1)
     })
 
     for (const key of stopEntityQueryKeys('100123')) {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: [...key] })
     }
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['home-bundle-v2-state'] })
   })
 
-  it('vite.config.ts enforces cacheableResponse statuses [200] on iett-api and NetworkOnly on /v1/fleet/meta & /cache/refresh', () => {
+  it('vite.config.ts enforces cacheableResponse statuses [200] on iett-api and trailing-slash/subpath-safe NetworkOnly on /v1/fleet/meta & /cache/refresh', () => {
     const viteConfigPath = path.resolve(__dirname, '../../vite.config.ts')
     const src = readFileSync(viteConfigPath, 'utf-8')
     expect(src).toContain("cacheName: 'iett-api'")
     expect(src).toContain('cacheableResponse:')
     expect(src).toContain('statuses: [200]')
-    expect(src).toContain("url.pathname === '/v1/fleet/meta'")
-    expect(src).toContain("url.pathname.endsWith('/cache/refresh')")
+    expect(src).toContain("const p = url.pathname.replace(/\\/+$/, '')")
+    expect(src).toContain("p === '/v1/fleet/meta' || p.endsWith('/v1/fleet/meta') || p.endsWith('/cache/refresh')")
     expect(src).toContain("handler: 'NetworkOnly'")
   })
 
@@ -385,12 +411,25 @@ describe('Cache coherence (SW, React Query tiered staleTime, Home hydration)', (
     expect(arr.stop_order).toBe(14)
     expect(arr.amenities?.bicycle).toBe(true)
 
-    // Corrupt/partial snapshots never throw
+    // Corrupt/partial snapshots never throw, and empty/malformed amenities normalize to null
     const hydratedCorrupt = hydrateCachedHomeBundleSnapshot(
-      { stops: { '1': { detail: null, arrivals: [null, { bad: true }] } }, nearby: 'oops' },
+      {
+        stops: {
+          '1': {
+            detail: null,
+            arrivals: [
+              null,
+              { bad: true },
+              { route_code: '14M', destination: 'KADIKÖY', eta_raw: '3 dk', amenities: {} },
+            ],
+          },
+        },
+        nearby: 'oops',
+      },
       true,
     )
-    expect(hydratedCorrupt.stops['1'].arrivals).toEqual([])
+    expect(hydratedCorrupt.stops['1'].arrivals).toHaveLength(1)
+    expect(hydratedCorrupt.stops['1'].arrivals[0].amenities).toBeNull()
     expect(hydratedCorrupt.nearby).toEqual([])
 
     // Canonical earlyHomeBundle payload key stays deterministic
