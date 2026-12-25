@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from 'react'
+import { Link, Navigate, useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
@@ -21,10 +21,17 @@ import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
 import { DpadMapController } from '@/components/DpadMapController'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
+import {
+  readDevDiagnosticsEnabled,
+  setDevDiagnosticsEnabled,
+  subscribeDevDiagnostics,
+} from '@/utils/startupTrace'
 
-type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
+const StartupTracePanel = lazy(() => import('@/components/StartupTracePanel'))
 
-const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced'])
+type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced' | 'diagnostics'
+
+const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced', 'diagnostics'])
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ code: string; label: string; native: string }> = [
   { code: 'tr', label: 'Türkçe', native: 'TR' },
@@ -43,7 +50,7 @@ function ToggleRow({
 }: {
   id: string
   label: string
-  description: string
+  description?: string
   checked: boolean
   disabled?: boolean
   testId?: string
@@ -55,9 +62,11 @@ function ToggleRow({
         <p id={`${id}-label`} className="text-[15px] leading-5 text-text-primary font-medium">
           {label}
         </p>
-        <p id={`${id}-desc`} className="text-[13px] text-text-secondary mt-0.5 leading-[18px]">
-          {description}
-        </p>
+        {description && (
+          <p id={`${id}-desc`} className="text-[13px] text-text-secondary mt-0.5 leading-[18px]">
+            {description}
+          </p>
+        )}
       </div>
       <button
         type="button"
@@ -66,7 +75,7 @@ function ToggleRow({
         disabled={disabled}
         aria-checked={checked}
         aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-desc`}
+        aria-describedby={description ? `${id}-desc` : undefined}
         onClick={onToggle}
         className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
           disabled
@@ -220,6 +229,15 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
+  const devDiagnosticsEnabled = useSyncExternalStore(
+    subscribeDevDiagnostics,
+    readDevDiagnosticsEnabled,
+    () => false,
+  )
+
+  const toggleDevDiagnostics = () => {
+    setDevDiagnosticsEnabled(!devDiagnosticsEnabled)
+  }
   const {
     prefs,
     setNearbySettings,
@@ -374,12 +392,13 @@ export default function SettingsPage() {
   const currentLangOption =
     LANGUAGE_OPTIONS.find((opt) => i18n.language.startsWith(opt.code)) ?? LANGUAGE_OPTIONS[0]
 
-  const sectionTitles = {
+  const sectionTitles: Record<SettingsSection, string> = {
     language: t('settings.menuLanguage'),
     appearance: t('settings.menuAppearance'),
     stop: t('settings.menuStop'),
     map: t('settings.menuMapGps'),
     advanced: t('settings.menuAdvanced'),
+    diagnostics: t('settings.startupTraceTitle', { defaultValue: 'Açılış İzleme (Startup Trace)' }),
   }
 
   return (
@@ -998,7 +1017,51 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+
+          <div className="settings-group p-4 flex flex-col gap-3">
+            <p className="settings-heading">
+              {t('settings.subDeveloper', { defaultValue: 'Geliştirici' })}
+            </p>
+            <ToggleRow
+              id="devDiagnosticsMode"
+              testId="toggle-dev-diagnostics"
+              label={t('settings.devDiagnosticsMode', { defaultValue: 'Geliştirici Tanılama Kipi' })}
+              checked={devDiagnosticsEnabled}
+              onToggle={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                toggleDevDiagnostics()
+              }}
+            />
+            {devDiagnosticsEnabled && (
+              <Link
+                to="/settings/diagnostics"
+                data-testid="open-diagnostics-link"
+                className="flex items-center justify-between py-2.5 px-3 rounded-xl text-xs font-semibold border border-surface-border bg-surface-muted hover:bg-surface-border text-text-primary transition-colors"
+              >
+                <span>
+                  {t('settings.openStartupDiagnostics', { defaultValue: 'Açılış Tanılama Ekranını Aç →' })}
+                </span>
+              </Link>
+            )}
+          </div>
         </>
+      )}
+
+      {/* ── SUB-MENU 6: DEVELOPER DIAGNOSTICS (/settings/diagnostics) ── */}
+      {activeSection === 'diagnostics' && (
+        devDiagnosticsEnabled ? (
+          <Suspense
+            fallback={
+              <div className="settings-group p-4 text-xs text-text-muted">
+                {t('common.loading', { defaultValue: 'Yükleniyor…' })}
+              </div>
+            }
+          >
+            <StartupTracePanel />
+          </Suspense>
+        ) : (
+          <Navigate to="/settings/advanced" replace />
+        )
       )}
 
       {showConsentModal && (

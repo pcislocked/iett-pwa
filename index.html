@@ -30,8 +30,13 @@
         } catch (e) {}
         try {
           var ua = navigator.userAgent || '';
-          if (/iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+          var isIPadOS = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+          var isIPhone = /iPhone|iPod/i.test(ua);
+          if (isIPadOS || isIPhone) {
             document.documentElement.setAttribute('data-ios', 'true');
+            if (isIPadOS) {
+              document.documentElement.setAttribute('data-ipados', 'true');
+            }
           }
         } catch (e) {}
         try {

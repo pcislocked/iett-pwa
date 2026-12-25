@@ -55,24 +55,47 @@ export class ApiHttpError extends Error {
   status: number
   path: string
   responseText: string
+  rawResponseText: string
+  responseBody?: unknown
   headers?: Headers
+  retryAfterSeconds?: number
 
   constructor(path: string, status: number, responseText: string, headers?: Headers) {
     let cleanText = responseText
+    let responseBody: unknown = undefined
+    let retryAfterSeconds: number | undefined = undefined
     try {
-      const parsed = JSON.parse(responseText) as { detail?: string }
-      if (parsed && typeof parsed.detail === 'string') {
-        cleanText = parsed.detail
+      const parsed = JSON.parse(responseText) as Record<string, unknown>
+      responseBody = parsed
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.detail === 'string') {
+          cleanText = parsed.detail
+        }
+        if (typeof parsed.retry_after_seconds === 'number' && Number.isFinite(parsed.retry_after_seconds)) {
+          retryAfterSeconds = Math.max(0, Math.ceil(parsed.retry_after_seconds))
+        }
       }
     } catch {
       // not JSON
+    }
+    if (retryAfterSeconds === undefined && headers) {
+      const headerVal = headers.get('Retry-After')
+      if (headerVal) {
+        const parsedSec = Number(headerVal)
+        if (Number.isFinite(parsedSec) && parsedSec >= 0) {
+          retryAfterSeconds = Math.ceil(parsedSec)
+        }
+      }
     }
     super(`API ${path} -> HTTP ${status}: ${cleanText}`)
     this.name = 'ApiHttpError'
     this.status = status
     this.path = path
     this.responseText = cleanText
+    this.rawResponseText = responseText
+    this.responseBody = responseBody
     this.headers = headers
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -277,11 +300,19 @@ export interface BusPosition {
   last_seen: string
   route_code: string | null
   route_variant?: string | null
+  is_true_depar?: boolean | null
   route_name: string | null
   direction: string | null        // terminal name, e.g. "YENİ CAMİİ"
   direction_letter: string | null // "G" or "D"
   nearest_stop: string | null
   stop_sequence: number | null    // current stop index along the route
+  last_stop_passed_at?: string | null
+  last_stop_passed_age_s?: number | null
+  last_stop_code?: string | null
+  last_stop_name?: string | null
+  last_stop_distance_m?: number | null
+  last_stop_durak_id?: number | null
+  next_stop_segment_m?: number | null
   operator_id?: number | null
   operator_name?: string | null
   vehicle_brand?: string | null
@@ -314,6 +345,7 @@ export interface Amenities {
   wifi?: boolean | null
   ac?: boolean | null
   accessible?: boolean | null
+  bicycle?: boolean | null
 }
 
 export interface Arrival {
@@ -329,8 +361,40 @@ export interface Arrival {
   /** Speed in km/h from ntcapi ybs — null when sourced from IETT HTML fallback */
   speed_kmh: number | null
   last_seen_ts: string | null
+  route_variant?: string | null
+  is_true_depar?: boolean | null
+  prediction_type?: 'live' | 'scheduled' | null
+  stop_order?: number | null
+  data_source?: 'ntcapi_ybs' | 'iett_html' | null
+  destination_is_directional?: boolean | null
   /** Amenity flags — null when source does not provide them */
   amenities: Amenities | null
+}
+
+export interface CacheInfo {
+  cached_at: string | null
+  age_seconds: number | null
+  source: 'disk' | 'memory' | 'live'
+  refresh_cooldown_remaining_s: number
+}
+
+export interface CacheRefreshResponse {
+  status: 'refreshed'
+  cache_info: CacheInfo
+}
+
+export interface FleetMeta {
+  bus_count: number
+  updated_at: string | null
+  is_full_snapshot?: boolean
+  age_seconds?: number | null
+  stale?: boolean
+}
+
+export interface StopAnnouncementsEnvelope {
+  items: RouteAnnouncement[]
+  degraded: boolean
+  failed_sources: Array<'global' | 'stop'>
 }
 
 export interface StopSearchResult {
@@ -616,7 +680,7 @@ export const api = {
     all: (init?: RequestInit) => get<BusPosition[]>('/v1/fleet', init),
     byPlate: (kapino: string, init?: RequestInit) => get<BusPosition>(`/v1/fleet/${encodeURIComponent(kapino)}`, init),
     detail: (kapino: string, init?: RequestInit) => get<BusDetail>(`/v1/fleet/${encodeURIComponent(kapino)}/detail`, init),
-    meta: (init?: RequestInit) => get<{ bus_count: number; updated_at: string | null }>('/v1/fleet/meta', init),
+    meta: (init?: RequestInit) => get<FleetMeta>('/v1/fleet/meta', init),
     refresh: (init?: RequestInit) => post<FleetRefreshResponse>('/v1/fleet/refresh', undefined, init),
   },
   stops: {
@@ -633,7 +697,24 @@ export const api = {
     },
     routes: async (dcode: string, init?: RequestInit) => get<string[]>(`/v1/stops/${encodeURIComponent(dcode)}/routes`, init),
     announcements: (dcode: string, init?: RequestInit) => get<RouteAnnouncement[]>(`/v1/stops/${encodeURIComponent(dcode)}/announcements`, init),
-    info: (dcode: string, init?: RequestInit) => get<{ dcode: string; ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null }>(`/v1/stops/${encodeURIComponent(dcode)}/info`, init),
+    announcementsEnvelope: async (dcode: string, init?: RequestInit): Promise<StopAnnouncementsEnvelope> => {
+      const res = await get<StopAnnouncementsEnvelope | RouteAnnouncement[]>(
+        `/v1/stops/${encodeURIComponent(dcode)}/announcements?envelope=true`,
+        init,
+      )
+      if (Array.isArray(res)) {
+        return { items: res, degraded: false, failed_sources: [] }
+      }
+      return {
+        items: Array.isArray(res?.items) ? res.items : [],
+        degraded: Boolean(res?.degraded),
+        failed_sources: Array.isArray(res?.failed_sources) ? res.failed_sources : [],
+      }
+    },
+    info: (dcode: string, init?: RequestInit) =>
+      get<{ dcode: string; ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null; cache_info?: CacheInfo | null }>(`/v1/stops/${encodeURIComponent(dcode)}/info`, init),
+    refreshCache: (dcode: string, init?: RequestInit) =>
+      post<CacheRefreshResponse>(`/v1/stops/${encodeURIComponent(dcode)}/cache/refresh`, undefined, init),
   },
   routes: {
     search: (q: string, init?: RequestInit) => get<RouteSearchResult[]>(`/v1/routes/search?q=${encodeURIComponent(q)}`, init),
@@ -642,7 +723,10 @@ export const api = {
     stops: (hatKodu: string, init?: RequestInit) => get<RouteStop[]>(`/v1/routes/${encodeURIComponent(hatKodu)}/stops`, init),
     schedule: (hatKodu: string, init?: RequestInit) => get<ScheduledDeparture[]>(`/v1/routes/${encodeURIComponent(hatKodu)}/schedule`, init),
     scheduleLite: (hatKodu: string, init?: RequestInit) => get<ScheduledDeparture[]>(`/v1/routes/${encodeURIComponent(hatKodu)}/schedule?lite=1`, init),
-    info: (hatKodu: string, init?: RequestInit) => get<{ hat_kodu: string; trip_duration_min: number | null; hat_tipi: string | null; tarife: string | null; details?: string[] }>(`/v1/routes/${encodeURIComponent(hatKodu)}/info`, init),
+    info: (hatKodu: string, init?: RequestInit) =>
+      get<{ hat_kodu: string; trip_duration_min: number | null; hat_tipi: string | null; tarife: string | null; details?: string[]; cache_info?: CacheInfo | null }>(`/v1/routes/${encodeURIComponent(hatKodu)}/info`, init),
+    refreshCache: (hatKodu: string, init?: RequestInit) =>
+      post<CacheRefreshResponse>(`/v1/routes/${encodeURIComponent(hatKodu)}/cache/refresh`, undefined, init),
     announcements: (hatKodu: string, init?: RequestInit) => get<Announcement[]>(`/v1/routes/${encodeURIComponent(hatKodu)}/announcements`, init),
     batchAnnouncements: (routes: string[], init?: RequestInit) => get<RouteAnnouncement[]>(`/v1/routes/announcements/batch?routes=${encodeURIComponent(routes.join(','))}`, init),
   },

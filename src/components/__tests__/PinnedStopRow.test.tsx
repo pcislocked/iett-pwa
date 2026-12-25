@@ -144,4 +144,34 @@ describe('PinnedStopRow Component', () => {
     expect(screen.getByText(/ÖZEL YÖN/)).toBeInTheDocument()
     expect(detailSpy).not.toHaveBeenCalled()
   })
+
+  it('localizes raw Turkish ETA strings in English when eta_minutes is null', async () => {
+    const i18n = (await import('@/i18n')).default
+    vi.spyOn(useArrivalsModule, 'useArrivals').mockReturnValue({
+      data: [
+        { ...realArrivals[0], eta_minutes: null, eta_raw: '4 dk' },
+        { ...realArrivals[1], eta_minutes: null, eta_raw: 'Yaklaşıyor' },
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+      forceRefresh: vi.fn(),
+      stale: false,
+      lastUpdated: null,
+      iettUpdatedAt: null,
+    })
+
+    await i18n.changeLanguage('en')
+    try {
+      render(
+        <MemoryRouter>
+          <PinnedStopRow dcode="225652" nick="Kavacık Aktarma" direction="KADIKÖY" />
+        </MemoryRouter>,
+      )
+      expect(screen.getByText('500T:4 min')).toBeInTheDocument()
+      expect(screen.getByText('15F:Approaching')).toBeInTheDocument()
+    } finally {
+      await i18n.changeLanguage('tr')
+    }
+  })
 })

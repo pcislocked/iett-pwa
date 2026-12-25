@@ -1,18 +1,46 @@
-import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
 import { MapContainer, TileLayer, Popup, Marker, Polyline, useMap } from 'react-leaflet'
 import * as L from 'leaflet'
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion'
 import { useArrivals } from '@/hooks/useArrivals'
 import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
-import { api, type RouteAnnouncement, type StopDetail, type BusPosition, type Arrival, type Amenities } from '@/api/client'
+import {
+  api,
+  ApiHttpError,
+  type AracMissionsResponse,
+  type RouteAnnouncement,
+  type StopAnnouncementsEnvelope,
+  type StopDetail,
+  type BusPosition,
+  type Arrival,
+  type Amenities,
+} from '@/api/client'
+import { clearAracSession, loadAracSession } from '@/api/aracSession'
+import BusAmenityChips from '@/components/BusAmenityChips'
+import { useRouteBuses } from '@/hooks/useFleet'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useBottomBar } from '@/hooks/useBottomBar'
-import { PINNED_STOPS_MAX, useUserPrefs } from '@/hooks/useUserPrefs'
+import { PINNED_STOPS_MAX, useUserPrefs, type ArrivalListDensity } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
 import { useGlobalNotices } from '@/hooks/useGlobalNotices'
 import { etaChipClass } from '@/utils/etaColor'
+import {
+  buildDeparStopsUrl,
+  extractHHMM,
+  extractVariantDirectionLetter,
+  formatLocalizedEtaRaw,
+  formatRelativeAgeSeconds,
+  normalizeKapino,
+} from '@/utils/etaFormat'
+import {
+  computeValidLastStopAgeSec,
+  getStopPassStaleThresholds,
+  isStopPassTelemetryStale,
+} from '@/utils/stopPassTelemetry'
+import { clearAracReturnBus, peekAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
+import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
 import { isGpsStale, parseGpsTimestamp, formatGpsTimestamp } from '@/utils/dateUtils'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
@@ -30,7 +58,15 @@ import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { loadSettings } from '@/utils/settings'
 import { DpadMapController } from '@/components/DpadMapController'
 import { backfillStopNameInStorage } from '@/utils/stopNameUtils'
-import { formatUkArrivalDestination } from '@/utils/ukRouteRules'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
+import { useRouteRules } from '@/hooks/useRouteRules'
+import {
+  formatRuleArrivalDestination,
+  getRouteRule,
+  resolveHeaderVariantBadge,
+  resolveVisibleDeparCode,
+  type RouteRulesConfig,
+} from '@/utils/routeRulesEngine'
 import MetrobusIcon from '@/components/MetrobusIcon'
 import CompactBackButton from '@/components/CompactBackButton'
 import {
@@ -106,7 +142,10 @@ function AutoFitBuses({
   const hasFitOnce = useRef(false)
 
   useEffect(() => {
-    const withPos = buses.filter((b) => b.latitude != null && b.longitude != null).slice(0, 3)
+    if (!Number.isFinite(stopLat) || !Number.isFinite(stopLon)) return
+    const withPos = buses
+      .filter((b) => typeof b.latitude === 'number' && typeof b.longitude === 'number' && Number.isFinite(b.latitude) && Number.isFinite(b.longitude))
+      .slice(0, 3)
 
     const isFilterChange = lastFilterKey.current !== filterKey
     const isInitialData = !hasFitOnce.current && withPos.length > 0
@@ -133,33 +172,89 @@ function AutoFitBuses({
   return null
 }
 
-/** Amenity icon row — rendered below the info strip when amenities data is present. */
-function AmenityIcons({ amenities }: { amenities: Amenities | null }) {
-  const { t } = useTranslation()
-  if (!amenities) return null
-  const items: { label: string; icon: string; value: boolean | null | undefined }[] = [
-    { label: t('amenities.usb'), icon: '🔌', value: amenities.usb },
-    { label: t('amenities.wifi'), icon: '📶', value: amenities.wifi },
-    { label: t('amenities.ac'), icon: '❄️', value: amenities.ac },
-    { label: t('amenities.accessible'), icon: '♿', value: amenities.accessible },
-  ]
-  const known = items.filter((i) => i.value != null)
-  if (known.length === 0) return null
+const CLUSTER_RADIUS_PX = 22
+const STUCK_MISSION_AGE_S = 2700
+
+/** Renders bus markers on the stop map and detects overlapping markers within <= 22px. */
+function StopBusMarkers({
+  buses,
+  routeIconMap,
+  kioskLocked,
+  arrivalByKapino,
+  onSelectSingle,
+  onSelectCluster,
+}: {
+  buses: BusPosition[]
+  routeIconMap: Map<string, L.DivIcon>
+  kioskLocked: boolean
+  arrivalByKapino: Map<string, Arrival>
+  onSelectSingle: (arrival: Arrival) => void
+  onSelectCluster: (arrivals: Arrival[]) => void
+}) {
+  const map = useMap()
+
+  const handleMarkerClick = useCallback(
+    (clickedBus: BusPosition) => {
+      if (kioskLocked) return
+      const canProject = typeof map?.latLngToContainerPoint === 'function'
+      let nearbyBuses: BusPosition[] = [clickedBus]
+      if (canProject) {
+        const clickedPt = map.latLngToContainerPoint([clickedBus.latitude, clickedBus.longitude])
+        nearbyBuses = buses.filter((candidate) => {
+          const pt = map.latLngToContainerPoint([candidate.latitude, candidate.longitude])
+          return Math.hypot(pt.x - clickedPt.x, pt.y - clickedPt.y) <= CLUSTER_RADIUS_PX
+        })
+      }
+
+      const seen = new Set<string>()
+      const matched: Arrival[] = []
+      for (const bus of nearbyBuses) {
+        const arrival = arrivalByKapino.get(bus.kapino)
+        if (!arrival) continue
+        const key = normalizeKapino(arrival.kapino) || `${arrival.route_code}-${arrival.destination}-${arrival.eta_raw}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        matched.push(arrival)
+      }
+
+      if (matched.length === 0) {
+        const fallback = arrivalByKapino.get(clickedBus.kapino)
+        if (fallback) onSelectSingle(fallback)
+        return
+      }
+
+      matched.sort((a, b) => (a.eta_minutes ?? 9999) - (b.eta_minutes ?? 9999))
+      if (matched.length >= 2) {
+        onSelectCluster(matched)
+      } else {
+        onSelectSingle(matched[0])
+      }
+    },
+    [kioskLocked, map, buses, arrivalByKapino, onSelectSingle, onSelectCluster],
+  )
+
   return (
-    <div className="px-4 py-3 flex gap-3 justify-center flex-wrap">
-      {known.map((item) => (
-        <span
-          key={item.label}
-          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-            item.value
-              ? 'bg-emerald-900/50 text-emerald-400'
-              : 'bg-surface-muted text-text-muted line-through'
-          }`}
-        >
-          {item.icon} {item.label}
-        </span>
-      ))}
-    </div>
+    <>
+      {buses.map((b) => {
+        const icon = (b.route_code ? routeIconMap.get(b.route_code) : undefined) ?? makeBusIcon('#6b7280')
+        return (
+          <Marker
+            key={`${b.kapino}-${b.route_code ?? ''}`}
+            position={[b.latitude, b.longitude]}
+            icon={icon}
+            interactive={!kioskLocked}
+            keyboard={false}
+            eventHandlers={
+              kioskLocked
+                ? undefined
+                : {
+                    click: () => handleMarkerClick(b),
+                  }
+            }
+          />
+        )
+      })}
+    </>
   )
 }
 
@@ -188,27 +283,48 @@ function checkMathMismatch(arrival: Arrival, busPos: BusPosition | null, stopLat
   return requiredSpeedKmh > 90
 }
 
-/** Bottom-sheet showing a single bus relative to the stop. */
+/** Bottom-sheet showing a multi-bus overlapping marker picker or a single bus relative to the stop. */
 function BusDetailSheet({
   arrival,
+  pickerArrivals,
   busPos,
+  busByKapino,
+  orderedForColors,
   stopLat,
   stopLon,
   stopName: _stopName,
+  routeRules,
+  isStaleArrivals,
+  onSelectFromPicker,
+  onBackToPicker,
   onClose,
 }: {
-  arrival: Arrival
+  arrival: Arrival | null
+  pickerArrivals: Arrival[] | null
   busPos: BusPosition | null
+  busByKapino: Map<string, BusPosition>
+  orderedForColors: string[]
   stopLat: number
   stopLon: number
   stopName: string
+  routeRules: RouteRulesConfig
+  isStaleArrivals: boolean
+  onSelectFromPicker: (arrival: Arrival) => void
+  onBackToPicker: () => void
   onClose: () => void
 }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { t } = useTranslation()
   const { prefs } = useUserPrefs()
+  const devDiagnosticsEnabled = useSyncExternalStore(
+    subscribeDevDiagnostics,
+    readDevDiagnosticsEnabled,
+    () => false,
+  )
   const [mapReady, setMapReady] = useState(false)
-  
+  const [openedAtMs] = useState(() => Date.now())
+
   const { config, href } = useBoardNavigation()
   const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles({
     satelliteOverride: config.isHeadless ? config.satellite ?? false : null,
@@ -272,12 +388,289 @@ function BusDetailSheet({
     return () => document.removeEventListener('keydown', handleKey)
   }, [onClose])
 
-  // Prefer live position from ntcapi ybs arrival; fall back to fleet-store busPos.
-  const effectiveLat = arrival.lat ?? busPos?.latitude ?? null
-  const effectiveLon = arrival.lon ?? busPos?.longitude ?? null
-  const hasPosition = effectiveLat !== null && effectiveLon !== null
+  const isPickerMode = !arrival && Boolean(pickerArrivals && pickerArrivals.length >= 2)
+  const prevSheetModeRef = useRef<string | null>(null)
 
-  const isMismatch = checkMathMismatch(arrival, busPos, stopLat, stopLon)
+  useEffect(() => {
+    const modeKey = isPickerMode ? 'picker' : (arrival?.kapino ?? arrival?.route_code ?? 'detail')
+    if (prevSheetModeRef.current !== null && prevSheetModeRef.current !== modeKey) {
+      dialogRef.current?.focus()
+    }
+    prevSheetModeRef.current = modeKey
+  }, [isPickerMode, arrival?.kapino, arrival?.route_code])
+
+  // Prefer live position from ntcapi ybs arrival; fall back to fleet-store busPos.
+  const effectiveLat = arrival ? (arrival.lat ?? busPos?.latitude ?? null) : null
+  const effectiveLon = arrival ? (arrival.lon ?? busPos?.longitude ?? null) : null
+  const hasPosition =
+    typeof effectiveLat === 'number' &&
+    typeof effectiveLon === 'number' &&
+    Number.isFinite(effectiveLat) &&
+    Number.isFinite(effectiveLon) &&
+    Number.isFinite(stopLat) &&
+    Number.isFinite(stopLon)
+
+  const isMismatch = arrival ? checkMathMismatch(arrival, busPos, stopLat, stopLon) : false
+
+  // Query route buses (point-passing) ONLY when BusDetailSheet is open for a single selected arrival
+  // and needs live stop-passing telemetry or mismatch verification (zero arac calls).
+  const shouldFetchRouteBuses = Boolean(
+    arrival && arrival.route_code && (arrival.prediction_type !== 'scheduled' || isMismatch),
+  )
+  const {
+    data: liveRouteBuses,
+    loading: routeBusesLoading,
+    error: routeBusesError,
+  } = useRouteBuses(
+    shouldFetchRouteBuses && arrival ? arrival.route_code : '',
+    30_000,
+  )
+
+  const matchedRouteBus = useMemo(() => {
+    if (!arrival?.kapino || !liveRouteBuses?.length) return null
+    const target = normalizeKapino(arrival.kapino)
+    if (!target) return null
+    return liveRouteBuses.find((b) => normalizeKapino(b.kapino) === target) ?? null
+  }, [arrival, liveRouteBuses])
+
+  // Silently enrich with arac profile/missions ONLY if this user already holds a valid
+  // per-vehicle session in sessionStorage (never trigger automatic captcha/autoDetail).
+  const [aracDetail, setAracDetail] = useState<{
+    profile: BusPosition
+    missions: AracMissionsResponse
+  } | null>(null)
+
+  useEffect(() => {
+    setAracDetail(null)
+    const kapino = arrival?.kapino
+    if (!kapino || typeof api.arac?.detail !== 'function') return
+    const session = loadAracSession(kapino)
+    if (!session) return
+
+    const controller = new AbortController()
+    let alive = true
+    api.arac
+      .detail(kapino, session, { signal: controller.signal })
+      .then((res) => {
+        if (!alive || controller.signal.aborted) return
+        if (res?.profile || res?.missions) {
+          setAracDetail({ profile: res.profile, missions: res.missions })
+        }
+      })
+      .catch((err) => {
+        if (!alive || controller.signal.aborted) return
+        if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403)) {
+          clearAracSession(kapino)
+        }
+      })
+
+    return () => {
+      alive = false
+      controller.abort()
+    }
+  }, [arrival?.kapino])
+
+  const lastStopAgeSec = useMemo(
+    () => computeValidLastStopAgeSec(matchedRouteBus, openedAtMs),
+    [matchedRouteBus, openedAtMs],
+  )
+
+  const isStopPassStale = useMemo(
+    () =>
+      isStopPassTelemetryStale({
+        bus: matchedRouteBus,
+        lastStopAgeSec,
+        gpsLastSeenTs: arrival?.last_seen_ts,
+        predictionType: arrival?.prediction_type,
+      }),
+    [arrival?.last_seen_ts, arrival?.prediction_type, lastStopAgeSec, matchedRouteBus],
+  )
+
+  const hasValidLiveStopPass = Boolean(
+    arrival &&
+      arrival.prediction_type === 'live' &&
+      matchedRouteBus?.last_stop_passed_at &&
+      lastStopAgeSec !== null,
+  )
+
+  const lastStopPassedInfo = useMemo(() => {
+    if (!arrival || !hasValidLiveStopPass || !matchedRouteBus?.last_stop_passed_at || lastStopAgeSec === null) {
+      return { text: '', isEmpty: true }
+    }
+    const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? matchedRouteBus.last_stop_passed_at
+    const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
+    if (matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null) {
+      return {
+        text: `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence}) · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (matchedRouteBus.last_stop_name) {
+      return {
+        text: `${matchedRouteBus.last_stop_name} · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (matchedRouteBus.stop_sequence != null) {
+      return {
+        text: t('stops.lastStopPassedSeqValue', {
+          seq: matchedRouteBus.stop_sequence,
+          age,
+          time,
+          defaultValue: `${matchedRouteBus.stop_sequence}. durak · ${age} (${time})`,
+        }),
+        isEmpty: false,
+      }
+    }
+    return { text: `${age} (${time})`, isEmpty: false }
+  }, [arrival, hasValidLiveStopPass, matchedRouteBus, lastStopAgeSec, t])
+
+  const devStopPassReason = useMemo(() => {
+    if (!arrival || !devDiagnosticsEnabled || hasValidLiveStopPass) return null
+    if (arrival.prediction_type === 'scheduled') {
+      return t('stops.devStopPassScheduled', {
+        defaultValue: 'Bilgi yok: planlı kalkış (tahmintipi=0, henüz kalkmadı)',
+      })
+    }
+    if (arrival.prediction_type !== 'live') {
+      return t('stops.devStopPassUnknownPrediction', {
+        defaultValue: 'Bilgi yok: canlı tahmin değil (tahmintipi bilinmiyor)',
+      })
+    }
+    if (!arrival.kapino) {
+      return t('stops.devStopPassNoKapino', {
+        defaultValue: 'Bilgi alınamadı: varış kaydında kapı no yok',
+      })
+    }
+    if (routeBusesLoading) {
+      return t('stops.devStopPassLoading', {
+        defaultValue: 'Yükleniyor: hat araçları bekleniyor…',
+      })
+    }
+    if (routeBusesError) {
+      return t('stops.devStopPassError', {
+        defaultValue: 'Bilgi alınamadı: hat araçları sorgusu hata verdi',
+      })
+    }
+    if (!matchedRouteBus) {
+      return t('stops.devStopPassNotInPointPassing', {
+        defaultValue: 'Bilgi alınamadı: araç point-passing listesinde yok',
+      })
+    }
+    if (matchedRouteBus.last_stop_name || matchedRouteBus.stop_sequence != null) {
+      const raw =
+        matchedRouteBus.last_stop_name && matchedRouteBus.stop_sequence != null
+          ? `${matchedRouteBus.last_stop_name} (#${matchedRouteBus.stop_sequence})`
+          : matchedRouteBus.last_stop_name
+            ? matchedRouteBus.last_stop_name
+            : `#${matchedRouteBus.stop_sequence}`
+      return t('stops.devStopPassNullTimestamp', {
+        raw,
+        defaultValue: `Bilgi alınamadı: geçiş zamanı boş (GECISZAMANI=null · ham: ${raw})`,
+      })
+    }
+    return t('stops.devStopPassNoFields', {
+      defaultValue: 'Bilgi alınamadı: point-passing alanı yok (SOAP/filo kaynağı)',
+    })
+  }, [
+    arrival,
+    devDiagnosticsEnabled,
+    hasValidLiveStopPass,
+    routeBusesLoading,
+    routeBusesError,
+    matchedRouteBus,
+    t,
+  ])
+
+  const predictionTypeLabel = useMemo(() => {
+    if (!arrival) return '—'
+    if (arrival.prediction_type === 'live') {
+      return t('stops.predictionLiveShort', { defaultValue: 'Canlı Konum' })
+    }
+    if (arrival.prediction_type === 'scheduled') {
+      return t('stops.predictionScheduledShort', { defaultValue: 'Planlı Kalkış (Kalkmadı)' })
+    }
+    return t('stops.predictionUnknownShort', { defaultValue: 'Bilinmiyor' })
+  }, [arrival, t])
+
+  const dataSourceInfo = useMemo(() => {
+    if (!arrival) return { label: '—', isAmber: false }
+    if (isStaleArrivals) {
+      return {
+        label: t('stops.sourceStaleCache', { defaultValue: 'Önbellek' }),
+        isAmber: true,
+      }
+    }
+    if (arrival.data_source === 'iett_html') {
+      return {
+        label: t('stops.sourceIettHtml', { defaultValue: 'iett.istanbul' }),
+        isAmber: false,
+      }
+    }
+    if (
+      arrival.data_source === 'ntcapi_ybs' ||
+      arrival.prediction_type != null ||
+      arrival.amenities != null
+    ) {
+      return {
+        label: t('stops.sourceNtcapi', { defaultValue: 'Otobüsüm Nerede' }),
+        isAmber: false,
+      }
+    }
+    return {
+      label: t('stops.predictionUnknownShort', { defaultValue: 'Bilinmiyor' }),
+      isAmber: false,
+    }
+  }, [arrival, isStaleArrivals, t])
+
+  const mismatchMessage = useMemo(() => {
+    if (!arrival || !isMismatch) return null
+    const base = t('stops.mathMismatchWarningDesc')
+    const isLiveMission = arrival.prediction_type !== 'scheduled'
+    const { maxAgeSec } = getStopPassStaleThresholds(matchedRouteBus?.next_stop_segment_m)
+    const isStuckForMismatch = Boolean(
+      isLiveMission &&
+        matchedRouteBus?.last_stop_passed_at &&
+        lastStopAgeSec != null &&
+        (isStopPassStale || lastStopAgeSec >= Math.max(STUCK_MISSION_AGE_S, maxAgeSec)),
+    )
+    if (isStuckForMismatch && matchedRouteBus?.last_stop_passed_at && lastStopAgeSec != null) {
+      const time = extractHHMM(matchedRouteBus.last_stop_passed_at) ?? '--:--'
+      const age = formatRelativeAgeSeconds(lastStopAgeSec, t)
+      const paren = t('stops.mismatchParenStuck', {
+        time,
+        age,
+        defaultValue: `Son durak geçişi ${time} · ${age}; araç bilgisayarı veya görev kaydı takılmış olabilir.`,
+      })
+      return `${base} (${paren})`
+    }
+    const arrivalDir = extractVariantDirectionLetter(arrival.route_variant)
+    const rawBusDir = matchedRouteBus?.direction_letter?.trim().toUpperCase()
+    const busDir =
+      rawBusDir === 'G' || rawBusDir === 'D'
+        ? rawBusDir
+        : extractVariantDirectionLetter(matchedRouteBus?.route_variant)
+    const hasDirContradiction = Boolean(isLiveMission && arrivalDir && busDir && arrivalDir !== busDir)
+    const hasOrderContradiction = Boolean(
+      isLiveMission &&
+        arrival.stop_order != null &&
+        matchedRouteBus?.stop_sequence != null &&
+        matchedRouteBus.stop_sequence > arrival.stop_order + 1,
+    )
+    if (hasDirContradiction || hasOrderContradiction) {
+      const paren = t('stops.mismatchParenWrongDirOrOrder', {
+        defaultValue: 'Araç farklı yönde veya bu durağı geçmiş görünüyor.',
+      })
+      return `${base} (${paren})`
+    }
+    return base
+  }, [arrival, isMismatch, isStopPassStale, lastStopAgeSec, matchedRouteBus, t])
+
+  const activeAracMission = useMemo(() => {
+    const missions = aracDetail?.missions?.missions
+    if (!missions?.length) return null
+    return missions.find((m) => m.state !== 'T') ?? missions[0]
+  }, [aracDetail])
 
   const dist =
     hasPosition ? haversineM(effectiveLat!, effectiveLon!, stopLat, stopLon) : null
@@ -314,16 +707,33 @@ function BusDetailSheet({
 
   const y = useMotionValue(0)
   const backdropOpacity = useTransform(y, [0, 800], [1, 0])
+  const headerVariantBadge = arrival
+    ? resolveHeaderVariantBadge({
+        routeVariant: arrival.route_variant,
+        isTrueDepar: arrival.is_true_depar ?? matchedRouteBus?.is_true_depar,
+        rule: getRouteRule(arrival.route_code, routeRules),
+        devMode: devDiagnosticsEnabled,
+      })
+    : null
+  const showStopPassRow = Boolean(arrival && (hasValidLiveStopPass || devDiagnosticsEnabled))
+  const prefersReducedMotion =
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+
+  useEffect(() => {
+    if (prefersReducedMotion) {
+      setMapReady(true)
+    }
+  }, [prefersReducedMotion])
 
   return (
     <div className="fixed inset-0 z-[2000] flex items-end overflow-hidden pointer-events-none">
       {/* Backdrop */}
       <motion.div
         className="absolute inset-0 bg-black/60 pointer-events-auto"
-        initial={{ opacity: 0 }}
+        initial={prefersReducedMotion ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.3 }}
+        transition={{ duration: prefersReducedMotion ? 0 : 0.3 }}
         style={{ opacity: backdropOpacity }}
         onClick={onClose}
       />
@@ -334,7 +744,7 @@ function BusDetailSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="bus-detail-title"
-        drag="y"
+        drag={prefersReducedMotion ? false : 'y'}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={0.2}
         onDragEnd={(_, info) => {
@@ -343,10 +753,10 @@ function BusDetailSheet({
           }
         }}
         style={{ y }}
-        initial={{ y: 800 }}
+        initial={prefersReducedMotion ? false : { y: 800 }}
         animate={{ y: 0 }}
-        exit={{ y: 800 }}
-        transition={{ type: "spring", bounce: 0, duration: 0.4 }}
+        exit={prefersReducedMotion ? { opacity: 0 } : { y: 800 }}
+        transition={prefersReducedMotion ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.4 }}
         onAnimationComplete={() => setMapReady(true)}
         className="relative w-full max-w-2xl mx-auto max-h-[94%] flex flex-col bg-surface-card border-t border-surface-border rounded-t-2xl overflow-hidden shadow-2xl pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
@@ -357,32 +767,119 @@ function BusDetailSheet({
             <div className="w-10 h-1.5 rounded-full bg-slate-600/80 hover:bg-slate-500 transition-colors" />
           </div>
 
-          {/* Header */}
-          <div className="flex items-center gap-3 px-4 py-2">
-            <div
-              className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
-              style={{ backgroundColor: arrival.route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
-            >
-              {arrival.route_code}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p id="bus-detail-title" className="text-sm font-semibold text-text-primary truncate">{arrival.destination}</p>
-              {(arrival.plate || arrival.kapino) && (
-                <p className="text-xs text-text-secondary font-mono truncate">
-                  {[formatPlate(arrival.plate), arrival.kapino].filter(Boolean).join('  ·  ')}
+          {isPickerMode && pickerArrivals ? (
+            <div className="flex items-center gap-3 px-4 py-2">
+              <div className="flex-1 min-w-0">
+                <p id="bus-detail-title" className="text-sm font-bold text-text-primary">
+                  {t('stops.busesAtMarkerTitle', {
+                    count: pickerArrivals.length,
+                    defaultValue: `Bu noktada ${pickerArrivals.length} otobüs var`,
+                  })}
                 </p>
-              )}
+                <p className="text-xs text-text-secondary mt-0.5">
+                  {t('stops.busesAtMarkerHint', { defaultValue: 'Detayını görmek istediğiniz aracı seçin' })}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t('common.close', { defaultValue: 'Kapat' })}
+                className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+              >
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
             </div>
-            <button
-              onClick={onClose}
-              aria-label={t('common.close', { defaultValue: 'Kapat' })}
-              className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
+          ) : arrival ? (
+            <>
+              {pickerArrivals && pickerArrivals.length >= 2 && (
+                <div className="px-4 pt-0.5">
+                  <button
+                    type="button"
+                    data-testid="back-to-bus-picker-btn"
+                    onClick={onBackToPicker}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand-primary hover:underline py-1.5 min-h-[32px]"
+                  >
+                    {t('stops.backToBusList', {
+                      count: pickerArrivals.length,
+                      defaultValue: `← Listeye dön (${pickerArrivals.length})`,
+                    })}
+                  </button>
+                </div>
+              )}
+              {/* Header */}
+              <div className="flex items-start gap-3 px-4 py-2">
+                <div
+                  className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
+                  style={{ backgroundColor: arrival.route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
+                >
+                  {arrival.route_code}
+                </div>
+                <div className="flex-1 min-w-0 overflow-hidden">
+                  <p id="bus-detail-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
+                    {formatRuleArrivalDestination(arrival, routeRules)}
+                  </p>
+                  {(arrival.plate || arrival.kapino || headerVariantBadge) && (
+                    <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                      {(arrival.plate || arrival.kapino) && (
+                        <p className="text-xs text-text-secondary font-mono truncate">
+                          {[formatPlate(arrival.plate), arrival.kapino].filter(Boolean).join('  ·  ')}
+                        </p>
+                      )}
+                      {headerVariantBadge && (() => {
+                        const isMain = headerVariantBadge.kind === 'main'
+                        const badgeTestId = isMain ? 'sheet-main-variant-badge' : 'sheet-depar-badge'
+                        const badgeLabel = isMain
+                          ? t('stops.mainRouteVariantWithCode', {
+                              code: headerVariantBadge.code,
+                              defaultValue: `Ana Hat · ${headerVariantBadge.code}`,
+                            })
+                          : t('stops.deparWithCode', {
+                              code: headerVariantBadge.code,
+                              defaultValue: `Depar · ${headerVariantBadge.code}`,
+                            })
+                        const toneClasses = isMain
+                          ? 'bg-surface-muted/70 hover:bg-surface-muted text-text-secondary border border-surface-border'
+                          : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30'
+                        return !config.isHeadless || config.interactive ? (
+                          <button
+                            type="button"
+                            data-testid={badgeTestId}
+                            onClick={() => {
+                              if (!arrival.route_code || !arrival.route_variant) return
+                              onClose()
+                              navigate(href(buildDeparStopsUrl(arrival.route_code, arrival.route_variant)))
+                            }}
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:-right-1 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer shrink-0 transition-colors ${toneClasses}`}
+                          >
+                            {badgeLabel}
+                          </button>
+                        ) : (
+                          <span
+                            data-testid={badgeTestId}
+                            className={`inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0 ${toneClasses}`}
+                          >
+                            {badgeLabel}
+                          </span>
+                        )
+                      })()}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={t('common.close', { defaultValue: 'Kapat' })}
+                  className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+                >
+                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </>
+          ) : null}
         </div>
 
         <div
@@ -391,151 +888,360 @@ function BusDetailSheet({
             if (e.currentTarget.scrollTop > 0) e.stopPropagation()
           }}
         >
-        {/* Map — bus ↔ stop */}
-        {hasPosition ? (
-          <div
-            style={{ height: 'clamp(112px, 24dvh, 180px)' }}
-            className="relative bg-surface-muted/20"
-            onPointerDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            {!mapReady && (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
-              </div>
-            )}
-            {mapReady && (
-              <MapContainer center={mapCenter} zoom={15} minZoom={MAP_MIN_ZOOM} maxZoom={MAP_MAX_ZOOM} maxBounds={ISTANBUL_BOUNDS} style={{ height: '100%', width: '100%' }} zoomControl={false} className={mapClassName}>
-                <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} {...(currentSubdomains ? { subdomains: currentSubdomains } : {})} crossOrigin={tileCrossOrigin} referrerPolicy={tileReferrerPolicy} eventHandlers={tileEventHandlers} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
-                {bounds && <FitBoundsEffect bounds={bounds} />}
-                <Polyline
-                  positions={[[effectiveLat!, effectiveLon!], [stopLat, stopLon]]}
-                  pathOptions={{ color: 'var(--color-warning)', weight: 2, dashArray: '6 4', opacity: 0.7 }}
-                />
-                <Marker position={[effectiveLat!, effectiveLon!]} icon={busIcon} />
-                <Marker position={[stopLat, stopLon]} icon={stopIcon} />
-                {!config.isHeadless && <div className="absolute bottom-2 left-2 z-[1000] pointer-events-auto scale-75 origin-bottom-left">
-                  <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
-                </div>}
-              </MapContainer>
-            )}
-          </div>
-        ) : (
-          <div className="h-12 flex items-center justify-center">
-            <p className="text-xs text-text-muted">{t('stops.noPosition')}</p>
-          </div>
-        )}
-
-        {/* Info strip — 4 cols: ETA · Mesafe · Hız · Plaka */}
-        <div className="px-3 sm:px-4 py-2.5 grid grid-cols-4 gap-1.5 border-t border-surface-muted">
-          <div className="flex flex-col items-center gap-0.5 min-w-0">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.eta')}</p>
-            <p className="text-sm sm:text-base font-bold text-text-primary flex items-center justify-center gap-1 whitespace-nowrap">
-              {arrival.eta_minutes !== null ? `${arrival.eta_minutes} ${t('common.min', { defaultValue: 'dk' })}` : arrival.eta_raw}
-              {isMismatch && (
-                <span
-                  role="img"
-                  aria-label={t('stops.mathMismatchWarning')}
-                  title={t('stops.mathMismatchWarning')}
-                  className="text-sm cursor-help text-warning"
+        {isPickerMode && pickerArrivals ? (
+          <div data-testid="bus-picker-list" className="px-4 py-3 pb-6-safe flex flex-col gap-2">
+            {pickerArrivals.map((item, idx) => {
+              const rowDepar = resolveVisibleDeparCode({
+                routeVariant: item.route_variant,
+                isTrueDepar: item.is_true_depar,
+                rule: getRouteRule(item.route_code, routeRules),
+                devMode: false,
+                allowDevRaw: false,
+              })
+              const hasItemVehicle = !!(item.plate || item.kapino)
+              const rowMismatch = checkMathMismatch(
+                item,
+                item.kapino ? (busByKapino.get(item.kapino) ?? null) : null,
+                stopLat,
+                stopLon,
+              )
+              const routeColor = getRouteColor(item.route_code, orderedForColors)
+              return (
+                <div
+                  key={`${item.route_code}-${item.kapino ?? idx}`}
+                  className="relative w-full card rounded-xl px-3 py-2.5 flex items-center gap-3 text-left hover:bg-surface-muted/60 active:bg-surface-muted transition-colors"
                 >
-                  ⚠️
-                </span>
-              )}
-            </p>
+                  <div
+                    style={{ backgroundColor: routeColor }}
+                    className="pointer-events-none text-white font-mono font-bold text-xs rounded-xl px-2.5 py-1.5 min-w-[50px] text-center shrink-0 leading-tight"
+                  >
+                    {item.route_code}
+                  </div>
+                  <div className="flex-1 min-w-0 overflow-hidden flex flex-col">
+                    <div className="flex items-start gap-1.5 min-w-0">
+                      <button
+                        type="button"
+                        data-testid="bus-picker-row"
+                        onClick={() => onSelectFromPicker(item)}
+                        className="flex-1 min-w-0 text-xs font-semibold text-text-primary line-clamp-2 break-words text-left after:content-[''] after:absolute after:inset-0 focus-visible:outline-none"
+                      >
+                        {formatRuleArrivalDestination(item, routeRules)}
+                      </button>
+                      {!hasItemVehicle && rowDepar && item.route_code && item.route_variant && (
+                        <button
+                          type="button"
+                          data-testid="picker-depar-badge"
+                          title={t('stops.deparWithCode', { code: rowDepar, defaultValue: `Depar · ${rowDepar}` })}
+                          onClick={() => {
+                            onClose()
+                            navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
+                          }}
+                          className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                        >
+                          {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                        </button>
+                      )}
+                    </div>
+                    {hasItemVehicle && (
+                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <p className="pointer-events-none text-[11px] text-text-secondary font-mono truncate">
+                          {[formatPlate(item.plate), item.kapino].filter(Boolean).join(' · ')}
+                        </p>
+                        {rowDepar && item.route_code && item.route_variant && (
+                          <button
+                            type="button"
+                            data-testid="picker-depar-badge"
+                            title={t('stops.deparWithCode', { code: rowDepar, defaultValue: `Depar · ${rowDepar}` })}
+                            onClick={() => {
+                              onClose()
+                              navigate(href(buildDeparStopsUrl(item.route_code, item.route_variant)))
+                            }}
+                            className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                          >
+                            {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="shrink-0 pointer-events-none">
+                    <EtaChip
+                      minutes={item.eta_minutes}
+                      raw={item.eta_raw}
+                      isMismatch={rowMismatch}
+                      showChevron
+                    />
+                  </div>
+                </div>
+              )
+            })}
           </div>
-          <div className="flex flex-col items-center gap-0.5 min-w-0">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.distance')}</p>
-            <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">{distLabel ?? '—'}</p>
-          </div>
-          <div className="flex flex-col items-center gap-0.5 min-w-0">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.speed')}</p>
-            <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">
-              {arrival.speed_kmh !== null ? `${arrival.speed_kmh} km/h` : '—'}
-            </p>
-          </div>
-          <div className="flex flex-col items-center gap-0.5 min-w-0">
-            <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.plate')}</p>
-            <p className="text-xs sm:text-sm font-bold text-text-primary font-mono whitespace-nowrap">{formatPlate(arrival.plate) ?? '—'}</p>
-          </div>
-        </div>
-
-        {/* Double update time (GPS Last Seen) */}
-        {arrival.last_seen_ts && (
-          <div className="flex justify-center items-center gap-1.5 pb-2 pt-1 border-b border-surface-border px-3">
-            {isGpsStale(arrival.last_seen_ts) && (
-              <span
-                title={t('arac.staleDataWarning')}
-                aria-label={t('arac.staleDataWarning')}
-                className="text-xs cursor-help"
+        ) : arrival ? (
+          <>
+            {/* Map — bus ↔ stop */}
+            {hasPosition ? (
+              <div
+                style={{ height: 'clamp(96px, 21dvh, 168px)' }}
+                className="relative bg-surface-muted/20"
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
               >
-                ⚠️
-              </span>
+                {!mapReady && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
+                  </div>
+                )}
+                {mapReady && (
+                  <MapContainer center={mapCenter} zoom={15} minZoom={MAP_MIN_ZOOM} maxZoom={MAP_MAX_ZOOM} maxBounds={ISTANBUL_BOUNDS} style={{ height: '100%', width: '100%' }} zoomControl={false} className={mapClassName}>
+                    <TileLayer key={currentUrl} className={tileClassName} attribution={currentAttribution} url={currentUrl} {...(currentSubdomains ? { subdomains: currentSubdomains } : {})} crossOrigin={tileCrossOrigin} referrerPolicy={tileReferrerPolicy} eventHandlers={tileEventHandlers} keepBuffer={1} updateWhenIdle={true} updateWhenZooming={false} />
+                    {bounds && <FitBoundsEffect bounds={bounds} />}
+                    <Polyline
+                      positions={[[effectiveLat!, effectiveLon!], [stopLat, stopLon]]}
+                      pathOptions={{ color: 'var(--color-warning)', weight: 2, dashArray: '6 4', opacity: 0.7 }}
+                    />
+                    <Marker position={[effectiveLat!, effectiveLon!]} icon={busIcon} />
+                    <Marker position={[stopLat, stopLon]} icon={stopIcon} />
+                    {!config.isHeadless && <div className="absolute bottom-2 left-2 z-[1000] pointer-events-auto scale-75 origin-bottom-left">
+                      <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
+                    </div>}
+                  </MapContainer>
+                )}
+              </div>
+            ) : (
+              <div className="h-12 flex items-center justify-center">
+                <p className="text-xs text-text-muted">{t('stops.noPosition')}</p>
+              </div>
             )}
-            <p className={`text-[11px] font-mono tracking-wide ${isGpsStale(arrival.last_seen_ts) ? 'text-amber-400 font-semibold' : 'text-text-secondary'}`}>
-              {t('stops.gpsUpdate', 'GPS Güncellemesi')}: {formatGpsTimestamp(arrival.last_seen_ts, prefs.timestampMode, t)}
-            </p>
-          </div>
-        )}
 
-        {/* Explanatory Warnings Block */}
-        {(isMismatch || (arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts))) && (
-          <div className="px-4 py-2 border-b border-surface-border flex flex-col gap-2">
-            {isMismatch && (
-              <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg p-2.5">
-                <span className="text-sm shrink-0">⚠️</span>
-                <p className="text-[11px] leading-tight mt-0.5">
-                  {t('stops.mathMismatchWarningDesc')}
+            {/* Row 1 — 4 cols: ETA · Mesafe · Hız · Plaka */}
+            <div className="px-3 sm:px-4 py-2.5 grid grid-cols-4 gap-1.5 border-t border-surface-muted">
+              <div className="flex flex-col items-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.eta')}</p>
+                <p className="text-sm sm:text-base font-bold text-text-primary flex items-center justify-center gap-1 whitespace-nowrap">
+                  {arrival.eta_minutes !== null
+                    ? `${arrival.eta_minutes} ${t('common.min', { defaultValue: 'dk' })}`
+                    : formatLocalizedEtaRaw(arrival.eta_raw, t)}
+                  {isMismatch && (
+                    <span
+                      role="img"
+                      aria-label={t('stops.mathMismatchWarning')}
+                      title={t('stops.mathMismatchWarning')}
+                      className="text-sm cursor-help text-warning"
+                    >
+                      ⚠️
+                    </span>
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-col items-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.distance')}</p>
+                <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">{distLabel ?? '—'}</p>
+              </div>
+              <div className="flex flex-col items-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.speed')}</p>
+                <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">
+                  {arrival.speed_kmh !== null ? `${arrival.speed_kmh} km/h` : '—'}
+                </p>
+              </div>
+              <div className="flex flex-col items-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('stops.plate')}</p>
+                <p className="text-xs sm:text-sm font-bold text-text-primary font-mono whitespace-nowrap">{formatPlate(arrival.plate) ?? '—'}</p>
+              </div>
+            </div>
+
+            {/* Row 2 — 2 cols (GPS ZAMANI · TAHMİN TÜRÜ), or 3 cols (+ VERİ KAYNAĞI) in Developer Mode */}
+            <div
+              data-testid="bus-telemetry-block"
+              className={`px-3 sm:px-4 py-2.5 grid ${
+                devDiagnosticsEnabled ? 'grid-cols-3' : 'grid-cols-2'
+              } gap-2 border-t border-surface-muted ${
+                showStopPassRow ? '' : 'border-b border-surface-border'
+              } break-words`}
+            >
+              <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                  {t('stops.gpsTimeLabel', { defaultValue: 'GPS Zamanı' })}
+                </p>
+                <p
+                  className={`text-xs font-bold font-mono leading-snug break-words ${
+                    arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts)
+                      ? 'text-amber-400'
+                      : 'text-text-primary'
+                  }`}
+                >
+                  {arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts) && (
+                    <span
+                      title={t('arac.staleDataWarning')}
+                      aria-label={t('arac.staleDataWarning')}
+                      className="mr-1 cursor-help"
+                    >
+                      ⚠️
+                    </span>
+                  )}
+                  {arrival.last_seen_ts ? formatGpsTimestamp(arrival.last_seen_ts, prefs.timestampMode, t) : '—'}
+                </p>
+              </div>
+              <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                  {t('stops.predictionTypeLabel', { defaultValue: 'Tahmin Türü' })}
+                </p>
+                <p
+                  data-testid="bus-telemetry-prediction"
+                  className="text-xs font-bold text-text-primary leading-snug break-words"
+                >
+                  {predictionTypeLabel}
+                </p>
+              </div>
+              {devDiagnosticsEnabled && (
+                <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                  <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                    {t('stops.dataSourceLabel', { defaultValue: 'Veri Kaynağı' })}
+                  </p>
+                  <p
+                    data-testid="bus-telemetry-source"
+                    className={`text-[11px] font-medium leading-snug break-words ${
+                      dataSourceInfo.isAmber ? 'text-amber-400' : 'text-text-secondary'
+                    }`}
+                  >
+                    {dataSourceInfo.label}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Row 3 — Full-width SON GEÇİLEN DURAK cell (Normal Mode: only valid live stop-pass; Dev Mode: always with diagnostic reason) */}
+            {showStopPassRow && (
+              <div
+                data-testid="bus-telemetry-line2"
+                className="px-3 sm:px-4 py-2 border-t border-surface-muted border-b border-surface-border flex flex-col items-center text-center gap-0.5 break-words"
+              >
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                  {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
+                </p>
+                {hasValidLiveStopPass ? (
+                  <p className="text-xs font-bold text-text-primary leading-snug break-words">
+                    {lastStopPassedInfo.text}
+                  </p>
+                ) : (
+                  <p
+                    data-testid="dev-stop-pass-reason"
+                    className="text-[11px] font-normal text-text-secondary leading-snug break-words"
+                  >
+                    {devStopPassReason}
+                  </p>
+                )}
+                {isStopPassStale && (
+                  <p
+                    data-testid="stop-pass-stale-note"
+                    className="text-[11px] text-amber-500 dark:text-amber-400 font-medium leading-snug break-words"
+                  >
+                    {t('stops.onboardComputerStuckNote', { defaultValue: 'Araç bilgisayarı takılmış olabilir' })}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Optional session-backed arac Operator & Trip Summary (only if user already has a session) */}
+            {aracDetail && (aracDetail.profile?.operator_name || aracDetail.profile?.operator || aracDetail.missions?.summary) && (
+              <div
+                data-testid="bus-arac-summary"
+                className="px-3 sm:px-4 py-2 border-b border-surface-border flex flex-col items-center text-center gap-0.5 break-words bg-surface-muted/15"
+              >
+                <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                  {t('stops.aracOperatorMissionLabel', { defaultValue: 'İşletmeci / Sefer Özeti' })}
+                </p>
+                <p className="text-xs font-semibold text-text-primary leading-snug break-words">
+                  {[
+                    aracDetail.profile?.operator_name || aracDetail.profile?.operator,
+                    aracDetail.profile?.full_capacity
+                      ? t('amenities.capacityCount', {
+                          count: aracDetail.profile.full_capacity,
+                          defaultValue: `${aracDetail.profile.full_capacity} Kişi`,
+                        })
+                      : null,
+                    aracDetail.missions?.summary
+                      ? t('arac.missionsSummary', {
+                          count: aracDetail.missions.summary.mission_count,
+                          completed: aracDetail.missions.summary.completed_count,
+                          defaultValue: `${aracDetail.missions.summary.mission_count} sefer, ${aracDetail.missions.summary.completed_count} tamamlandı`,
+                        })
+                      : null,
+                    activeAracMission?.departure_time
+                      ? t('map.activeMissionDeparture', {
+                          time: activeAracMission.departure_time,
+                          defaultValue: `Aktif kalkış: ${activeAracMission.departure_time}`,
+                        })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </p>
               </div>
             )}
-            {arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts) && (
-              <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg p-2.5">
-                <span className="text-sm shrink-0">⚠️</span>
-                <p className="text-[11px] leading-tight mt-0.5">
-                  {t('stops.staleWarningDesc')}
-                </p>
+
+            {/* Explanatory Warnings Block */}
+            {(isMismatch || (arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts))) && (
+              <div className="px-4 py-2 border-b border-surface-border flex flex-col gap-2">
+                {isMismatch && mismatchMessage && (
+                  <div
+                    data-testid="bus-mismatch-warning"
+                    className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg p-2.5"
+                  >
+                    <span className="text-sm shrink-0">⚠️</span>
+                    <p className="text-[11px] leading-snug break-words mt-0.5">
+                      {mismatchMessage}
+                    </p>
+                  </div>
+                )}
+                {arrival.last_seen_ts && isGpsStale(arrival.last_seen_ts) && (
+                  <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-500 rounded-lg p-2.5">
+                    <span className="text-sm shrink-0">⚠️</span>
+                    <p className="text-[11px] leading-snug break-words mt-0.5">
+                      {t('stops.staleWarningDesc')}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Amenity icons */}
-        <AmenityIcons amenities={arrival.amenities} />
+            {/* Amenity icons */}
+            <BusAmenityChips amenities={arrival.amenities} />
 
-        {/* CTA */}
-        <div className="px-4 pt-2 pb-6-safe">
-          <div className="grid grid-cols-2 gap-2">
-            {!config.isHeadless && <Link
-              to={href(`/routes/${encodeURIComponent(arrival.route_code)}`)}
-              className={`${config.isHeadless ? 'col-span-2' : ''} block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors`}
-              onClick={onClose}
-            >
-              {t('stops.openRoute')}
-            </Link>}
+            {/* CTA */}
+            <div className="px-4 pt-2 pb-6-safe">
+              <div className="grid grid-cols-2 gap-2">
+                {!config.isHeadless && <Link
+                  to={href(`/routes/${encodeURIComponent(arrival.route_code)}`)}
+                  className={`${config.isHeadless ? 'col-span-2' : ''} block w-full text-center bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-xs sm:text-sm transition-colors`}
+                  onClick={onClose}
+                >
+                  {t('stops.openRoute')}
+                </Link>}
 
-            {!config.isHeadless && <button
-              onClick={() => {
-                if (!arrival.kapino) return
-                onClose()
-                navigate(`/arac/bus/${encodeURIComponent(arrival.kapino)}`)
-              }}
-              disabled={!arrival.kapino}
-              className="w-full text-center border border-surface-border text-brand-primary font-semibold
-                         py-2.5 rounded-xl text-xs sm:text-sm transition-colors disabled:text-text-muted
-                         disabled:border-surface-muted disabled:cursor-not-allowed hover:border-brand-primary/60"
-            >
-              {t('stops.moreDetail')}
-            </button>}
-          </div>
+                {!config.isHeadless && <button
+                  onClick={() => {
+                    if (!arrival.kapino) return
+                    saveAracReturnBus(location.pathname, arrival.kapino)
+                    navigate(`/arac/bus/${encodeURIComponent(arrival.kapino)}`)
+                  }}
+                  disabled={!arrival.kapino}
+                  className="w-full text-center border border-surface-border text-brand-primary font-semibold
+                             py-2.5 rounded-xl text-xs sm:text-sm transition-colors disabled:text-text-muted
+                             disabled:border-surface-muted disabled:cursor-not-allowed hover:border-brand-primary/60"
+                >
+                  {t('stops.moreDetail')}
+                </button>}
+              </div>
 
-          {!config.isHeadless && !arrival.kapino && (
-            <p className="text-[11px] text-text-muted mt-2">
-              {t('stops.noKapinoWarning')}
-            </p>
-          )}
-        </div>
+              {!config.isHeadless && !arrival.kapino && (
+                <p className="text-[11px] text-text-muted mt-2">
+                  {t('stops.noKapinoWarning')}
+                </p>
+              )}
+            </div>
+          </>
+        ) : null}
         </div>
       </motion.div>
     </div>
@@ -547,11 +1253,13 @@ function EtaChip({
   raw,
   isMismatch,
   compact = false,
+  showChevron = false,
 }: {
   minutes: number | null
   raw: string
   isMismatch?: boolean
   compact?: boolean
+  showChevron?: boolean
 }) {
   const { t } = useTranslation()
   const chipCls = etaChipClass(minutes)
@@ -562,7 +1270,12 @@ function EtaChip({
           compact ? 'text-[11px] px-2 py-0.5 min-w-[44px]' : 'text-xs px-2.5 py-1 min-w-[52px]'
         }`}
       >
-        {raw}
+        <span>{formatLocalizedEtaRaw(raw, t)}</span>
+        {showChevron && (
+          <span aria-hidden="true" className="ml-0.5 opacity-60 text-[10px] leading-none">
+            ›
+          </span>
+        )}
       </span>
     )
   return (
@@ -571,7 +1284,7 @@ function EtaChip({
         compact ? 'text-[11px] px-2 py-0.5 min-w-[44px]' : 'text-xs px-2.5 py-1 min-w-[52px]'
       } ${chipCls} ${isMismatch ? 'ring-2 ring-warning' : ''}`}
     >
-      {minutes} {t('common.min', { defaultValue: 'dk' })}
+      <span>{minutes} {t('common.min', { defaultValue: 'dk' })}</span>
       {isMismatch && (
         <span
           role="img"
@@ -580,6 +1293,11 @@ function EtaChip({
           className={`${compact ? 'ml-0.5 text-[10px]' : 'ml-1'} text-warning cursor-help`}
         >
           ⚠️
+        </span>
+      )}
+      {showChevron && (
+        <span aria-hidden="true" className="ml-0.5 opacity-60 text-[10px] leading-none">
+          ›
         </span>
       )}
     </span>
@@ -597,8 +1315,42 @@ const SPLIT_DPAD_STEP_PX = 40
 
 const globalRouteIconCache = new Map<string, L.DivIcon>()
 
+const STOP_DENSITY_STYLES: Record<
+  ArrivalListDensity,
+  {
+    outer: string
+    cardGap: string
+    rowPad: string
+    badge: string
+    etaPad: string
+  }
+> = {
+  cozy: {
+    outer: 'px-4 pt-2.5 pb-4',
+    cardGap: 'mb-2.5',
+    rowPad: 'gap-3 px-3.5 py-2.5',
+    badge: 'px-2.5 py-1.5 min-w-[54px] text-xs rounded-xl',
+    etaPad: 'px-3.5 py-2.5',
+  },
+  comfortable: {
+    outer: 'px-2.5 pt-2 pb-4',
+    cardGap: 'mb-1.5',
+    rowPad: 'gap-3 px-3 py-2',
+    badge: 'px-2.5 py-1.5 min-w-[50px] text-xs rounded-xl',
+    etaPad: 'px-3 py-2',
+  },
+  compact: {
+    outer: 'px-1.5 pt-1.5 pb-3',
+    cardGap: 'mb-1',
+    rowPad: 'gap-2 px-2 py-1.5',
+    badge: 'px-2 py-1 min-w-[44px] text-[11px] rounded-lg',
+    etaPad: 'px-2 py-1.5',
+  },
+}
+
 export default function StopPage() {
   const { t } = useTranslation()
+  const { rules: routeRules } = useRouteRules()
   const { config: embedConfig, locked: kioskLocked, href } = useBoardNavigation()
   const isKiosk = embedConfig.isHeadless
   const isCompactViewport = useCompactViewport()
@@ -614,12 +1366,24 @@ export default function StopPage() {
   })
   const { dcode } = useParams<{ dcode: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const busQueryParam = searchParams.get('bus')
+  const prevBusQueryRef = useRef<string | null>(busQueryParam)
+  const [initialReturnBus] = useState<string | null>(() =>
+    isKiosk ? null : peekAracReturnBus(location.pathname),
+  )
+  const pendingRestoreBusRef = useRef<string | null>(
+    busQueryParam?.trim() || initialReturnBus || null,
+  )
+  const lastRestoreDcodeRef = useRef<string | undefined>(dcode)
   const [activeRoutes, setActiveRoutes] = useState<Set<string>>(
     () => new Set(embedConfig.routes ?? []),
   )
   const [showAnnouncements, setShowAnnouncements] = useState(false)
   const [announcementIndex, setAnnouncementIndex] = useState(0)
   const [selectedArrival, setSelectedArrival] = useState<Arrival | null>(null)
+  const [pickerArrivals, setPickerArrivals] = useState<Arrival[] | null>(null)
   const [activeTab, setActiveTab] = useState<'gelis' | 'hatlar' | 'bilgi'>('gelis')
   const [showInfo, setShowInfo] = useState(false)
   const [stopInfoModalOpen, setStopInfoModalOpen] = useState(false)
@@ -637,10 +1401,15 @@ export default function StopPage() {
   }, [])
 
   const useHamburgerHeader = !isKiosk && (isCompactViewport || windowWidth < 420)
-  const isCompactList =
-    embedConfig.density !== null
-      ? embedConfig.density === 'compact'
-      : !isKiosk && prefs.arrivalListDensity === 'compact'
+  const listDensity: ArrivalListDensity = kioskLocked
+    ? 'compact'
+    : embedConfig.density !== null
+      ? embedConfig.density
+      : isKiosk
+        ? 'comfortable'
+        : prefs.arrivalListDensity
+  const isCompactList = listDensity === 'compact'
+  const densityStyles = STOP_DENSITY_STYLES[listDensity]
   const showHeader = embedConfig.header !== null ? embedConfig.header : true
   const showAnnouncementsCard = embedConfig.announcements !== null ? embedConfig.announcements : true
   const showTimebarStrip =
@@ -697,7 +1466,27 @@ export default function StopPage() {
     }
   }, [actionsMenuOpen])
 
-  const handleCloseBusSheet = useCallback(() => setSelectedArrival(null), [])
+  const handleCloseBusSheet = useCallback(() => {
+    pendingRestoreBusRef.current = null
+    setSelectedArrival(null)
+    setPickerArrivals(null)
+  }, [])
+  const handleSelectSingleArrival = useCallback(
+    (a: Arrival) => {
+      pendingRestoreBusRef.current = null
+      setPickerArrivals(null)
+      setSelectedArrival(a)
+    },
+    [],
+  )
+  const handleSelectClusterArrivals = useCallback(
+    (cluster: Arrival[]) => {
+      pendingRestoreBusRef.current = null
+      setSelectedArrival(null)
+      setPickerArrivals(cluster)
+    },
+    [],
+  )
 
   // Android-style pixel split-screen state (minimum usable pane sizes + collapse thresholds)
   const [splitContainerHeight, setSplitContainerHeight] = useState(0)
@@ -984,6 +1773,61 @@ export default function StopPage() {
     embedConfig.refreshSec ? embedConfig.refreshSec * 1000 : defaultRefreshMs,
   )
 
+  // Restore/sync open BusDetailSheet on mount (one-shot return token from Daha Fazla Detay), stop change, or same-path ?bus= query updates
+  useEffect(() => {
+    if (lastRestoreDcodeRef.current !== dcode) {
+      lastRestoreDcodeRef.current = dcode
+      prevBusQueryRef.current = busQueryParam
+      pendingRestoreBusRef.current =
+        busQueryParam?.trim() || (isKiosk ? null : peekAracReturnBus(location.pathname))
+    } else if (busQueryParam !== prevBusQueryRef.current) {
+      prevBusQueryRef.current = busQueryParam
+      const nextBus = busQueryParam?.trim() || null
+      if (nextBus) {
+        pendingRestoreBusRef.current = nextBus
+        setPickerArrivals(null)
+        if (!isKiosk && arrivals?.length) {
+          const target = normalizeKapino(nextBus)
+          if (target) {
+            const matched = arrivals.find((a) => normalizeKapino(a.kapino) === target)
+            if (matched) {
+              pendingRestoreBusRef.current = null
+              setSelectedArrival(matched)
+              return
+            }
+          }
+        }
+      } else {
+        pendingRestoreBusRef.current = null
+        setSelectedArrival(null)
+        setPickerArrivals(null)
+        return
+      }
+    }
+
+    const busToRestore = pendingRestoreBusRef.current
+    if (isKiosk || !busToRestore || !arrivals?.length) return
+    const target = normalizeKapino(busToRestore)
+    if (!target) {
+      pendingRestoreBusRef.current = null
+      return
+    }
+    if (selectedArrival && normalizeKapino(selectedArrival.kapino) === target) {
+      pendingRestoreBusRef.current = null
+      return
+    }
+    const matched = arrivals.find((a) => normalizeKapino(a.kapino) === target)
+    if (matched) {
+      pendingRestoreBusRef.current = null
+      setSelectedArrival(matched)
+    }
+  }, [dcode, location.pathname, busQueryParam, isKiosk, selectedArrival, arrivals])
+
+  // Clear one-shot return token in a committed mount/pathname effect (StrictMode-safe and purges mismatched tokens)
+  useEffect(() => {
+    clearAracReturnBus()
+  }, [location.pathname])
+
   const maxGpsTime = useMemo(() => {
     if (!arrivals || arrivals.length === 0 || !lastUpdated) return null
     const nowMs = lastUpdated.getTime()
@@ -1013,6 +1857,7 @@ export default function StopPage() {
   const { data: routes } = useQuery<string[]>({
     queryKey: ['routesAtStop', dcode],
     queryFn: ({ signal }) => api.stops.routes(dcode ?? '', { signal }),
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 300_000,
     enabled: !!dcode,
   })
@@ -1049,6 +1894,7 @@ export default function StopPage() {
     queryKey: ['stopDetail', dcode],
     queryFn: ({ signal }) => api.stops.detail(dcode ?? '', { signal }),
     placeholderData: placeholderStopDetail,
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 3_600_000,
     enabled: !!dcode,
   })
@@ -1088,7 +1934,11 @@ export default function StopPage() {
     () =>
       (arrivals ?? [])
         .filter((a): a is Arrival & { lat: number; lon: number } =>
-          a.lat != null && a.lon != null && a.kapino != null,
+          typeof a.lat === 'number' &&
+          typeof a.lon === 'number' &&
+          Number.isFinite(a.lat) &&
+          Number.isFinite(a.lon) &&
+          a.kapino != null,
         )
         .map((a) => ({
           kapino: a.kapino!,
@@ -1139,21 +1989,29 @@ export default function StopPage() {
   }), [])
 
   const {
-    data: polledAnnouncements,
+    data: announcementsEnvelope,
     isError: isAnnsError,
     isLoading: isAnnsLoading,
     isFetching: isAnnsFetching,
     refetch: refetchAnnouncements,
-  } = useQuery<RouteAnnouncement[]>({
+  } = useQuery<StopAnnouncementsEnvelope>({
     queryKey: ['stopAnnouncements', dcode],
     queryFn: async ({ signal }) => {
-      if (!dcode) return []
-      return await api.stops.announcements(dcode, { signal })
+      if (!dcode) return { items: [], degraded: false, failed_sources: [] }
+      return await api.stops.announcementsEnvelope(dcode, { signal })
     },
+    staleTime: STATIC_ENTITY_STALE_TIME_MS,
     refetchInterval: 300_000,
     enabled: !!dcode && showAnnouncementsCard && effectivePaneMode !== 'map-only',
     placeholderData: (prev) => prev,
   })
+
+  const polledAnnouncements = announcementsEnvelope?.items
+  const isAnnouncementsDegraded = Boolean(announcementsEnvelope?.degraded)
+  const showAnnouncementsUnavailable =
+    isAnnsError || (isAnnouncementsDegraded && (polledAnnouncements?.length ?? 0) === 0)
+  const showAnnouncementsPartialDegraded =
+    !isAnnsError && isAnnouncementsDegraded && (polledAnnouncements?.length ?? 0) > 0
 
   const { data: globalNotices } = useGlobalNotices(showAnnouncementsCard && effectivePaneMode !== 'map-only')
 
@@ -1262,8 +2120,11 @@ export default function StopPage() {
   }
 
   return (
-    <div ref={el => { el?.toggleAttribute('inert', kioskLocked) }}
-      className={`h-full flex flex-col ${kioskLocked ? 'pointer-events-none select-none' : ''}`}>
+    <div
+      ref={el => { el?.toggleAttribute('inert', kioskLocked) }}
+      data-kiosk-locked={kioskLocked ? 'true' : undefined}
+      className={`h-full flex flex-col ${kioskLocked ? 'pointer-events-none select-none' : ''}`}
+    >
       {/* Header — z-[1100] stays above Leaflet map panes (z-400) & controls (z-1000) */}
       {showHeader && (
       <div className="bg-surface-card border-b border-surface-muted shrink-0 sticky top-0 z-[1100] ios-top-safe">
@@ -1589,7 +2450,7 @@ export default function StopPage() {
               </div>
             )}
           </div>
-          {stopDetail && <AmenityIcons amenities={(stopDetail as StopDetail & { amenities?: Amenities }).amenities ?? null} />}
+          {stopDetail && <BusAmenityChips amenities={(stopDetail as StopDetail & { amenities?: Amenities }).amenities ?? null} />}
         </div>
       )}
 
@@ -1603,7 +2464,7 @@ export default function StopPage() {
         <div
           ref={mapContainerRef}
           data-testid="stop-map-pane"
-          className={`${effectivePaneMode === 'map-only' ? 'flex-1 min-h-0' : 'shrink-0'} border-b border-surface-muted relative ${kioskLocked ? 'pointer-events-none select-none' : ''}`}
+          className={`${effectivePaneMode === 'map-only' ? 'flex-1 min-h-0' : 'shrink-0'} border-b border-surface-muted relative ${kioskLocked ? 'kiosk-map-locked pointer-events-none select-none' : ''}`}
           style={effectivePaneMode === 'split' ? { height: `${embedConfig.mapHeight ?? 40}%` } : undefined}
         >
           {stopDetail && stopDetail.latitude != null && stopDetail.longitude != null ? (
@@ -1629,7 +2490,10 @@ export default function StopPage() {
                 stops={[{ stop_code: dcode ?? '', stop_name: stopName, latitude: stopDetail.latitude, longitude: stopDetail.longitude }]}
                 onStop={() => stopMarker.current?.openPopup()}
                 buses={filteredRouteBuses}
-                onBus={id => setSelectedArrival(arrivalByKapino.get(id) ?? null)}
+                onBus={id => {
+                  const matched = arrivalByKapino.get(id) ?? null
+                  if (matched) handleSelectSingleArrival(matched)
+                }}
               />}
               {/* MapResizer removed, relying on resize events */}
               <TileLayer
@@ -1671,25 +2535,15 @@ export default function StopPage() {
                   </Popup>
                 )}
               </Marker>
-              {/* Live bus markers — clicking opens the rich BusDetailSheet */}
-              {filteredRouteBuses.map((b) => {
-                const icon = (b.route_code ? routeIconMap.get(b.route_code) : undefined) ?? makeBusIcon('#6b7280')
-                return (
-                  <Marker
-                    key={`${b.kapino}-${b.route_code ?? ''}`}
-                    position={[b.latitude, b.longitude]}
-                    icon={icon}
-                    interactive={!kioskLocked}
-                    keyboard={false}
-                    eventHandlers={kioskLocked ? undefined : {
-                      click: () => {
-                        const matched = arrivalByKapino.get(b.kapino) ?? null
-                        if (matched) setSelectedArrival(matched)
-                      },
-                    }}
-                  />
-                )
-              })}
+              {/* Live bus markers — overlapping markers (<=22px) open picker mode, single opens BusDetailSheet */}
+              <StopBusMarkers
+                buses={filteredRouteBuses}
+                routeIconMap={routeIconMap}
+                kioskLocked={kioskLocked}
+                arrivalByKapino={arrivalByKapino}
+                onSelectSingle={handleSelectSingleArrival}
+                onSelectCluster={handleSelectClusterArrivals}
+              />
               {!isKiosk && (
                 <div className="absolute bottom-4 left-4 z-[1000] pointer-events-auto">
                   <MapTileToggle satellite={satellite} onToggle={toggleSatellite} />
@@ -1773,11 +2627,11 @@ export default function StopPage() {
         {/* Arrivals — visible in split and list-only modes */}
         {effectivePaneMode !== 'map-only' && (() => {
           const arrivalsContent = (
-            <div className={isCompactList ? 'px-2 pt-1.5 pb-3' : 'px-4 pt-2 pb-4'}>
+            <div data-testid="stop-arrivals-list" data-density={listDensity} className={densityStyles.outer}>
           {/* Announcements Section */}
           {showAnnouncementsCard && (
           <div className="mb-2 space-y-2">
-            {isAnnsError && (
+            {showAnnouncementsUnavailable && (
               <div
                 role="alert"
                 data-testid="stop-announcements-error"
@@ -1785,7 +2639,12 @@ export default function StopPage() {
               >
                 <span className="flex items-center gap-1.5">
                   <span aria-hidden="true">⚠️</span>
-                  <span>{t('stops.announcementsFailed', 'Duyurular yüklenirken geçici bir hata oluştu.')}</span>
+                  <span>
+                    {t(
+                      'stops.announcementsUnavailable',
+                      'Duyurular şu an kontrol edilemiyor (İETT servis hatası).',
+                    )}
+                  </span>
                 </span>
                 {!isKiosk && (
                   <button
@@ -1806,7 +2665,7 @@ export default function StopPage() {
                 </span>
               </div>
             ) : stopAnnouncements.length === 0 ? (
-              !isAnnsError ? (
+              !showAnnouncementsUnavailable ? (
                 <div className="w-full card flex items-center justify-between text-sm text-text-muted font-medium cursor-default select-none opacity-80">
                   <span>ℹ️ {t('stops.noAnnouncements', 'Aktif duyuru yok')}</span>
                 </div>
@@ -1849,6 +2708,14 @@ export default function StopPage() {
                       </p>
                     </motion.div>
                   </AnimatePresence>
+                  {showAnnouncementsPartialDegraded && (
+                    <p
+                      data-testid="stop-announcements-partial-note"
+                      className="text-[10px] text-amber-400/80 pt-1 border-t border-amber-800/30"
+                    >
+                      {t('stops.announcementsPartialUnavailable', 'Bazı duyuru kaynaklarına şu an ulaşılamıyor.')}
+                    </p>
+                  )}
                 </div>
               ) : null
             ) : (
@@ -1872,6 +2739,14 @@ export default function StopPage() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
                   </svg>
                 </button>
+                {showAnnouncementsPartialDegraded && !showAnnouncements && (
+                  <p
+                    data-testid="stop-announcements-partial-note"
+                    className="text-[11px] text-amber-500/90 dark:text-amber-400/80 px-1"
+                  >
+                    {t('stops.announcementsPartialUnavailable', 'Bazı duyuru kaynaklarına şu an ulaşılamıyor.')}
+                  </p>
+                )}
                 {showAnnouncements && (
                   <div id="announcements-list" role="region" aria-labelledby="announcements-btn" className="mt-2 flex flex-col gap-2">
                     {filteredAnnouncements.length === 0 ? (
@@ -1890,6 +2765,15 @@ export default function StopPage() {
                           <p className="text-sm text-text-secondary">{ann.message}</p>
                         </div>
                       ))
+                    )}
+
+                    {showAnnouncementsPartialDegraded && (
+                      <p
+                        data-testid="stop-announcements-partial-note"
+                        className="text-[11px] text-amber-500/90 dark:text-amber-400/80 px-1"
+                      >
+                        {t('stops.announcementsPartialUnavailable', 'Bazı duyuru kaynaklarına şu an ulaşılamıyor.')}
+                      </p>
                     )}
 
                     {hiddenAnnouncementsCount > 0 && (
@@ -1943,6 +2827,17 @@ export default function StopPage() {
             {filteredArrivals.map((a, i) => {
               const routeColor = getRouteColor(a.route_code, orderedForColors)
               const hasVehicle = !!(a.kapino || a.plate)
+              const deparCode = resolveVisibleDeparCode({
+                routeVariant: a.route_variant,
+                isTrueDepar: a.is_true_depar,
+                rule: getRouteRule(a.route_code, routeRules),
+                devMode: false,
+                allowDevRaw: false,
+              })
+              const rowMismatch =
+                stopDetail?.latitude != null && stopDetail?.longitude != null
+                  ? checkMathMismatch(a, busByKapino.get(a.kapino || '') || null, stopDetail.latitude, stopDetail.longitude)
+                  : false
               return (
                 <motion.div
                   layout
@@ -1951,59 +2846,33 @@ export default function StopPage() {
                   exit={{ opacity: 0, scale: 0.95 }}
                   transition={{ duration: 0.2 }}
                   key={`${a.route_code}-${a.destination}-${a.kapino || a.eta_raw || i}`}
-                  className={`${isCompactList ? 'mb-1' : 'mb-2'} shrink-0 card flex items-stretch gap-0 py-0 overflow-hidden hover:border-slate-500 transition-colors`}
+                  className={`${densityStyles.cardGap} shrink-0 card flex items-stretch gap-0 p-0 overflow-hidden hover:border-slate-500 transition-colors`}
                 >
                   {/* LEFT half — navigate to route page */}
                   {isKiosk ? (
-                    <div className="flex items-center gap-3 flex-1 min-w-0 py-2 px-3">
-                      <div
-                        style={{ backgroundColor: routeColor }}
-                        className="text-white font-mono font-bold text-xs rounded-xl px-2.5 py-1.5 min-w-[50px] text-center shrink-0 leading-tight"
-                      >
-                        {a.route_code}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs text-text-primary truncate leading-snug">{formatUkArrivalDestination(a)}</p>
-                          {isGpsStale(a.last_seen_ts) && (
-                            <span
-                              title={t('arac.staleDataWarning')}
-                              aria-label={t('arac.staleDataWarning')}
-                              className="text-xs shrink-0 cursor-help"
-                            >
-                              ⚠️
-                            </span>
-                          )}
-                        </div>
-                        {hasVehicle && (
-                          <p className="text-xs text-text-secondary mt-0.5 font-mono tracking-wide truncate">
-                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <Link
-                      to={href(`/routes/${encodeURIComponent(a.route_code)}`)}
-                      className={`flex items-center flex-1 min-w-0 ${
-                        isCompactList ? 'gap-2 py-1.5 px-2' : 'gap-3 py-2 px-3'
-                      }`}
+                    <div
+                      className={`flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}
                     >
                       <div
                         style={{ backgroundColor: routeColor }}
-                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${
-                          isCompactList
-                            ? 'text-[11px] rounded-lg px-1.5 py-1 min-w-[42px]'
-                            : 'text-xs rounded-xl px-2.5 py-1.5 min-w-[50px]'
-                        }`}
+                        className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${densityStyles.badge}`}
                       >
                         {a.route_code}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1">
-                          <p className={`text-text-primary truncate ${isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'}`}>
-                            {formatUkArrivalDestination(a)}
+                        <div className="flex items-start gap-1.5">
+                          <p className={`text-text-primary line-clamp-2 break-words ${isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'}`}>
+                            {formatRuleArrivalDestination(a, routeRules)}
                           </p>
+                          {!hasVehicle && deparCode && (
+                            <span
+                              data-testid="depar-badge"
+                              title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                              className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                            >
+                              {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                            </span>
+                          )}
                           {isGpsStale(a.last_seen_ts) && (
                             <span
                               title={t('arac.staleDataWarning')}
@@ -2015,18 +2884,98 @@ export default function StopPage() {
                           )}
                         </div>
                         {hasVehicle && (
-                          <p
-                            className={`text-text-secondary font-mono truncate ${
-                              isCompactList
-                                ? 'text-[10.5px] leading-tight mt-0.5'
-                                : 'text-xs tracking-wide mt-0.5'
-                            }`}
-                          >
-                            {[formatPlate(a.plate), a.kapino].filter(Boolean).join(isCompactList ? ' · ' : '  ·  ')}
-                          </p>
+                          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                            <p
+                              className={`text-text-secondary font-mono truncate ${
+                                isCompactList
+                                  ? 'text-[10.5px] leading-tight'
+                                  : 'text-xs tracking-wide'
+                              }`}
+                            >
+                              {[formatPlate(a.plate), a.kapino].filter(Boolean).join(' · ')}
+                            </p>
+                            {deparCode && (
+                              <span
+                                data-testid="depar-badge"
+                                title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                                className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                              >
+                                {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
-                    </Link>
+                    </div>
+                  ) : (
+                    <div className={`relative overflow-hidden flex items-center flex-1 min-w-0 ${densityStyles.rowPad}`}>
+                      <div
+                        style={{ backgroundColor: routeColor }}
+                        className={`pointer-events-none text-white font-mono font-bold text-center shrink-0 leading-tight ${densityStyles.badge}`}
+                      >
+                        {a.route_code}
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col">
+                        <div className="flex items-start gap-1 min-w-0">
+                          <Link
+                            to={href(`/routes/${encodeURIComponent(a.route_code)}`)}
+                            className={`flex-1 min-w-0 text-text-primary line-clamp-2 break-words after:content-[''] after:absolute after:inset-0 ${
+                              isCompactList ? 'text-[12px] font-medium leading-tight' : 'text-xs leading-snug'
+                            }`}
+                          >
+                            {formatRuleArrivalDestination(a, routeRules)}
+                          </Link>
+                          {!hasVehicle && deparCode && a.route_code && a.route_variant && (
+                            <button
+                              type="button"
+                              data-testid="depar-badge"
+                              title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                              onClick={() => {
+                                navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                              }}
+                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                            >
+                              {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                            </button>
+                          )}
+                          {isGpsStale(a.last_seen_ts) && (
+                            <span
+                              title={t('arac.staleDataWarning')}
+                              aria-label={t('arac.staleDataWarning')}
+                              className={`relative z-10 ${isCompactList ? 'text-[10px]' : 'text-xs'} shrink-0 cursor-help`}
+                            >
+                              ⚠️
+                            </span>
+                          )}
+                        </div>
+                        {hasVehicle && (
+                          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                            <p
+                              className={`pointer-events-none text-text-secondary font-mono truncate ${
+                                isCompactList
+                                  ? 'text-[10.5px] leading-tight'
+                                  : 'text-xs tracking-wide'
+                              }`}
+                            >
+                              {[formatPlate(a.plate), a.kapino].filter(Boolean).join(isCompactList ? ' · ' : '  ·  ')}
+                            </p>
+                            {deparCode && a.route_code && a.route_variant && (
+                              <button
+                                type="button"
+                                data-testid="depar-badge"
+                                title={t('stops.deparWithCode', { code: deparCode, defaultValue: `Depar · ${deparCode}` })}
+                                onClick={() => {
+                                  navigate(href(buildDeparStopsUrl(a.route_code, a.route_variant)))
+                                }}
+                                className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:right-0 shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0 transition-colors"
+                              >
+                                {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   )}
 
                   {/* Divider */}
@@ -2034,28 +2983,31 @@ export default function StopPage() {
 
                   {/* RIGHT half — open single-bus sheet */}
                   {kioskLocked ? (
-                    <div className="shrink-0 flex items-center justify-center px-3 py-2">
+                    <div
+                      data-testid="kiosk-eta-cell"
+                      className={`shrink-0 flex items-center justify-center ${densityStyles.etaPad}`}
+                    >
                       <EtaChip
+                        compact={isCompactList}
                         minutes={a.eta_minutes}
                         raw={a.eta_raw}
-                        isMismatch={stopDetail?.latitude != null && stopDetail?.longitude != null ? checkMathMismatch(a, busByKapino.get(a.kapino || '') || null, stopDetail.latitude, stopDetail.longitude) : false}
+                        isMismatch={rowMismatch}
                       />
                     </div>
                   ) : (
                     <button
                       onClick={() => {
                         triggerHaptic('light', prefs.hapticFeedback)
-                        setSelectedArrival(a)
+                        handleSelectSingleArrival(a)
                       }}
-                      className={`shrink-0 flex items-center justify-center hover:bg-surface-muted/50 transition-colors ${
-                        isCompactList ? 'px-2 py-1' : 'px-3 py-2'
-                      }`}
+                      className={`shrink-0 flex items-center justify-center hover:bg-surface-muted/50 transition-colors ${densityStyles.etaPad}`}
                     >
                       <EtaChip
                         compact={isCompactList}
                         minutes={a.eta_minutes}
                         raw={a.eta_raw}
-                        isMismatch={stopDetail?.latitude != null && stopDetail?.longitude != null ? checkMathMismatch(a, busByKapino.get(a.kapino || '') || null, stopDetail.latitude, stopDetail.longitude) : false}
+                        isMismatch={rowMismatch}
+                        showChevron={!isKiosk}
                       />
                     </button>
                   )}
@@ -2063,6 +3015,15 @@ export default function StopPage() {
               )
             })}
           </AnimatePresence>
+
+          {!isKiosk && filteredArrivals.length > 0 && (
+            <p
+              data-testid="split-tap-footnote"
+              className="mt-3 mb-1 px-2 text-center text-[11px] leading-snug text-text-muted/80"
+            >
+              {t('stops.splitTapFootnote')}
+            </p>
+          )}
 
           </div>
           )
@@ -2164,17 +3125,32 @@ export default function StopPage() {
 
       {/* Bus detail sheet — rendered outside the scroll container so it overlays everything */}
       <AnimatePresence>
-        {selectedArrival && stopDetail?.latitude != null && stopDetail.longitude != null && (
-          <BusDetailSheet
-            key="bus-detail-sheet"
-            arrival={selectedArrival}
-            busPos={selectedArrival.kapino ? (busByKapino.get(selectedArrival.kapino) ?? null) : null}
-            stopLat={stopDetail.latitude}
-            stopLon={stopDetail.longitude}
-            stopName={stopName}
-            onClose={handleCloseBusSheet}
-          />
-        )}
+        {(selectedArrival || (pickerArrivals && pickerArrivals.length >= 2)) &&
+          stopDetail?.latitude != null &&
+          stopDetail.longitude != null && (
+            <BusDetailSheet
+              key="bus-detail-sheet"
+              arrival={selectedArrival}
+              pickerArrivals={pickerArrivals}
+              busPos={selectedArrival?.kapino ? (busByKapino.get(selectedArrival.kapino) ?? null) : null}
+              busByKapino={busByKapino}
+              orderedForColors={orderedForColors}
+              stopLat={stopDetail.latitude}
+              stopLon={stopDetail.longitude}
+              stopName={stopName}
+              routeRules={routeRules}
+              isStaleArrivals={stale}
+              onSelectFromPicker={(a) => {
+                pendingRestoreBusRef.current = null
+                setSelectedArrival(a)
+              }}
+              onBackToPicker={() => {
+                pendingRestoreBusRef.current = null
+                setSelectedArrival(null)
+              }}
+              onClose={handleCloseBusSheet}
+            />
+          )}
       </AnimatePresence>
 
       {/* Info Modal */}

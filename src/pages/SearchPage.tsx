@@ -6,6 +6,7 @@ import { useFavorites } from '@/hooks/useFavorites'
 import { useUserPrefs, prefersReducedMotionFromBrowser } from '@/hooks/useUserPrefs'
 import { useTranslation } from 'react-i18next'
 import { parseIettShare } from '@/utils/urlResolver'
+import { formatPlate } from '@/utils/plateUtils'
 import CompactBackButton from '@/components/CompactBackButton'
 import pkg from '../../package.json'
 
@@ -13,6 +14,46 @@ type SearchResult =
   | ({ kind: 'stop' } & StopSearchResult)
   | ({ kind: 'route' } & RouteSearchResult)
   | { kind: 'stop-direct'; dcode: string }
+  | { kind: 'route-direct'; hat_kodu: string }
+  | { kind: 'vehicle'; doorNumber: string; plate: string; source?: 'arac' | 'cache' }
+
+const DIRECT_STOP_RE = /^#?(\d{4,})$/
+const PLATE_QUERY_RE = /^(\d{2})\s*([a-zA-ZçğıöşüÇĞİÖŞÜ]{1,3})\s*(\d{1,5})$/
+const KAPINO_QUERY_RE = /^([a-zA-ZçğıöşüÇĞİÖŞÜ]{1,2})(-?)(\d{2,5})$/
+
+function isShareLikeUrl(q: string): boolean {
+  return (
+    q.includes('iett.istanbul') ||
+    /[?&](?:hkod|hat|dkod|durak)=/i.test(q) ||
+    /^https?:\/\//i.test(q) ||
+    /^\/?(?:stops|routes|durak|hat)\//i.test(q)
+  )
+}
+
+function normalizeVehicleQuery(q: string): { suggestQuery: string; prioritizeVehicle: boolean } | null {
+  const plateMatch = q.match(PLATE_QUERY_RE)
+  if (plateMatch) {
+    const formatted = formatPlate(q)
+    const fallback = `${plateMatch[1]} ${plateMatch[2].replace(/[iıİ]/g, 'I').toUpperCase()} ${plateMatch[3]}`
+    return {
+      suggestQuery: formatted && formatted.includes(' ') ? formatted : fallback,
+      prioritizeVehicle: true,
+    }
+  }
+  const kapinoMatch = q.match(KAPINO_QUERY_RE)
+  if (kapinoMatch) {
+    const prefix = kapinoMatch[1].replace(/[iıİ]/g, 'I').toUpperCase()
+    const hasHyphen = kapinoMatch[2] === '-'
+    const digits = kapinoMatch[3]
+    // Single-letter door codes in IETT (A-003, C-233, M-4742, O-3124) use a hyphen
+    const suggestQuery = prefix.length === 1 || hasHyphen ? `${prefix}-${digits}` : `${prefix}${digits}`
+    return {
+      suggestQuery,
+      prioritizeVehicle: hasHyphen || prefix.length === 1,
+    }
+  }
+  return null
+}
 
 export default function SearchPage() {
   const { t } = useTranslation()
@@ -55,6 +96,23 @@ export default function SearchPage() {
     return 150
   }
 
+  const resolveInstantDirectMatch = (q: string): SearchResult | null => {
+    const directStop = q.match(DIRECT_STOP_RE)
+    if (directStop) {
+      return { kind: 'stop-direct', dcode: directStop[1] }
+    }
+    if (isShareLikeUrl(q)) {
+      const parsed = parseIettShare(q)
+      if (parsed?.kind === 'stop') {
+        return { kind: 'stop-direct', dcode: parsed.code }
+      }
+      if (parsed?.kind === 'route') {
+        return { kind: 'route-direct', hat_kodu: parsed.code }
+      }
+    }
+    return null
+  }
+
   const executeSearch = async (q: string, signal: AbortSignal) => {
     try {
       if (q.length === 1) {
@@ -64,17 +122,41 @@ export default function SearchPage() {
         if (signal.aborted) return
         setResults(routes.map((r) => ({ kind: 'route' as const, ...r })))
       } else {
-        const [stopsResult, routesResult] = await Promise.allSettled([
+        const vehicleMeta = normalizeVehicleQuery(q)
+        const canSuggestArac = Boolean(vehicleMeta && typeof api.arac?.suggest === 'function')
+        const [stopsResult, routesResult, aracResult] = await Promise.allSettled([
           api.stops.search(q, { signal }),
           api.routes.search(q, { signal }),
+          canSuggestArac && vehicleMeta
+            ? api.arac.suggest(vehicleMeta.suggestQuery, { signal })
+            : Promise.resolve([]),
         ])
         if (signal.aborted) return
         const stops = stopsResult.status === 'fulfilled' ? stopsResult.value : []
         const routes = routesResult.status === 'fulfilled' ? routesResult.value : []
-        const combined: SearchResult[] = [
-          ...routes.map((r) => ({ kind: 'route' as const, ...r })),
-          ...stops.map((s) => ({ kind: 'stop' as const, ...s })),
-        ]
+        const rawVehicles = aracResult.status === 'fulfilled' ? aracResult.value : []
+
+        const seenDoors = new Set<string>()
+        const vehicles: SearchResult[] = []
+        for (const v of rawVehicles) {
+          if (!v?.doorNumber) continue
+          const key = v.doorNumber.trim().toUpperCase()
+          if (seenDoors.has(key)) continue
+          seenDoors.add(key)
+          vehicles.push({
+            kind: 'vehicle',
+            doorNumber: v.doorNumber.trim(),
+            plate: v.plate ?? '',
+            source: v.source,
+          })
+          if (vehicles.length >= 10) break
+        }
+
+        const routeItems: SearchResult[] = routes.map((r) => ({ kind: 'route' as const, ...r }))
+        const stopItems: SearchResult[] = stops.map((s) => ({ kind: 'stop' as const, ...s }))
+        const combined: SearchResult[] = vehicleMeta?.prioritizeVehicle
+          ? [...vehicles, ...routeItems, ...stopItems]
+          : [...routeItems, ...vehicles, ...stopItems]
         setResults(combined)
       }
     } catch (err: unknown) {
@@ -96,8 +178,13 @@ export default function SearchPage() {
       return
     }
 
-    if (/^\d{4,}$/.test(q)) {
-      setResults([{ kind: 'stop-direct', dcode: q }])
+    const direct = resolveInstantDirectMatch(q)
+    if (direct) {
+      if (isShareLikeUrl(q)) {
+        handleSelect(direct)
+        return
+      }
+      setResults([direct])
       setLoading(false)
       return
     }
@@ -105,7 +192,7 @@ export default function SearchPage() {
     setLoading(true)
     const controller = new AbortController()
     abortControllerRef.current = controller
-    executeSearch(q, controller.signal)
+    void executeSearch(q, controller.signal)
   }
 
   useEffect(() => {
@@ -117,11 +204,11 @@ export default function SearchPage() {
       setLoading(false)
       return
     }
-    // BUG-09 / numeric shortcut: pure digits >= 4 -> directly suggest dcode navigate
-    if (/^\d{4,}$/.test(q)) {
+    const direct = resolveInstantDirectMatch(q)
+    if (direct) {
       if (timerRef.current) clearTimeout(timerRef.current)
       if (abortControllerRef.current) abortControllerRef.current.abort()
-      setResults([{ kind: 'stop-direct', dcode: q }])
+      setResults([direct])
       setLoading(false)
       return
     }
@@ -134,7 +221,7 @@ export default function SearchPage() {
 
     const debounceMs = getSearchDebounceMs(q.length)
     timerRef.current = setTimeout(() => {
-      executeSearch(q, controller.signal)
+      void executeSearch(q, controller.signal)
     }, debounceMs)
 
     return () => {
@@ -147,13 +234,18 @@ export default function SearchPage() {
     const fadeState = { transition: 'fade' }
     if (r.kind === 'stop-direct') {
       saveRecentForExit({ kind: 'stop', code: r.dcode, name: t('search.stopNumber', { defaultValue: 'Durak #{{code}}', code: r.dcode }) })
-      navigate(`/stops/${r.dcode}`, { state: fadeState })
+      navigate(`/stops/${encodeURIComponent(r.dcode)}`, { state: fadeState })
+    } else if (r.kind === 'route-direct') {
+      saveRecentForExit({ kind: 'route', code: r.hat_kodu, name: r.hat_kodu })
+      navigate(`/routes/${encodeURIComponent(r.hat_kodu)}`, { state: fadeState })
+    } else if (r.kind === 'vehicle') {
+      navigate(`/arac/bus/${encodeURIComponent(r.doorNumber)}`, { state: fadeState })
     } else if (r.kind === 'stop') {
       saveRecentForExit({ kind: 'stop', code: r.dcode, name: r.name, direction: r.direction })
-      navigate(`/stops/${r.dcode}`, { state: fadeState })
+      navigate(`/stops/${encodeURIComponent(r.dcode)}`, { state: fadeState })
     } else {
       saveRecentForExit({ kind: 'route', code: r.hat_kodu, name: r.name })
-      navigate(`/routes/${r.hat_kodu}`, { state: fadeState })
+      navigate(`/routes/${encodeURIComponent(r.hat_kodu)}`, { state: fadeState })
     }
   }
 
@@ -212,7 +304,7 @@ export default function SearchPage() {
               }}
               onPaste={(e) => {
                 const pasted = e.clipboardData.getData('text')
-                if (pasted && (pasted.includes('iett.istanbul') || pasted.includes('hkod=') || pasted.includes('dkod='))) {
+                if (pasted && isShareLikeUrl(pasted)) {
                   const resolved = parseIettShare(pasted)
                   if (resolved?.kind === 'route') {
                     e.preventDefault()
@@ -265,7 +357,17 @@ export default function SearchPage() {
             <div className="rounded-2xl overflow-hidden border border-surface-border divide-y divide-surface-border bg-surface-card mt-1">
               {results.map((r) => (
                 <button
-                  key={r.kind === 'stop-direct' ? `stop-direct-${r.dcode}` : r.kind === 'stop' ? `stop-${r.dcode}` : `route-${r.hat_kodu}`}
+                  key={
+                    r.kind === 'stop-direct'
+                      ? `stop-direct-${r.dcode}`
+                      : r.kind === 'route-direct'
+                      ? `route-direct-${r.hat_kodu}`
+                      : r.kind === 'vehicle'
+                      ? `vehicle-${r.doorNumber}`
+                      : r.kind === 'stop'
+                      ? `stop-${r.dcode}`
+                      : `route-${r.hat_kodu}`
+                  }
                   onClick={() => handleSelect(r)}
                   className="w-full flex items-center gap-3 px-4 py-3 hover:bg-surface-muted
                              active:bg-surface-muted transition-colors text-left"
@@ -277,6 +379,29 @@ export default function SearchPage() {
                       </span>
                       <span className="text-sm font-medium text-text-primary flex-1">{t('search.goToStop', { defaultValue: 'Durak sayfasına git' })}</span>
                     </>
+                  ) : r.kind === 'route-direct' ? (
+                    <>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-amber-900/60 text-amber-200 font-mono shrink-0 min-w-[46px] text-center">
+                        {r.hat_kodu}
+                      </span>
+                      <span className="text-sm font-medium text-text-primary flex-1">
+                        {t('search.goToRoute', { defaultValue: 'Hat sayfasına git' })}
+                      </span>
+                    </>
+                  ) : r.kind === 'vehicle' ? (
+                    <div className="flex items-center gap-3 w-full min-w-0" data-testid="search-vehicle-result">
+                      <span className="text-xs font-bold px-2 py-1 rounded-lg bg-sky-900/60 text-sky-200 font-mono shrink-0">
+                        🚌 {r.doorNumber}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-text-primary font-mono truncate">
+                          {[r.doorNumber, formatPlate(r.plate)].filter(Boolean).join(' · ')}
+                        </p>
+                        <p className="text-xs text-text-muted truncate mt-0.5">
+                          {t('search.vehicle', { defaultValue: 'Araç' })}
+                        </p>
+                      </div>
+                    </div>
                   ) : r.kind === 'stop' ? (
                     <div className="flex items-center gap-3 w-full min-w-0">
                       <span className="text-[11px] font-bold px-2 py-1 rounded bg-brand-900 text-brand-100 font-mono shrink-0">
@@ -417,6 +542,13 @@ export default function SearchPage() {
                 {t('search.emptyState', { defaultValue: 'Hat kodu, durak adı veya 4+ haneli durak numarası girin' })}
               </p>
             )}
+
+            <p className="text-[11px] text-text-muted/80 text-center leading-relaxed pt-2 pb-4 px-2">
+              {t('search.advancedSearchFootnote', {
+                defaultValue:
+                  'İpucu: Hat ve durak adı dışında plaka (34 HO 1000), kapı no (C-233), #durak_kodu veya iett.istanbul bağlantısı da yapıştırabilirsiniz.',
+              })}
+            </p>
           </div>
         )}
         </div>

@@ -1,6 +1,10 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '@/api/client'
+import { QueryClientContext } from '@tanstack/react-query'
+import { api, type CacheInfo } from '@/api/client'
+import CacheInfoSection from '@/components/CacheInfoSection'
+import { invalidateRouteQueries, STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
+import { purgeSwApiCacheForEntity } from '@/utils/swCachePurge'
 
 interface Props {
   hatKodu: string
@@ -8,21 +12,49 @@ interface Props {
   onClose: () => void
 }
 
+interface RouteInfoData {
+  trip_duration_min: number | null
+  hat_tipi: string | null
+  tarife: string | null
+  details?: string[]
+  cache_info?: CacheInfo | null
+}
+
 export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
   const { t } = useTranslation()
-  const [data, setData] = useState<{ trip_duration_min: number | null; hat_tipi: string | null; tarife: string | null; details?: string[] } | null>(null)
+  const queryClient = useContext(QueryClientContext)
+  const [data, setData] = useState<RouteInfoData | null>(null)
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const refreshAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort()
+      refreshAbortRef.current = null
+    }
+  }, [hatKodu, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
+    const cached = queryClient?.getQueryState<RouteInfoData>(['routeInfo', hatKodu])
+    if (
+      cached?.data !== undefined &&
+      !cached.isInvalidated &&
+      Date.now() - cached.dataUpdatedAt < STATIC_ENTITY_STALE_TIME_MS
+    ) {
+      setData(cached.data)
+      setLoading(false)
+      return
+    }
     let mounted = true
     const controller = new AbortController()
     setData(null)
     setLoading(true)
     api.routes.info(hatKodu, { signal: controller.signal })
       .then(res => {
+        queryClient?.setQueryData(['routeInfo', hatKodu], res)
         if (mounted) setData(res)
       })
       .catch((err) => {
@@ -36,7 +68,7 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
       mounted = false
       controller.abort()
     }
-  }, [hatKodu, isOpen])
+  }, [hatKodu, isOpen, queryClient])
 
   // Focus restoration & Escape listener & Focus trap
   useEffect(() => {
@@ -77,6 +109,38 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
       }
     }
   }, [isOpen, onClose])
+
+  const handleForceRefresh = async (): Promise<CacheInfo | null> => {
+    const targetCode = hatKodu
+    refreshAbortRef.current?.abort()
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+
+    const res = await api.routes.refreshCache(targetCode, { signal: controller.signal })
+    const nextCacheInfo = res.cache_info ?? null
+    const isStillActive = () => !controller.signal.aborted
+
+    if (isStillActive()) {
+      setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    }
+    await purgeSwApiCacheForEntity('route', targetCode)
+    if (queryClient) {
+      await invalidateRouteQueries(queryClient, targetCode)
+    }
+    if (!isStillActive()) {
+      return nextCacheInfo
+    }
+    try {
+      const freshInfo = await api.routes.info(targetCode, { signal: controller.signal })
+      queryClient?.setQueryData(['routeInfo', targetCode], freshInfo)
+      if (isStillActive()) {
+        setData(freshInfo)
+      }
+    } catch {
+      // Keep updated cache_info even if info re-fetch fails or aborts
+    }
+    return nextCacheInfo
+  }
 
   if (!isOpen) return null
 
@@ -144,6 +208,9 @@ export default function RouteInfoModal({ hatKodu, isOpen, onClose }: Props) {
                   <span className="text-base text-text-primary">{data.tarife || '-'}</span>
                 </div>
               </>
+            )}
+            {data.cache_info && (
+              <CacheInfoSection key={hatKodu} cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
             )}
           </div>
         ) : (

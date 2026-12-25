@@ -2,6 +2,14 @@ import { RouteMetadata, RouteStop } from '@/api/client'
 import { useTranslation } from 'react-i18next'
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { getVariantDisplayName } from '@/utils/variantUtils'
+import { extractDeparCode } from '@/utils/etaFormat'
+import {
+  isGhostVariant,
+  isHiddenDirection,
+  isPrimaryRuleVariant,
+  isVariantStopListIdenticalToCanonical,
+  type RouteRule,
+} from '@/utils/routeRulesEngine'
 
 interface VariantSelectProps {
   metadata: RouteMetadata[] | null
@@ -10,6 +18,8 @@ interface VariantSelectProps {
   selectedDirection: string
   onChange: (variantCode: string, directionCode: string) => void
   stops?: RouteStop[] | null
+  variantBusCounts?: Record<string, number>
+  rule?: RouteRule | null
 }
 
 interface VariantOption {
@@ -18,7 +28,7 @@ interface VariantOption {
   isCanonical: boolean
 }
 
-export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops }: VariantSelectProps) {
+export function VariantSelect({ metadata, stopsDirections, selectedVariant, selectedDirection, onChange, stops, variantBusCounts, rule }: VariantSelectProps) {
   const { t } = useTranslation()
   const [isOpen, setIsOpen] = useState(false)
   const [dropdownLayout, setDropdownLayout] = useState<{ maxHeight: number; openUp: boolean }>({
@@ -73,15 +83,22 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
   const groups = useMemo(() => {
     // Group Gidiş (direction=0) and Dönüş (direction=1)
     const buildGroup = (dirLetter: string, dirNum: number, label: string) => {
-      const groupVariants = metadata ? metadata.filter(m => m.direction === dirNum) : []
+      if (isHiddenDirection(rule, dirLetter)) return null
+      const groupVariants = metadata
+        ? metadata.filter((m) => m.direction === dirNum && !isGhostVariant(rule, m.variant_code))
+        : []
       if (groupVariants.length === 0 && !stopsDirections.includes(dirLetter)) return null
 
+      const rulePrimary = rule?.primaryVariantByDirection?.[dirLetter]?.toUpperCase()
       const options: VariantOption[] = groupVariants.map(m => {
         const variantStops = stops?.filter(s => s.route_code === m.variant_code)
+        const isRulePrimary = Boolean(rulePrimary && m.variant_code.toUpperCase() === rulePrimary)
         return {
           code: m.variant_code,
           name: getVariantDisplayName({ variantCode: m.variant_code, metadata: m, variantStops }),
-          isCanonical: m.variant_code.endsWith('_G0') || m.variant_code.endsWith('_D0')
+          isCanonical: rulePrimary
+            ? isRulePrimary
+            : m.variant_code.endsWith('_G0') || m.variant_code.endsWith('_D0'),
         }
       })
 
@@ -108,7 +125,14 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
     const dGroup = buildGroup('D', 1, t('routes.directionD', 'Dönüş'))
 
     return [gGroup, dGroup].filter(Boolean) as { directionCode: string, label: string, options: VariantOption[] }[]
-  }, [metadata, stopsDirections, stops, t])
+  }, [metadata, stopsDirections, stops, t, rule])
+
+  const shouldShowDeparPill = (code: string): boolean => {
+    if (!extractDeparCode(code)) return false
+    if (isPrimaryRuleVariant(rule, code)) return false
+    if (isVariantStopListIdenticalToCanonical(code, stops)) return false
+    return true
+  }
 
   let currentOption: (VariantOption & { directionCode: string }) | null = null
   if (groups.length > 0) {
@@ -133,6 +157,11 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
   if (groups.length === 0 || !currentOption) return null
   if (groups.length === 1 && groups[0].options.length <= 1) return null // Hide if only one variant overall
 
+  const formatLabelWithCount = (name: string, code: string): string => {
+    const count = variantBusCounts?.[code] ?? 0
+    return count > 0 ? `${name} (${count})` : name
+  }
+
   return (
     <div className="flex flex-col gap-1.5 mb-3" ref={containerRef}>
       <label className="text-[10px] font-medium text-text-muted uppercase tracking-wider px-1">
@@ -154,8 +183,18 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
           }}
           className="w-full bg-surface-card border border-surface-border hover:border-brand-500 rounded-xl px-3 py-2.5 text-sm text-text-primary focus:outline-none transition-colors flex items-center justify-between shadow-sm"
         >
-          <div className="flex flex-col items-start truncate">
-            <span className="truncate w-full text-left font-medium">{currentOption.name}</span>
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <span className="truncate text-left font-medium">
+              {formatLabelWithCount(currentOption.name, currentOption.code)}
+            </span>
+            {shouldShowDeparPill(currentOption.code) && (
+              <span
+                data-testid="variant-depar-pill"
+                className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+              >
+                {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+              </span>
+            )}
           </div>
           <svg className={`w-4 h-4 text-text-secondary transition-transform shrink-0 ml-2 ${isOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
@@ -240,9 +279,17 @@ export function VariantSelect({ metadata, stopsDirections, selectedVariant, sele
                         } ${!opt.isCanonical ? 'pl-6' : ''}`}
                       >
                         {opt.isCanonical ? (
-                          <span className="font-medium text-sm flex-1">{opt.name}</span>
+                          <span className="font-medium text-sm flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
                         ) : (
-                          <span className="text-xs text-text-secondary flex-1">{opt.name}</span>
+                          <span className="text-xs text-text-secondary flex-1">{formatLabelWithCount(opt.name, opt.code)}</span>
+                        )}
+                        {shouldShowDeparPill(opt.code) && (
+                          <span
+                            data-testid="variant-option-depar-pill"
+                            className="shrink-0 ml-1.5 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0"
+                          >
+                            {t('stops.deparBadge', { defaultValue: 'DEPAR' })}
+                          </span>
                         )}
                         {isSelected && (
                           <svg className="w-4 h-4 text-brand-400 shrink-0 ml-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">

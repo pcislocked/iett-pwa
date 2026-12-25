@@ -1,11 +1,22 @@
-import { useState, useRef, useEffect, useMemo, useCallback } from 'react'
+import { useState, useRef, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react'
 import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Marker, useMapEvents } from 'react-leaflet'
 import * as L from 'leaflet'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 
 
-import { api, type BusDetail, type BusPosition, type NearbyStop, type RouteMetadata } from '@/api/client'
+import {
+  api,
+  ApiHttpError,
+  type AracMissionsResponse,
+  type BusDetail,
+  type BusPosition,
+  type FleetMeta,
+  type NearbyStop,
+  type RouteMetadata,
+} from '@/api/client'
+import { clearAracSession, loadAracSession } from '@/api/aracSession'
 import { useFleet } from '@/hooks/useFleet'
 import { useLocationManager } from '@/hooks/useLocationManager'
 
@@ -13,15 +24,67 @@ import CanvasFleetLayer from '@/components/CanvasFleetLayer'
 import MapSearchPanel from '@/components/MapSearchPanel'
 import MapTileToggle from '@/components/MapTileToggle'
 import CompactBackButton from '@/components/CompactBackButton'
+import BusAmenityChips from '@/components/BusAmenityChips'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import MapStopCard from '@/components/MapStopCard'
 import MapEntityPicker from '@/components/MapEntityPicker'
-import { formatGpsTimestamp } from '@/utils/dateUtils'
+import { formatGpsTimestamp, isGpsStale, parseGpsTimestamp } from '@/utils/dateUtils'
 import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { useMapTiles } from '@/hooks/useMapTiles'
 import { formatPlate } from '@/utils/plateUtils'
+import { buildDeparStopsUrl, extractHHMM, formatRelativeAgeSeconds } from '@/utils/etaFormat'
+import { computeValidLastStopAgeSec, isStopPassTelemetryStale } from '@/utils/stopPassTelemetry'
+import { clearAracReturnBus, peekAracReturnBus, saveAracReturnBus } from '@/utils/aracReturnBus'
+import { readDevDiagnosticsEnabled, subscribeDevDiagnostics } from '@/utils/startupTrace'
+import { useRouteRules } from '@/hooks/useRouteRules'
+import { getRouteRule, resolveHeaderVariantBadge } from '@/utils/routeRulesEngine'
 import { formatBusDirectionLabel } from '@/utils/busDirectionLabel'
 import { DpadMapController } from '@/components/DpadMapController'
+
+const MAP_VIEW_STATE_KEY = 'iett:map-view-state'
+const LEGACY_MAP_VIEW_STATE_KEY = 'iett-map-view-state'
+
+interface SavedMapViewState {
+  lat: number
+  lon: number
+  zoom: number
+  selectedRoutes: string[]
+  selectedStops: { dcode: string; name: string }[]
+  fleetVisible: boolean
+}
+
+function loadSavedMapViewState(): SavedMapViewState | null {
+  try {
+    const raw = sessionStorage.getItem(MAP_VIEW_STATE_KEY) ?? sessionStorage.getItem(LEGACY_MAP_VIEW_STATE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<SavedMapViewState>
+    if (!parsed || typeof parsed !== 'object') return null
+    const lat = typeof parsed.lat === 'number' && Number.isFinite(parsed.lat) ? parsed.lat : 41.015
+    const lon = typeof parsed.lon === 'number' && Number.isFinite(parsed.lon) ? parsed.lon : 28.98
+    const zoom = typeof parsed.zoom === 'number' && Number.isFinite(parsed.zoom) ? parsed.zoom : 11
+    const selectedRoutes = Array.isArray(parsed.selectedRoutes)
+      ? parsed.selectedRoutes.filter((r): r is string => typeof r === 'string')
+      : []
+    const selectedStops = Array.isArray(parsed.selectedStops)
+      ? parsed.selectedStops.filter(
+          (s): s is { dcode: string; name: string } =>
+            s != null && typeof s === 'object' && typeof s.dcode === 'string' && typeof s.name === 'string',
+        )
+      : []
+    const fleetVisible = typeof parsed.fleetVisible === 'boolean' ? parsed.fleetVisible : true
+    return { lat, lon, zoom, selectedRoutes, selectedStops, fleetVisible }
+  } catch {
+    return null
+  }
+}
+
+function saveMapViewState(state: SavedMapViewState): void {
+  try {
+    sessionStorage.setItem(MAP_VIEW_STATE_KEY, JSON.stringify(state))
+  } catch {
+    // ignore sessionStorage errors
+  }
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function parseIsoDate(value: string | null | undefined): Date | null {
@@ -139,43 +202,6 @@ function MapClickHandler({ onClick }: { onClick: (latlng: L.LatLng) => void }) {
   return null
 }
 
-// ── Main Page ────────────────────────────────────────────────────────────────
-interface AmenityItem {
-  label: string
-  icon: string
-  value: boolean | null | undefined
-  textOverride?: string | null
-}
-
-function AmenityIcons({ bus }: { bus: Partial<BusPosition> | null | undefined }) {
-  const { t } = useTranslation()
-  const items: AmenityItem[] = [
-    { label: t('amenities.usb', 'USB'), icon: '🔌', value: bus?.has_usb },
-    { label: t('amenities.wifi', 'Wİ-Fİ'), icon: '🛜', value: bus?.has_wifi },
-    { label: t('amenities.ac', 'KLİMA'), icon: '❄️', value: bus?.is_air_conditioned },
-    { label: t('amenities.accessible', 'ERİŞİLEBİLİR'), icon: '♿', value: bus?.accessible },
-    { label: t('amenities.capacity', 'KAPASİTE'), icon: '👥', value: bus?.full_capacity ? true : null, textOverride: bus?.full_capacity ? t('amenities.capacityCount', { count: bus.full_capacity, defaultValue: '{{count}} Kişi' }) : null },
-  ]
-  const known = items.filter((i) => i.value != null)
-  if (known.length === 0) return null
-  return (
-    <div className="px-4 py-3 flex gap-3 justify-center flex-wrap border-t border-surface-muted bg-surface-muted/10">
-      {known.map((item) => (
-        <span
-          key={item.label}
-          className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-            item.value
-              ? 'bg-emerald-900/50 text-emerald-400'
-              : 'bg-surface-muted text-text-muted line-through'
-          }`}
-        >
-          {item.icon} {item.textOverride || item.label}
-        </span>
-      ))}
-    </div>
-  )
-}
-
 const pulseIcon = L.divIcon({
   className: 'relative',
   html: '<div class="w-8 h-8 bg-emerald-500/40 rounded-full animate-ping border border-emerald-400/50"></div><div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white shadow-lg"></div>',
@@ -193,28 +219,92 @@ const pulseStopIcon = L.divIcon({
 export default function MapPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const routeLocation = useLocation()
+  const [searchParams] = useSearchParams()
   const mapRef = useRef<L.Map | null>(null)
   const { currentUrl, currentAttribution, currentSubdomains, tileCrossOrigin, tileReferrerPolicy, tileEventHandlers, satellite, toggleSatellite, mapClassName, tileClassName } = useMapTiles()
   
   const { prefs } = useUserPrefs()
+  const { rules: routeRules } = useRouteRules()
+  const devDiagnosticsEnabled = useSyncExternalStore(
+    subscribeDevDiagnostics,
+    readDevDiagnosticsEnabled,
+    () => false,
+  )
+
+  // Restore persisted map view & filters across /arac/bus/:kapino back-navigation
+  const initialSavedViewRef = useRef<SavedMapViewState | null | undefined>(undefined)
+  if (initialSavedViewRef.current === undefined) {
+    initialSavedViewRef.current = loadSavedMapViewState()
+  }
+  const initialSavedView = initialSavedViewRef.current
+  const initialCenter = useMemo<[number, number]>(
+    () => [initialSavedView?.lat ?? 41.015, initialSavedView?.lon ?? 28.98],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  const initialZoom = initialSavedView?.zoom ?? 11
+  const busQueryParam = searchParams.get('bus')
+  const prevBusQueryRef = useRef<string | null>(busQueryParam)
+  const [initialReturnBus] = useState<string | null>(() =>
+    busQueryParam?.trim() ? null : peekAracReturnBus(routeLocation.pathname),
+  )
+  const initialBus = busQueryParam?.trim() || initialReturnBus || null
+  const restoredBusOnMountRef = useRef<string | null>(initialBus)
 
   // State
 
-  const [fleetVisible, setFleetVisible] = useState(true)
-  const [selectedRoutes, setSelectedRoutes] = useState<string[]>([])
-  const [selectedStops, setSelectedStops] = useState<{ dcode: string; name: string }[]>([])
+  const [fleetVisible, setFleetVisible] = useState(() => initialSavedView?.fleetVisible ?? true)
+  const [showStalePositions, setShowStalePositions] = useState(false)
+  const [selectedRoutes, setSelectedRoutes] = useState<string[]>(() => initialSavedView?.selectedRoutes ?? [])
+  const [selectedStops, setSelectedStops] = useState<{ dcode: string; name: string }[]>(
+    () => initialSavedView?.selectedStops ?? [],
+  )
 
-  const [selectedKapino, setSelectedKapino] = useState<string | null>(null)
+  const [selectedKapino, setSelectedKapino] = useState<string | null>(() => initialBus)
+  const [busCardMinimized, setBusCardMinimized] = useState(false)
   const [selectedStop, setSelectedStop] = useState<NearbyStop | null>(null)
   const [pickerEntities, setPickerEntities] = useState<{ buses: BusPosition[]; stops: NearbyStop[] } | null>(null)
   const [nearbyStops, setNearbyStops] = useState<NearbyStop[]>([])
   const [stopPins, setStopPins] = useState<Record<string, { lat: number; lon: number }>>({})
-  const [mapZoom, setMapZoom] = useState(11)
+  const [mapZoom, setMapZoom] = useState(initialZoom)
   const [mapCenter, setMapCenter] = useState<L.LatLng | null>(null)
   const [lastSearchedCenter, setLastSearchedCenter] = useState<{ lat: number; lon: number } | null>(null)
   const [areaStops, setAreaStops] = useState<NearbyStop[]>([])
   const [areaStopsLoading, setAreaStopsLoading] = useState(false)
   const areaAbortRef = useRef<AbortController | null>(null)
+
+  // Clear one-shot return token in a committed mount/pathname effect (StrictMode-safe and purges mismatched tokens)
+  useEffect(() => {
+    clearAracReturnBus()
+  }, [routeLocation.pathname])
+
+  // Sync selectedKapino when same-path URL ?bus= changes (e.g. /map?bus=A -> /map?bus=B -> /map)
+  useEffect(() => {
+    if (busQueryParam === prevBusQueryRef.current) return
+    prevBusQueryRef.current = busQueryParam
+    const nextBus = busQueryParam?.trim() ? busQueryParam.trim() : null
+    setSelectedStop(null)
+    setPickerEntities(null)
+    setSelectedKapino(nextBus)
+  }, [busQueryParam])
+
+  // Expand card whenever a new bus is selected
+  useEffect(() => {
+    setBusCardMinimized(false)
+  }, [selectedKapino])
+
+  // Persist viewport + active filters in sessionStorage (selectedKapino is never sticky — only one-shot on Daha Fazla Detay)
+  useEffect(() => {
+    saveMapViewState({
+      lat: mapCenter?.lat ?? initialCenter[0],
+      lon: mapCenter?.lng ?? initialCenter[1],
+      zoom: mapZoom,
+      selectedRoutes,
+      selectedStops,
+      fleetVisible,
+    })
+  }, [mapCenter, mapZoom, selectedRoutes, selectedStops, fleetVisible, initialCenter])
 
   useEffect(() => {
     return () => {
@@ -259,6 +349,14 @@ export default function MapPage() {
 
   // Fetch Fleet (Lazy)
   const { data: fleet, error: fleetError } = useFleet({ enabled: fleetVisible })
+  const { data: fleetMeta } = useQuery<FleetMeta>({
+    queryKey: ['fleet-meta'],
+    queryFn: ({ signal }) => api.fleet.meta({ signal }),
+    staleTime: 15_000,
+    refetchInterval: 45_000,
+    enabled: fleetVisible,
+  })
+  const isFleetStale = fleetVisible && fleetMeta?.stale === true
 
   // Fetch Route Buses (manual refetch loop for selected routes)
   const [routeBusMap, setRouteBusMap] = useState<Map<string, BusPosition[]>>(new Map())
@@ -353,19 +451,40 @@ export default function MapPage() {
   // Compute Display Buses
   const displayBuses = useMemo(() => {
     const map = new Map<string, BusPosition>()
+    const filterGhosts = isFleetStale && !showStalePositions
+    const nowMs = Date.now()
+    const STALE_FLEET_GHOST_THRESHOLD_MS = 900_000 // 15 minutes
+
+    const parseSeenMs = (lastSeen: string | null | undefined): number | null => {
+      if (!lastSeen) return null
+      const parsed = parseGpsTimestamp(lastSeen, nowMs) ?? parseIsoDate(lastSeen)
+      return parsed ? parsed.getTime() : null
+    }
+
     if (fleetVisible && fleet) {
-      for (const b of fleet) map.set(b.kapino, b)
+      for (const b of fleet) {
+        const seenMs = parseSeenMs(b.last_seen)
+        if (filterGhosts && (seenMs === null || nowMs - seenMs > STALE_FLEET_GHOST_THRESHOLD_MS)) {
+          continue
+        }
+        map.set(b.kapino, b)
+      }
     }
     for (const buses of routeBusMap.values()) {
       for (const b of buses) {
+        const seenMs = parseSeenMs(b.last_seen)
+        if (filterGhosts && (seenMs === null || nowMs - seenMs > STALE_FLEET_GHOST_THRESHOLD_MS)) {
+          continue
+        }
         const existing = map.get(b.kapino)
-        if (!existing || (parseIsoDate(b.last_seen)?.getTime() ?? 0) > (parseIsoDate(existing.last_seen)?.getTime() ?? 0)) {
+        const existingMs = existing ? (parseSeenMs(existing.last_seen) ?? 0) : -1
+        if (!existing || (seenMs ?? 0) > existingMs) {
           map.set(b.kapino, b)
         }
       }
     }
     return Array.from(map.values())
-  }, [fleet, fleetVisible, routeBusMap])
+  }, [fleet, fleetVisible, isFleetStale, showStalePositions, routeBusMap])
 
   // Unified stops combining nearbyStops, areaStops, and selectedStops
   const unifiedStops = useMemo<NearbyStop[]>(() => {
@@ -446,18 +565,26 @@ export default function MapPage() {
 
   // Selected Bus Detail Fetch
   const [selectedDetail, setSelectedDetail] = useState<BusDetail | null>(null)
+  const [selectedAracMissions, setSelectedAracMissions] = useState<AracMissionsResponse | null>(null)
   const [selectedRouteMeta, setSelectedRouteMeta] = useState<RouteMetadata[] | null>(null)
   const [selectedFirstStop, setSelectedFirstStop] = useState<string | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [detailError, setDetailError] = useState(false)
 
-  // Fetch Bus detail when kapino selected
+  // Fetch Bus detail when kapino selected (prefer user's sessionStorage token before autoDetail)
   useEffect(() => {
     setSelectedDetail(null)
+    setSelectedAracMissions(null)
     setSelectedRouteMeta(null)
     setSelectedFirstStop(null)
+    setDetailError(false)
     if (!selectedKapino) {
       return
     }
+    const skipInitialFly =
+      restoredBusOnMountRef.current === selectedKapino && initialSavedViewRef.current !== null
+    restoredBusOnMountRef.current = null
+
     const controller = new AbortController()
     const { signal } = controller
     let alive = true
@@ -467,25 +594,50 @@ export default function MapPage() {
         if (!alive || signal.aborted) return
         let enriched = { ...res }
         let activeFirstStop: string | null = null
-        try {
-          const aracData = await api.arac.autoDetail(selectedKapino, { signal })
-          if (!alive || signal.aborted) return
-          if (aracData && aracData.profile) {
-            enriched = { ...enriched, ...aracData.profile }
-            if (aracData.missions?.missions?.length > 0) {
-              const activeMission =
-                aracData.missions.missions.find(m => m.state === 'B') ??
-                aracData.missions.missions[0]
-              if (!enriched.resolved_route_code && activeMission.line_code) {
-                enriched.resolved_route_code = activeMission.line_code
-              }
-              activeFirstStop = activeMission.first_stop || null
-              if (!enriched.direction && activeMission.first_stop) {
-                enriched.direction = activeMission.first_stop
+        let aracMissions: AracMissionsResponse | null = null
+
+        const fetchAracWithSessionFirst = async () => {
+          const existingSession = loadAracSession(selectedKapino)
+          if (existingSession && typeof api.arac?.detail === 'function') {
+            try {
+              return await api.arac.detail(selectedKapino, existingSession, { signal })
+            } catch (err) {
+              if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) throw err
+              if (err instanceof ApiHttpError && (err.status === 401 || err.status === 403)) {
+                clearAracSession(selectedKapino)
               }
             }
           }
-        } catch(e) {
+          if (typeof api.arac?.autoDetail === 'function') {
+            return await api.arac.autoDetail(selectedKapino, { signal })
+          }
+          return null
+        }
+
+        try {
+          const aracData = await fetchAracWithSessionFirst()
+          if (!alive || signal.aborted) return
+          if (aracData) {
+            if (aracData.profile) {
+              enriched = { ...enriched, ...aracData.profile }
+            }
+            if (aracData.missions) {
+              aracMissions = aracData.missions
+              if (aracData.missions.missions?.length > 0) {
+                const activeMission =
+                  aracData.missions.missions.find((m) => m.state !== 'T') ??
+                  aracData.missions.missions[0]
+                if (!enriched.resolved_route_code && activeMission.line_code) {
+                  enriched.resolved_route_code = activeMission.line_code
+                }
+                activeFirstStop = activeMission.first_stop || null
+                if (!enriched.direction && activeMission.first_stop) {
+                  enriched.direction = activeMission.first_stop
+                }
+              }
+            }
+          }
+        } catch (e) {
           if (signal.aborted || (e instanceof Error && e.name === 'AbortError')) return
           console.error(e)
         }
@@ -501,16 +653,20 @@ export default function MapPage() {
         
         if (alive && !signal.aborted) {
           setSelectedDetail(enriched as unknown as BusDetail)
+          setSelectedAracMissions(aracMissions)
           setSelectedFirstStop(activeFirstStop)
           setSelectedRouteMeta(routeMeta)
           setDetailLoading(false)
-          if (res.latitude && res.longitude) {
-            mapRef.current?.flyTo([res.latitude, res.longitude], 15, { duration: 0.5 })
+          if (!skipInitialFly && res && res.latitude && res.longitude) {
+            mapRef.current?.flyTo?.([res.latitude, res.longitude], 15, { duration: 0.5 })
           }
         }
       })
       .catch(() => {
-        if (alive && !signal.aborted) setDetailLoading(false)
+        if (alive && !signal.aborted) {
+          setDetailLoading(false)
+          setDetailError(true)
+        }
       })
     return () => {
       alive = false
@@ -546,13 +702,183 @@ export default function MapPage() {
 
   const mergedDetail = useMemo(() => {
     const position = displayBuses.find(b => b.kapino === selectedKapino)
-    if (!selectedDetail) return position ? { ...position, plate: undefined, resolved_route_code: position.route_code, route_is_live: false, route_stops: [] } : null
+    if (!selectedDetail) return position ? { ...position, resolved_route_code: position.route_code, route_is_live: false, route_stops: [] } : null
     return { ...position, ...selectedDetail }
   }, [selectedDetail, selectedKapino, displayBuses])
 
+  const mapHeaderVariantBadge = useMemo(
+    () =>
+      resolveHeaderVariantBadge({
+        routeVariant: mergedDetail?.route_variant,
+        isTrueDepar: mergedDetail?.is_true_depar,
+        rule: getRouteRule(mergedDetail?.resolved_route_code || mergedDetail?.route_code, routeRules),
+        devMode: devDiagnosticsEnabled,
+      }),
+    [
+      mergedDetail?.route_variant,
+      mergedDetail?.is_true_depar,
+      mergedDetail?.resolved_route_code,
+      mergedDetail?.route_code,
+      routeRules,
+      devDiagnosticsEnabled,
+    ],
+  )
+
+  const mapCardTitle = useMemo(
+    () =>
+      formatBusDirectionLabel(
+        {
+          direction: mergedDetail?.direction,
+          direction_letter: mergedDetail?.direction_letter,
+          route_name: mergedDetail?.route_name,
+          first_stop: selectedFirstStop,
+          metadata: selectedRouteMeta,
+          route_stops: mergedDetail?.route_stops,
+        },
+        t('map.noDirectionInfo', 'Yön Bilgisi Yok'),
+      ).replace(/\s+→\s+/g, ' > '),
+    [mergedDetail, selectedFirstStop, selectedRouteMeta, t],
+  )
+
+  const activeAracMission = useMemo(() => {
+    const missions = selectedAracMissions?.missions
+    if (!missions?.length) return null
+    return missions.find((m) => m.state !== 'T') ?? missions[0]
+  }, [selectedAracMissions])
+
+  const mapLastStopAgeSec = useMemo(
+    () => computeValidLastStopAgeSec(mergedDetail),
+    [mergedDetail],
+  )
+
+  const mapIsStopPassStale = useMemo(
+    () =>
+      isStopPassTelemetryStale({
+        bus: mergedDetail,
+        lastStopAgeSec: mapLastStopAgeSec,
+        gpsLastSeenTs: mergedDetail?.last_seen,
+        routeIsLive: mergedDetail?.route_is_live === true,
+      }),
+    [mergedDetail, mapLastStopAgeSec],
+  )
+
+  const mapHasValidStopPass = Boolean(
+    mergedDetail?.route_is_live === true &&
+      mergedDetail?.last_stop_passed_at &&
+      mapLastStopAgeSec !== null,
+  )
+  const mapShowStopPassRow = mapHasValidStopPass || devDiagnosticsEnabled
+
+  const mapDevStopPassReason = useMemo(() => {
+    if (!devDiagnosticsEnabled || mapHasValidStopPass) return null
+    if (!selectedKapino) {
+      return t('stops.devStopPassNoKapino', {
+        defaultValue: 'Bilgi alınamadı: varış kaydında kapı no yok',
+      })
+    }
+    if (detailLoading) {
+      return t('stops.devStopPassLoading', {
+        defaultValue: 'Yükleniyor: hat araçları bekleniyor…',
+      })
+    }
+    if (detailError) {
+      return t('stops.devStopPassError', {
+        defaultValue: 'Bilgi alınamadı: hat araçları sorgusu hata verdi',
+      })
+    }
+    if (!mergedDetail) {
+      return t('stops.devStopPassNotInPointPassing', {
+        defaultValue: 'Bilgi alınamadı: araç point-passing listesinde yok',
+      })
+    }
+    if (mergedDetail.route_is_live !== true) {
+      return t('stops.devStopPassNotLiveRoute', {
+        defaultValue: 'Bilgi yok: araç aktif seferde değil (route_is_live=false)',
+      })
+    }
+    if (mergedDetail.last_stop_name || mergedDetail.stop_sequence != null) {
+      const raw =
+        mergedDetail.last_stop_name && mergedDetail.stop_sequence != null
+          ? `${mergedDetail.last_stop_name} (#${mergedDetail.stop_sequence})`
+          : mergedDetail.last_stop_name
+            ? mergedDetail.last_stop_name
+            : `#${mergedDetail.stop_sequence}`
+      return t('stops.devStopPassNullTimestamp', {
+        raw,
+        defaultValue: `Bilgi alınamadı: geçiş zamanı boş (GECISZAMANI=null · ham: ${raw})`,
+      })
+    }
+    return t('stops.devStopPassNoFields', {
+      defaultValue: 'Bilgi alınamadı: point-passing alanı yok (SOAP/filo kaynağı)',
+    })
+  }, [devDiagnosticsEnabled, mapHasValidStopPass, selectedKapino, detailLoading, detailError, mergedDetail, t])
+
+  const mapLastStopInfo = useMemo(() => {
+    if (!mergedDetail?.last_stop_passed_at || mapLastStopAgeSec === null) {
+      return {
+        text: t('stops.noStopPassData', { defaultValue: 'Durak geçiş bilgisi yok' }),
+        isEmpty: true,
+      }
+    }
+    const time = extractHHMM(mergedDetail.last_stop_passed_at) ?? mergedDetail.last_stop_passed_at
+    const age = formatRelativeAgeSeconds(mapLastStopAgeSec, t)
+    if (mergedDetail.last_stop_name && mergedDetail.stop_sequence != null) {
+      return {
+        text: `${mergedDetail.last_stop_name} (#${mergedDetail.stop_sequence}) · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (mergedDetail.last_stop_name) {
+      return {
+        text: `${mergedDetail.last_stop_name} · ${age} (${time})`,
+        isEmpty: false,
+      }
+    }
+    if (mergedDetail.stop_sequence != null) {
+      return {
+        text: t('stops.lastStopPassedSeqValue', {
+          seq: mergedDetail.stop_sequence,
+          age,
+          time,
+          defaultValue: `${mergedDetail.stop_sequence}. durak · ${age} (${time})`,
+        }),
+        isEmpty: false,
+      }
+    }
+    return { text: `${age} (${time})`, isEmpty: false }
+  }, [mergedDetail, mapLastStopAgeSec, t])
+
   return (
     <div className="relative flex flex-col overflow-hidden h-full bg-[#1e1e1e]">
-      <div className="absolute top-3 left-3 z-[1000] safe-area-pt">
+      {isFleetStale && (
+        <div
+          role="status"
+          data-testid="stale-fleet-banner"
+          className="shrink-0 z-[1050] safe-area-pt bg-amber-950/95 border-b border-amber-500/40 px-3 py-2 text-amber-200"
+        >
+          <div className="max-w-2xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p className="flex-1 min-w-[200px] leading-snug">
+              ⚠️ {t('map.staleFleetBanner', {
+                defaultValue:
+                  'İBB genel filo servisi şu an yanıt vermiyor; yalnızca son 15 dakikada durak/hat sorgularından yakalanan canlı araçlar gösteriliyor.',
+              })}
+            </p>
+            <button
+              type="button"
+              aria-pressed={showStalePositions}
+              onClick={() => setShowStalePositions((prev) => !prev)}
+              className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-100 font-semibold transition-colors"
+            >
+              {showStalePositions
+                ? t('map.hideStalePositions', { defaultValue: 'Eski konumları gizle' })
+                : t('map.showStalePositions', { defaultValue: 'Eski konumları da göster' })}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className={`absolute top-3 left-3 z-[1000] ${isFleetStale ? '' : 'safe-area-pt'}`}>
         <CompactBackButton
           testId="map-back-btn"
           className="!ml-0 bg-surface-card/90 backdrop-blur border border-surface-border shadow-lg"
@@ -581,8 +907,8 @@ export default function MapPage() {
       <MapContainer
         ref={mapRef}
         keyboard={false}
-        center={[41.015, 28.98]}
-        zoom={11}
+        center={initialCenter}
+        zoom={initialZoom}
         minZoom={MAP_MIN_ZOOM}
         maxZoom={MAP_MAX_ZOOM}
         maxBounds={ISTANBUL_BOUNDS}
@@ -669,93 +995,320 @@ export default function MapPage() {
         )}
       </MapContainer>
 
-      {/* ── 🚕 Bottom Controls Overlay ── */}
+      {/* ── Selected Bus Card (Full / Minimized) ── */}
       {selectedKapino && (
         <div className="absolute bottom-[160px] left-0 right-0 z-[1001] pointer-events-none flex justify-center pb-2 px-2">
-          <div className="pointer-events-auto w-full max-w-2xl bg-surface-card border border-surface-border rounded-xl shadow-2xl overflow-hidden pb-3">
-
-            {/* Header */}
-            <div className="flex items-center gap-3 px-4 py-3">
+          <div
+            data-testid="map-bus-card"
+            className={`pointer-events-auto w-full max-w-2xl bg-surface-card border border-surface-border rounded-xl shadow-2xl overflow-hidden ${
+              busCardMinimized ? '' : 'pb-3'
+            }`}
+          >
+            {busCardMinimized ? (
               <div
-                className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
-                style={{ backgroundColor: mergedDetail?.resolved_route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
+                data-testid="map-bus-card-minimized"
+                className="flex items-center gap-2 px-3 py-2"
               >
-                {mergedDetail?.resolved_route_code || '...'}
+                <button
+                  type="button"
+                  onClick={() => setBusCardMinimized(false)}
+                  className="flex items-center gap-2 flex-1 min-w-0 text-left"
+                >
+                  <span
+                    className="text-white font-mono font-bold text-xs rounded-lg px-2 py-1 shrink-0"
+                    style={{ backgroundColor: mergedDetail?.resolved_route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
+                  >
+                    {mergedDetail?.resolved_route_code || '...'}
+                  </span>
+                  <span className="text-xs font-semibold font-mono text-text-primary truncate">
+                    {[
+                      formatPlate(mergedDetail?.plate),
+                      selectedKapino,
+                      mergedDetail?.speed != null ? `${mergedDetail.speed} km/h` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="map-bus-minimize-btn"
+                  aria-expanded="false"
+                  aria-label={t('map.expandCard', { defaultValue: 'Kartı genişlet' })}
+                  onClick={() => setBusCardMinimized(false)}
+                  className="p-1.5 text-text-muted hover:text-text-primary shrink-0 text-sm leading-none"
+                >
+                  ▴
+                </button>
+                <button
+                  type="button"
+                  aria-label={t('map.closeDetails', { defaultValue: 'Detayları kapat' })}
+                  onClick={() => setSelectedKapino(null)}
+                  className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <p className="text-sm font-semibold text-text-primary truncate">
-                    {formatBusDirectionLabel(
-                      {
-                        direction: mergedDetail?.direction,
-                        direction_letter: mergedDetail?.direction_letter,
-                        route_name: mergedDetail?.route_name,
-                        first_stop: selectedFirstStop,
-                        metadata: selectedRouteMeta,
-                        route_stops: mergedDetail?.route_stops,
-                      },
-                      t('map.noDirectionInfo', 'Yön Bilgisi Yok'),
-                    )}
-                  </p>
-                  {detailLoading && <span className="text-[10px] text-brand-500 animate-pulse">{t('common.loading', 'yükleniyor...')}</span>}
+            ) : (
+              <>
+                {/* Header — parity with StopPage BusDetailSheet */}
+                <div className="flex items-start gap-3 px-4 py-3">
+                  <div
+                    className="text-white font-mono font-bold text-sm rounded-xl px-3 py-1.5 shrink-0"
+                    style={{ backgroundColor: mergedDetail?.resolved_route_code ? 'var(--color-warning)' : 'var(--color-text-3)' }}
+                  >
+                    {mergedDetail?.resolved_route_code || '...'}
+                  </div>
+                  <div className="flex-1 min-w-0 overflow-hidden">
+                    <div className="flex items-start gap-2 mb-0.5">
+                      <p data-testid="map-bus-title" className="text-sm font-semibold text-text-primary whitespace-normal break-words leading-snug">
+                        {mapCardTitle}
+                      </p>
+                      {detailLoading && <span className="text-[10px] text-brand-500 animate-pulse shrink-0">{t('common.loading', 'yükleniyor...')}</span>}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="text-xs text-text-secondary font-mono truncate">
+                        {[formatPlate(mergedDetail?.plate), selectedKapino].filter(Boolean).join('  ·  ')}
+                      </p>
+                      {mapHeaderVariantBadge && (() => {
+                        const isMain = mapHeaderVariantBadge.kind === 'main'
+                        const badgeTestId = isMain ? 'map-main-variant-badge' : 'map-depar-badge'
+                        const badgeLabel = isMain
+                          ? t('stops.mainRouteVariantWithCode', {
+                              code: mapHeaderVariantBadge.code,
+                              defaultValue: `Ana Hat · ${mapHeaderVariantBadge.code}`,
+                            })
+                          : t('stops.deparWithCode', {
+                              code: mapHeaderVariantBadge.code,
+                              defaultValue: `Depar · ${mapHeaderVariantBadge.code}`,
+                            })
+                        const toneClasses = isMain
+                          ? 'bg-surface-muted/70 hover:bg-surface-muted text-text-secondary border border-surface-border'
+                          : 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 dark:text-amber-400 border border-amber-500/30'
+                        return (
+                          <button
+                            type="button"
+                            data-testid={badgeTestId}
+                            disabled={!(mergedDetail?.resolved_route_code || mergedDetail?.route_code)}
+                            onClick={() => {
+                              const rc = mergedDetail?.resolved_route_code || mergedDetail?.route_code
+                              if (!rc || !mergedDetail?.route_variant) return
+                              navigate(buildDeparStopsUrl(rc, mergedDetail.route_variant, mergedDetail.direction_letter))
+                            }}
+                            className={`relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-left-2 before:-right-1 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded cursor-pointer disabled:cursor-default shrink-0 transition-colors ${toneClasses}`}
+                          >
+                            {badgeLabel}
+                          </button>
+                        )
+                      })()}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      data-testid="map-bus-minimize-btn"
+                      aria-expanded="true"
+                      aria-label={t('map.minimizeCard', { defaultValue: 'Kartı daralt' })}
+                      onClick={() => setBusCardMinimized(true)}
+                      className="p-1.5 text-text-muted hover:text-text-primary shrink-0 text-sm leading-none"
+                    >
+                      ▾
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t('map.closeDetails', { defaultValue: 'Detayları kapat' })}
+                      onClick={() => setSelectedKapino(null)}
+                      className="p-1.5 text-text-muted hover:text-text-secondary shrink-0"
+                    >
+                      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
-                <p className="text-xs text-text-secondary font-mono">
-                  {selectedKapino} {mergedDetail?.plate ? ` \u00b7 ${formatPlate(mergedDetail.plate)}` : ''}
-                </p>
-              </div>
-              <button onClick={() => setSelectedKapino(null)} className="p-1.5 text-text-muted hover:text-text-secondary shrink-0">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
 
-            {/* Info Strip */}
-            <div className="px-4 py-3 grid grid-cols-3 gap-2 border-t border-surface-muted mt-2">
-              <div className="flex flex-col items-center gap-0.5">
-                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('map.speed', 'Hız')}</p>
-                <p className="text-base font-bold text-text-primary">
-                  {mergedDetail?.speed ?? '?'} <span className="text-xs font-normal">km/h</span>
-                </p>
-              </div>
-              <div className="flex flex-col items-center gap-0.5">
-                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('map.plate', { defaultValue: 'Plaka' })}</p>
-                <p className="text-sm font-bold text-text-primary font-mono mt-0.5">{formatPlate(mergedDetail?.plate) ?? '?'}</p>
-              </div>
-              <div className="flex flex-col items-center gap-0.5">
-                <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('arac.lastSeen', 'Son Görülme')}</p>
-                <p className="text-sm font-bold text-text-primary mt-0.5">
-                  {mergedDetail?.last_seen ? formatGpsTimestamp(mergedDetail.last_seen, prefs.timestampMode, t) : '-'}
-                </p>
-              </div>
-            </div>
-
-            {/* Amenity Icons (Air Conditioning, etc.) */}
-            <AmenityIcons bus={mergedDetail} />
-
-            {/* CTA Buttons */}
-            <div className="px-4 pt-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <button
-                  onClick={() => {
-                    if (mergedDetail?.resolved_route_code) {
-                      navigate(`/routes/${mergedDetail.resolved_route_code}`)
-                    }
-                  }}
-                  disabled={!mergedDetail?.resolved_route_code}
-                  className="w-full bg-brand-600 hover:bg-brand-500 text-white font-semibold py-3 rounded-xl text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                {/* Standardized Telemetry Grid: HIZ · GPS ZAMANI (· KAPASİTE, or · VERİ KAYNAĞI only in Developer Mode) */}
+                <div
+                  data-testid="map-bus-telemetry-grid"
+                  className={`px-3 sm:px-4 py-2.5 grid ${
+                    mergedDetail?.full_capacity != null || devDiagnosticsEnabled ? 'grid-cols-3' : 'grid-cols-2'
+                  } gap-2 border-t border-surface-muted break-words`}
                 >
-                  {t('map.openRoute', 'Hattı Aç')} &rarr;
-                </button>
-                <button
-                  onClick={() => navigate(`/arac/bus/${encodeURIComponent(selectedKapino)}`)}
-                  className="w-full border border-surface-border text-brand-primary font-semibold py-3 rounded-xl text-sm transition-colors hover:border-brand-primary/60"
-                >
-                  {t('stops.moreDetail', 'Daha Fazla Detay')}
-                </button>
-              </div>
-            </div>
+                  <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                    <p className="text-[10px] text-text-muted uppercase tracking-wider">{t('map.speed', 'Hız')}</p>
+                    <p className="text-sm sm:text-base font-bold text-text-primary whitespace-nowrap">
+                      {mergedDetail?.speed != null ? `${mergedDetail.speed} km/h` : '—'}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                    <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                      {t('stops.gpsTimeLabel', { defaultValue: 'GPS Zamanı' })}
+                    </p>
+                    <p
+                      className={`text-xs font-bold font-mono leading-snug break-words ${
+                        mergedDetail?.last_seen && isGpsStale(mergedDetail.last_seen)
+                          ? 'text-amber-400'
+                          : 'text-text-primary'
+                      }`}
+                    >
+                      {mergedDetail?.last_seen && isGpsStale(mergedDetail.last_seen) && (
+                        <span
+                          title={t('arac.staleDataWarning')}
+                          aria-label={t('arac.staleDataWarning')}
+                          className="mr-1 cursor-help"
+                        >
+                          ⚠️
+                        </span>
+                      )}
+                      {mergedDetail?.last_seen ? formatGpsTimestamp(mergedDetail.last_seen, prefs.timestampMode, t) : '—'}
+                    </p>
+                  </div>
+                  {(mergedDetail?.full_capacity != null || devDiagnosticsEnabled) && (
+                    <div className="flex flex-col items-center text-center gap-0.5 min-w-0">
+                      {mergedDetail?.full_capacity != null ? (
+                        <>
+                          <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                            {t('amenities.capacity', { defaultValue: 'Kapasite' })}
+                          </p>
+                          <p className="text-xs font-bold text-text-primary leading-snug">
+                            {t('amenities.capacityCount', {
+                              count: mergedDetail.full_capacity,
+                              defaultValue: `${mergedDetail.full_capacity} Kişi`,
+                            })}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                            {t('stops.dataSourceLabel', { defaultValue: 'Veri Kaynağı' })}
+                          </p>
+                          <p
+                            data-testid="map-bus-source"
+                            className={`text-[11px] font-medium leading-snug break-words ${isFleetStale ? 'text-amber-400' : 'text-text-secondary'}`}
+                          >
+                            {isFleetStale
+                              ? t('stops.sourceStaleCache', { defaultValue: 'Önbellek' })
+                              : t('map.sourceFleetLive', { defaultValue: 'Canlı Filo' })}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
 
+                {/* Full-width SON GEÇİLEN DURAK cell (Normal Mode: valid live stop-pass only; Dev Mode: always with diagnostic reason) */}
+                {mapShowStopPassRow && (
+                  <div
+                    data-testid="map-bus-last-stop"
+                    className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-0.5 break-words"
+                  >
+                    <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                      {t('stops.lastStopPassedLabel', { defaultValue: 'Son Geçilen Durak' })}
+                    </p>
+                    {mapHasValidStopPass ? (
+                      <p className="text-xs font-bold text-text-primary leading-snug break-words">
+                        {mapLastStopInfo.text}
+                      </p>
+                    ) : (
+                      <p
+                        data-testid="map-dev-stop-pass-reason"
+                        className="text-[11px] font-normal text-text-secondary leading-snug break-words"
+                      >
+                        {mapDevStopPassReason}
+                      </p>
+                    )}
+                    {mapIsStopPassStale && (
+                      <p
+                        data-testid="map-stop-pass-stale-note"
+                        className="text-[11px] text-amber-500 dark:text-amber-400 font-medium leading-snug break-words"
+                      >
+                        {t('stops.onboardComputerStuckNote', { defaultValue: 'Araç bilgisayarı takılmış olabilir' })}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Operator / Vehicle Model & Mission Summary */}
+                {(mergedDetail?.operator_name ||
+                  mergedDetail?.operator ||
+                  mergedDetail?.vehicle_brand ||
+                  selectedAracMissions?.summary) && (
+                  <div
+                    data-testid="map-bus-profile-missions"
+                    className="px-3 sm:px-4 py-2 border-t border-surface-muted flex flex-col items-center text-center gap-1 break-words bg-surface-muted/10"
+                  >
+                    {(mergedDetail?.operator_name || mergedDetail?.operator || mergedDetail?.vehicle_brand) && (
+                      <p className="text-[11px] font-medium text-text-secondary break-words">
+                        {[
+                          mergedDetail.operator_name || mergedDetail.operator,
+                          [mergedDetail.vehicle_brand, mergedDetail.model_year].filter(Boolean).join(' '),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                    {selectedAracMissions?.summary && (
+                      <div className="flex flex-col items-center gap-0.5">
+                        <p className="text-[10px] text-text-muted uppercase tracking-wider">
+                          {t('map.lastStopAndMission', { defaultValue: 'Son Durak / Görev Özeti' })}
+                        </p>
+                        <p className="text-xs font-semibold text-text-primary leading-snug break-words">
+                          {[
+                            t('arac.missionsSummary', {
+                              count: selectedAracMissions.summary.mission_count,
+                              completed: selectedAracMissions.summary.completed_count,
+                              defaultValue: `${selectedAracMissions.summary.mission_count} sefer, ${selectedAracMissions.summary.completed_count} tamamlandı`,
+                            }),
+                            activeAracMission?.departure_time
+                              ? t('map.activeMissionDeparture', {
+                                  time: activeAracMission.departure_time,
+                                  defaultValue: `Aktif kalkış: ${activeAracMission.departure_time}`,
+                                })
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Shared 5-chip Amenity Row */}
+                <BusAmenityChips
+                  bus={mergedDetail}
+                  className="px-4 py-2.5 flex gap-2 justify-center flex-wrap border-t border-surface-muted bg-surface-muted/10"
+                />
+
+                {/* CTA Buttons */}
+                <div className="px-4 pt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      onClick={() => {
+                        if (mergedDetail?.resolved_route_code) {
+                          navigate(`/routes/${mergedDetail.resolved_route_code}`)
+                        }
+                      }}
+                      disabled={!mergedDetail?.resolved_route_code}
+                      className="w-full bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-xl text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {t('map.openRoute', 'Hattı Aç')} &rarr;
+                    </button>
+                    <button
+                      onClick={() => {
+                        saveAracReturnBus(routeLocation.pathname, selectedKapino)
+                        navigate(`/arac/bus/${encodeURIComponent(selectedKapino)}`)
+                      }}
+                      className="w-full border border-surface-border text-brand-primary font-semibold py-2.5 rounded-xl text-sm transition-colors hover:border-brand-primary/60"
+                    >
+                      {t('stops.moreDetail', 'Daha Fazla Detay')}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -887,6 +1440,7 @@ export default function MapPage() {
         />
       </div>
 
+      </div>
     </div>
   )
 }

@@ -8,6 +8,70 @@ interface ArrivalDensityPickerProps {
   hapticFeedback?: boolean
 }
 
+interface DensityTierPreview {
+  id: ArrivalListDensity
+  testId: string
+  labelKey: string
+  defaultLabel: string
+  outerPad: string
+  rowPad: string
+  badgeCls: string
+  titleCls: string
+  subCls: string
+  dividerCls: string
+  etaWrapCls: string
+  etaPillCls: string
+  separator: string
+}
+
+const DENSITY_TIERS: DensityTierPreview[] = [
+  {
+    id: 'cozy',
+    testId: 'density-option-cozy',
+    labelKey: 'settings.densityCozy',
+    defaultLabel: 'Ferah',
+    outerPad: 'px-4 py-2.5',
+    rowPad: 'gap-3 px-3.5 py-2.5',
+    badgeCls: 'px-2.5 py-1.5 min-w-[54px] text-xs rounded-xl',
+    titleCls: 'text-xs leading-snug',
+    subCls: 'text-xs tracking-wide',
+    dividerCls: 'my-2',
+    etaWrapCls: 'px-3.5 py-2.5',
+    etaPillCls: 'text-xs px-2.5 py-1 min-w-[52px]',
+    separator: '  ·  ',
+  },
+  {
+    id: 'comfortable',
+    testId: 'density-option-comfortable',
+    labelKey: 'settings.densityComfortable',
+    defaultLabel: 'Standart',
+    outerPad: 'px-2.5 py-2',
+    rowPad: 'gap-3 px-3 py-2',
+    badgeCls: 'px-2.5 py-1.5 min-w-[50px] text-xs rounded-xl',
+    titleCls: 'text-xs leading-snug',
+    subCls: 'text-xs tracking-wide',
+    dividerCls: 'my-2',
+    etaWrapCls: 'px-3 py-2',
+    etaPillCls: 'text-xs px-2.5 py-1 min-w-[52px]',
+    separator: '  ·  ',
+  },
+  {
+    id: 'compact',
+    testId: 'density-option-compact',
+    labelKey: 'settings.densityCompact',
+    defaultLabel: 'Kompakt',
+    outerPad: 'px-1.5 py-1.5',
+    rowPad: 'gap-2 px-2 py-1.5',
+    badgeCls: 'px-2 py-1 min-w-[44px] text-[11px] rounded-lg',
+    titleCls: 'text-[12px] font-medium leading-tight',
+    subCls: 'text-[10.5px] leading-tight',
+    dividerCls: 'my-1.5',
+    etaWrapCls: 'px-2 py-1.5',
+    etaPillCls: 'text-[11px] px-2 py-0.5 min-w-[44px]',
+    separator: ' · ',
+  },
+]
+
 function RadioDot({ selected }: { selected: boolean }) {
   return (
     <span
@@ -22,7 +86,8 @@ function RadioDot({ selected }: { selected: boolean }) {
 }
 
 /**
- * Telegram-style live-rendered selector comparing Standard vs. Compact stop arrival rows.
+ * Vertical 1:1 scale arrival-row density selector comparing Ferah (cozy),
+ * Standart (comfortable), and Kompakt (compact) stop list layouts.
  */
 export default function ArrivalDensityPicker({
   value,
@@ -31,6 +96,7 @@ export default function ArrivalDensityPicker({
 }: ArrivalDensityPickerProps) {
   const { t } = useTranslation()
   const minUnit = t('common.min', { defaultValue: 'dk' })
+  const deparLabel = t('stops.deparBadge', { defaultValue: 'DEPAR' })
 
   const select = (next: ArrivalListDensity) => {
     if (next !== value) {
@@ -53,96 +119,73 @@ export default function ArrivalDensityPicker({
       <div
         role="radiogroup"
         aria-labelledby="arrivalListDensity-label"
-        className="grid grid-cols-2 gap-3"
+        className="flex flex-col gap-3"
       >
-        {/* ── Comfortable / Standard Preview ─────────────────────────────── */}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === 'comfortable'}
-          data-testid="density-option-comfortable"
-          onClick={() => select('comfortable')}
-          className={`flex flex-col items-stretch text-left rounded-xl border p-2.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-            value === 'comfortable'
-              ? 'border-brand-500 bg-brand-500/10'
-              : 'border-surface-border bg-surface hover:border-text-muted/60'
-          }`}
-        >
-          <div className="h-24 flex flex-col justify-center gap-2 overflow-hidden" aria-hidden="true">
-            {[
-              { code: '500T', color: 'bg-emerald-600', eta: `1 ${minUnit}`, etaCls: 'bg-red-500 text-white' },
-              { code: '15F', color: 'bg-amber-500', eta: `6 ${minUnit}`, etaCls: 'bg-orange-500 text-white' },
-            ].map((row) => (
-              <div
-                key={row.code}
-                className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-surface-card border border-surface-border"
-              >
-                <span className={`${row.color} text-white font-mono font-bold text-[8px] px-1.5 py-1 rounded-md shrink-0`}>
-                  {row.code}
+        {DENSITY_TIERS.map((tier) => {
+          const selected = value === tier.id
+          return (
+            <button
+              key={tier.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              data-testid={tier.testId}
+              onClick={() => select(tier.id)}
+              className={`flex flex-col items-stretch text-left rounded-xl border overflow-hidden transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
+                selected
+                  ? 'border-brand-500 bg-brand-500/10'
+                  : 'border-surface-border bg-surface hover:border-text-muted/60'
+              }`}
+            >
+              {/* Tier Header */}
+              <div className="px-3 py-2 border-b border-surface-border/70 flex items-center justify-between gap-2">
+                <span className={`text-xs font-semibold ${selected ? 'text-text-primary' : 'text-text-secondary'}`}>
+                  {t(tier.labelKey, { defaultValue: tier.defaultLabel })}
                 </span>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <div className="h-1.5 w-4/5 rounded-full bg-text-secondary/50" />
-                  <div className="h-1 w-3/5 rounded-full bg-text-muted/40" />
-                </div>
-                <span className={`${row.etaCls} text-[8px] font-bold px-1.5 py-0.5 rounded-full shrink-0`}>
-                  {row.eta}
-                </span>
+                <RadioDot selected={selected} />
               </div>
-            ))}
-          </div>
 
-          <div className="mt-2 pt-2 border-t border-surface-border/70 flex items-center justify-between gap-2">
-            <span className={`text-xs font-semibold ${value === 'comfortable' ? 'text-text-primary' : 'text-text-secondary'}`}>
-              {t('settings.densityComfortable', { defaultValue: 'Standart' })}
-            </span>
-            <RadioDot selected={value === 'comfortable'} />
-          </div>
-        </button>
-
-        {/* ── Compact Preview ────────────────────────────────────────────── */}
-        <button
-          type="button"
-          role="radio"
-          aria-checked={value === 'compact'}
-          data-testid="density-option-compact"
-          onClick={() => select('compact')}
-          className={`flex flex-col items-stretch text-left rounded-xl border p-2.5 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-            value === 'compact'
-              ? 'border-brand-500 bg-brand-500/10'
-              : 'border-surface-border bg-surface hover:border-text-muted/60'
-          }`}
-        >
-          <div className="h-24 flex flex-col justify-center gap-1 overflow-hidden" aria-hidden="true">
-            {[
-              { code: '97', color: 'bg-emerald-600', eta: `1${minUnit}`, etaCls: 'bg-red-500 text-white' },
-              { code: '19F', color: 'bg-amber-500', eta: `4${minUnit}`, etaCls: 'bg-red-500 text-white' },
-              { code: '41AT', color: 'bg-sky-500', eta: `31${minUnit}`, etaCls: 'bg-emerald-500 text-white' },
-            ].map((row) => (
+              {/* 1:1 Simulated Stop-List Strip with Tier's Real Outer Horizontal Padding */}
               <div
-                key={row.code}
-                className="flex items-center gap-1.5 px-1.5 py-1 rounded bg-surface-card border border-surface-border"
+                aria-hidden="true"
+                className={`bg-[var(--color-bg)] ${tier.outerPad}`}
               >
-                <span className={`${row.color} text-white font-mono font-bold text-[7.5px] px-1 py-0.5 rounded shrink-0`}>
-                  {row.code}
-                </span>
-                <div className="flex-1 min-w-0 space-y-0.5">
-                  <div className="h-1.5 w-11/12 rounded-full bg-text-secondary/50" />
-                  <div className="h-1 w-2/3 rounded-full bg-text-muted/40" />
+                <div className="card flex items-stretch gap-0 p-0 overflow-hidden">
+                  <div className={`flex items-center flex-1 min-w-0 ${tier.rowPad}`}>
+                    <div
+                      style={{ backgroundColor: 'var(--color-warning)' }}
+                      className={`text-white font-mono font-bold text-center shrink-0 leading-tight ${tier.badgeCls}`}
+                    >
+                      15TY
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-text-primary truncate ${tier.titleCls}`}>
+                        ÜSKÜDAR &gt; ÜMRANİYE
+                      </p>
+                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                        <p className={`text-text-secondary font-mono truncate ${tier.subCls}`}>
+                          {`34 HO 3517${tier.separator}C-1073`}
+                        </p>
+                        <span className="shrink-0 inline-flex items-center font-bold uppercase tracking-wider rounded bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 text-[9px] leading-tight px-1 py-0">
+                          {deparLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className={`w-px bg-surface-muted shrink-0 ${tier.dividerCls}`} />
+                  <div className={`shrink-0 flex items-center justify-center ${tier.etaWrapCls}`}>
+                    <span
+                      className={`inline-flex items-center justify-center font-bold rounded-full whitespace-nowrap bg-red-500 text-white ${tier.etaPillCls}`}
+                    >
+                      <span>4 {minUnit}</span>
+                      <span className="ml-0.5 opacity-60 text-[10px] leading-none">›</span>
+                    </span>
+                  </div>
                 </div>
-                <span className={`${row.etaCls} text-[7.5px] font-bold px-1 py-0.5 rounded-full shrink-0`}>
-                  {row.eta}
-                </span>
               </div>
-            ))}
-          </div>
-
-          <div className="mt-2 pt-2 border-t border-surface-border/70 flex items-center justify-between gap-2">
-            <span className={`text-xs font-semibold ${value === 'compact' ? 'text-text-primary' : 'text-text-secondary'}`}>
-              {t('settings.densityCompact', { defaultValue: 'Kompakt' })}
-            </span>
-            <RadioDot selected={value === 'compact'} />
-          </div>
-        </button>
+            </button>
+          )
+        })}
       </div>
     </div>
   )

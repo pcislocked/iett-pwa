@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useArrivals } from '@/hooks/useArrivals'
 import { etaTextClass } from '@/utils/etaColor'
+import { formatLocalizedEtaRaw } from '@/utils/etaFormat'
 import type { NearbyStop } from '@/api/client'
 
 export interface MapStopCardProps {
@@ -93,7 +94,10 @@ export default function MapStopCard({ stop, onClose, onOpenStop }: MapStopCardPr
               </div>
             ) : topArrivals.length > 0 ? (
               topArrivals.map((a) => {
-                const eta = a.eta_minutes !== null ? `${a.eta_minutes} ${t('common.min', 'dk')}` : (a.eta_raw ?? '-')
+                const eta =
+                  a.eta_minutes !== null
+                    ? `${a.eta_minutes} ${t('common.min', 'dk')}`
+                    : (formatLocalizedEtaRaw(a.eta_raw, t) || '-')
                 const color = etaTextClass(a.eta_minutes)
                 return (
                   <div

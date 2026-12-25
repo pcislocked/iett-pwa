@@ -14,7 +14,7 @@ const VALID_GPS_CONSENT = new Set(['pending', 'granted', 'denied'])
 const VALID_TIMESTAMP_MODES = new Set(['relative', 'absolute', 'both'])
 const VALID_TIMEBAR_FORMATS = new Set(['standard', 'compact', 'emoji'])
 const VALID_SPLIT_MODES = new Set(['auto', 'always-split', 'list-first'])
-const VALID_DENSITIES = new Set(['comfortable', 'compact'])
+const VALID_DENSITIES = new Set(['cozy', 'comfortable', 'compact'])
 
 const MAX_PINNED = 20
 const MAX_FAVORITES = 200

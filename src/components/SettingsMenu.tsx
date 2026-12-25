@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import AppLogo from '@/components/AppLogo'
@@ -95,6 +95,29 @@ export default function SettingsMenu({ language, gpsConsent }: {
 
       <section className="settings-group overflow-hidden" aria-labelledby="settings-about">
         <h2 id="settings-about" className="settings-heading px-4 pt-3 pb-1">{t('settings.about')}</h2>
+        <div
+          aria-disabled="true"
+          data-testid="settings-help-soon-row"
+          className="flex min-h-[58px] items-center gap-4 px-4 py-2 max-[300px]:gap-3 max-[300px]:px-3 opacity-75 cursor-default select-none"
+        >
+          <span
+            aria-hidden="true"
+            className="grid size-7 shrink-0 place-items-center rounded-[10px] bg-gradient-to-b from-white/15 to-transparent text-white"
+            style={{ backgroundColor: '#14b8a6' }}
+          >
+            <svg viewBox="0 0 24 24" className="size-[19px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2Z" />
+            </svg>
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
+            <span className="text-base font-medium leading-5 text-text-primary">
+              {t('settings.helpAndTipsSoon', { defaultValue: 'Yardım & İpuçları (Yakında)' })}
+            </span>
+            <span className="text-[13px] leading-[18px] text-text-secondary">
+              {t('settings.helpAndTipsSoonSub', { defaultValue: 'Ekran görüntülü kullanım rehberi yakında eklenecek' })}
+            </span>
+          </span>
+        </div>
         <MenuRow to="/changelog" testId="settings-changelog-link" color="#0faac3"
           title={t('settings.changelog')} subtitle={t('announcements.changelogDesc')}>
           <path d="M3 5v5h5M3 10a9 9 0 1 1 1.8 7.5M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />

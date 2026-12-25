@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BottomBarContext } from '@/hooks/useBottomBar'
 import { DEFAULT_PREFS, coercePrefs, prefersReducedMotionFromBrowser, useUserPrefs } from '@/hooks/useUserPrefs'
+import { validateBackupPayload } from '@/utils/backupValidation'
 import { clearRecent, getRecent, scheduleAddRecent } from '@/hooks/useRecentSearches'
 import App, { AnimatedMain } from '@/App'
 import OrientationGuard from '@/components/OrientationGuard'
@@ -42,6 +43,7 @@ vi.mock('@/api/client', async () => {
         routes: vi.fn(),
         arrivals: vi.fn(),
         announcements: vi.fn(),
+        announcementsEnvelope: vi.fn(),
       },
       notices: {
         global: vi.fn(),
@@ -77,6 +79,11 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     vi.mocked(api.stops.routes).mockResolvedValue(['15', '15F'])
     vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
     vi.mocked(api.stops.announcements).mockResolvedValue([])
+    vi.mocked(api.stops.announcementsEnvelope).mockResolvedValue({
+      items: [],
+      degraded: false,
+      failed_sources: [],
+    })
     vi.mocked(api.notices.global).mockResolvedValue([])
     vi.mocked(api.routes.buses).mockResolvedValue([])
   })
@@ -86,36 +93,52 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
   })
 
   it.each([
-    ['iPhone CriOS', 'standalone', true],
-    ['iPhone CriOS', 'navigator', true],
-    ['iPad', 'fullscreen', true],
-    ['iPhone CriOS', 'browser', false],
-    ['Android Chrome', 'standalone', false],
-    ['Desktop Chrome', 'browser', false],
-  ] as const)('protects the top inset on %s in %s mode (BUG-14)', (userAgent, mode, enabled) => {
-    vi.stubGlobal('navigator', { userAgent, standalone: mode === 'navigator', onLine: true })
-    vi.stubGlobal('matchMedia', (media: string) => ({
-      media,
-      matches: media === `(display-mode: ${mode})`,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }))
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <App />
-      </QueryClientProvider>,
-    )
-    expect(!!container.querySelector('.app-shell[data-ios-standalone="true"]')).toBe(enabled)
-    const shield = container.querySelector('.ios-top-shield')
-    expect(!!shield).toBe(enabled)
-    if (enabled) expect(shield).toHaveClass('backdrop-blur-md', 'pointer-events-none')
-  })
+    ['iPhone CriOS', 'iPhone', 5, 'standalone', true, true, false],
+    ['iPhone CriOS', 'iPhone', 5, 'navigator', true, true, false],
+    ['iPad', 'iPad', 5, 'fullscreen', true, false, true],
+    ['Macintosh MacIntel', 'MacIntel', 5, 'standalone', true, false, true],
+    ['iPhone CriOS', 'iPhone', 5, 'browser', false, false, false],
+    ['Android Chrome', 'Linux armv8l', 5, 'standalone', false, false, false],
+    ['Desktop Chrome', 'MacIntel', 0, 'browser', false, false, false],
+  ] as const)(
+    'protects the top inset on iPhone while omitting blur shield on iPadOS (%s in %s mode)',
+    (userAgent, platform, maxTouchPoints, mode, standaloneIos, expectShield, expectIpad) => {
+      vi.stubGlobal('navigator', {
+        userAgent,
+        platform,
+        maxTouchPoints,
+        standalone: mode === 'navigator',
+        onLine: true,
+      })
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        media,
+        matches: media === `(display-mode: ${mode})`,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <App />
+        </QueryClientProvider>,
+      )
+      expect(!!container.querySelector('.app-shell[data-ios-standalone="true"]')).toBe(standaloneIos)
+      expect(!!container.querySelector('.app-shell[data-ipados="true"]')).toBe(expectIpad)
+      const shield = container.querySelector('.ios-top-shield')
+      expect(!!shield).toBe(expectShield)
+      if (expectShield) {
+        expect(shield).toHaveClass('backdrop-blur-md', 'overflow-hidden', 'pointer-events-none')
+      }
+    },
+  )
 
-  it('shares the iOS zero-inset fallback between headers and the blur shield (BUG-14)', () => {
+  it('shares the iPhone zero-inset fallback, keeps iPadOS at env(safe-area-inset-top), and guards kiosk attribution links (BUG-14)', () => {
     const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf-8')
     expect(css).toContain('--ios-safe-top: max(env(safe-area-inset-top, 0px), 20px)')
+    expect(css).toContain('--ios-safe-top: env(safe-area-inset-top, 0px)')
     expect(css).toMatch(/\.ios-top-safe\s*\{\s*padding-top: var\(--ios-safe-top, env\(safe-area-inset-top, 0px\)\)/)
-    expect(css).toMatch(/\.ios-top-shield\s*\{\s*height: var\(--ios-safe-top\)/)
+    expect(css).toMatch(/\.ios-top-shield\s*\{[^}]*height: var\(--ios-safe-top\);[^}]*overflow: hidden;/)
+    expect(css).toContain('.kiosk-map-locked .leaflet-control-attribution a')
+    expect(css).toContain('[data-kiosk-locked="true"] .leaflet-control-attribution a')
   })
 
   it('defaults showTimebar to false on fresh installs but preserves true on upgrade (BUG-16)', () => {
@@ -157,21 +180,40 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('renders live Telegram-style ArrivalDensityPicker with 97, 19F, 41AT, 31dk preview cards (BUG-20)', () => {
+  it('renders 3-tier vertical 1:1 ArrivalDensityPicker (cozy/comfortable/compact) and supports cozy in prefs & backup validation (BUG-20 / Madde 11)', () => {
     const onChange = vi.fn()
     render(<ArrivalDensityPicker value="comfortable" onChange={onChange} hapticFeedback={false} />)
 
+    const cozy = screen.getByTestId('density-option-cozy')
     const comfort = screen.getByTestId('density-option-comfortable')
     const compact = screen.getByTestId('density-option-compact')
+    expect(cozy.getAttribute('aria-checked')).toBe('false')
     expect(comfort.getAttribute('aria-checked')).toBe('true')
     expect(compact.getAttribute('aria-checked')).toBe('false')
-    expect(compact.textContent).toContain('97')
-    expect(compact.textContent).toContain('19F')
-    expect(compact.textContent).toContain('41AT')
-    expect(compact.textContent).toContain('31dk')
 
+    expect(cozy.textContent).toContain('Ferah')
+    expect(comfort.textContent).toContain('Standart')
+    expect(compact.textContent).toContain('Kompakt')
+    expect(cozy.textContent).toContain('15TY')
+    expect(cozy.textContent).toContain('ÜSKÜDAR > ÜMRANİYE')
+    expect(cozy.textContent).toContain('34 HO 3517')
+    expect(cozy.textContent).toContain('C-1073')
+    expect(cozy.textContent).toContain('DEPAR')
+    expect(cozy.textContent).toContain('4 dk')
+
+    fireEvent.click(cozy)
+    expect(onChange).toHaveBeenCalledWith('cozy')
     fireEvent.click(compact)
     expect(onChange).toHaveBeenCalledWith('compact')
+
+    expect(coercePrefs({ arrivalListDensity: 'cozy' }).arrivalListDensity).toBe('cozy')
+    expect(
+      validateBackupPayload({
+        _schemaVersion: 2,
+        _app: 'iett-pwa',
+        preferences: { arrivalListDensity: 'cozy' },
+      }).valid,
+    ).toBe(true)
   })
 
   it('renders compact flat architecture strip and Force Refresh button in TimestampInfoModal (BUG-22)', () => {
@@ -408,9 +450,10 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     )
 
     const routeBadge = await screen.findByText('41AT')
-    const linkEl = routeBadge.closest('a')
-    expect(linkEl?.className).toContain('py-1.5')
-    expect(linkEl?.className).toContain('px-2')
+    const rowContainer = routeBadge.parentElement
+    expect(rowContainer?.className).toContain('py-1.5')
+    expect(rowContainer?.className).toContain('px-2')
+    expect(rowContainer?.querySelector('a')).toBeTruthy()
 
     const menuBtn = screen.getByTestId('stop-actions-menu-btn')
     fireEvent.click(menuBtn)
@@ -636,6 +679,41 @@ describe('Bugfix Round 1 (BUG-12..BUG-22)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('does not trigger exit transition or remount layer on same-pathname query/hash updates (Madde 13)', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let navFn!: ReturnType<typeof useNavigate>
+    function NavGrabber({ onNav }: { onNav: (n: ReturnType<typeof useNavigate>) => void }) {
+      const nav = useNavigate()
+      useEffect(() => { onNav(nav) }, [nav, onNav])
+      return null
+    }
+
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <BottomBarContext.Provider value={{ customTabs: null, setCustomTabs: vi.fn() }}>
+          <MemoryRouter initialEntries={['/']}>
+            <NavGrabber onNav={(n) => { navFn = n }} />
+            <AnimatedMain />
+          </MemoryRouter>
+        </BottomBarContext.Provider>
+      </QueryClientProvider>,
+    )
+
+    const initialLayerNode = container.querySelector('[data-transition-mode]')
+    expect(initialLayerNode).toBeTruthy()
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+
+    // Same-pathname query update (?bus=M-100) must NOT create an exit layer or remount the DOM layer
+    act(() => { navFn('/?bus=M-100', { replace: true }) })
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+    expect(container.querySelector('[data-transition-mode]')).toBe(initialLayerNode)
+
+    // Same-pathname query clear must also keep the exact same DOM node with zero transition
+    act(() => { navFn('/', { replace: true }) })
+    expect(container.querySelector('[data-dpad-exiting="true"]')).toBeNull()
+    expect(container.querySelector('[data-transition-mode]')).toBe(initialLayerNode)
   })
 
   it('saves recent search immediately without delay when pageTransitions setting is disabled', () => {

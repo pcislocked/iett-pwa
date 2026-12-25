@@ -20,6 +20,8 @@ import {
   api,
   ApiHttpError,
   getConfiguredApiBase,
+  type Amenities,
+  type Arrival,
   type GlobalNotice,
   type HomeBundleRequest,
   type HomeBundleResponse,
@@ -182,6 +184,111 @@ const EMPTY_STATE: HydratedBundleState = {
   official_announcements: null,
 }
 
+function normalizeHydratedAmenities(raw: unknown): Amenities | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const a = raw as Record<string, unknown>
+  const knownKeys = ['usb', 'wifi', 'ac', 'accessible', 'bicycle'] as const
+  const hasAnyValidField = knownKeys.some((k) => typeof a[k] === 'boolean')
+  if (!hasAnyValidField) return null
+  return {
+    usb: typeof a.usb === 'boolean' ? a.usb : (a.usb === null ? null : undefined),
+    wifi: typeof a.wifi === 'boolean' ? a.wifi : (a.wifi === null ? null : undefined),
+    ac: typeof a.ac === 'boolean' ? a.ac : (a.ac === null ? null : undefined),
+    accessible:
+      typeof a.accessible === 'boolean'
+        ? a.accessible
+        : (a.accessible === null ? null : undefined),
+    bicycle:
+      typeof a.bicycle === 'boolean' ? a.bicycle : (a.bicycle === null ? null : undefined),
+  }
+}
+
+function normalizeHydratedArrival(raw: unknown): Arrival | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  if (typeof item.route_code !== 'string') return null
+  const pred = item.prediction_type
+  return {
+    route_code: item.route_code,
+    destination: typeof item.destination === 'string' ? item.destination : '',
+    eta_minutes: typeof item.eta_minutes === 'number' && Number.isFinite(item.eta_minutes) ? item.eta_minutes : null,
+    eta_raw: typeof item.eta_raw === 'string' ? item.eta_raw : '',
+    plate: typeof item.plate === 'string' ? item.plate : null,
+    kapino: typeof item.kapino === 'string' ? item.kapino : null,
+    lat: typeof item.lat === 'number' && Number.isFinite(item.lat) ? item.lat : null,
+    lon: typeof item.lon === 'number' && Number.isFinite(item.lon) ? item.lon : null,
+    speed_kmh: typeof item.speed_kmh === 'number' && Number.isFinite(item.speed_kmh) ? item.speed_kmh : null,
+    last_seen_ts: typeof item.last_seen_ts === 'string' ? item.last_seen_ts : null,
+    route_variant: typeof item.route_variant === 'string' ? item.route_variant : (item.route_variant === null ? null : undefined),
+    prediction_type: pred === 'live' || pred === 'scheduled' ? pred : (pred === null ? null : undefined),
+    stop_order: typeof item.stop_order === 'number' && Number.isFinite(item.stop_order) ? item.stop_order : (item.stop_order === null ? null : undefined),
+    data_source:
+      item.data_source === 'ntcapi_ybs' || item.data_source === 'iett_html'
+        ? item.data_source
+        : (item.data_source === null ? null : undefined),
+    destination_is_directional:
+      typeof item.destination_is_directional === 'boolean'
+        ? item.destination_is_directional
+        : (item.destination_is_directional === null ? null : undefined),
+    amenities: normalizeHydratedAmenities(item.amenities),
+  }
+}
+
+/**
+ * Safely hydrate cached Home Bundle snapshots across schema versions (e.g. v0.5.2.3 snapshots
+ * missing v0.5.3 Arrival fields and v0.5.3 snapshots containing route_variant, prediction_type,
+ * stop_order, and amenities.bicycle).
+ */
+export function hydrateCachedHomeBundleSnapshot(
+  raw: unknown,
+  snapshotLocMatches: boolean,
+): HydratedBundleState {
+  if (!raw || typeof raw !== 'object') return EMPTY_STATE
+  const snap = raw as Partial<CachedBundleSnapshot>
+
+  const normalizedStops: Record<string, HomeStopBundleItem> = {}
+  if (snap.stops && typeof snap.stops === 'object') {
+    for (const [code, entry] of Object.entries(snap.stops)) {
+      if (!entry || typeof entry !== 'object') continue
+      const rawArrivals = Array.isArray(entry.arrivals) ? entry.arrivals : []
+      const arrivals: Arrival[] = []
+      for (const a of rawArrivals) {
+        const norm = normalizeHydratedArrival(a)
+        if (norm) arrivals.push(norm)
+      }
+      normalizedStops[code] = {
+        detail: entry.detail ?? null,
+        arrivals,
+        arrivals_updated_at: entry.arrivals_updated_at ?? null,
+        total_arrivals: typeof entry.total_arrivals === 'number' ? entry.total_arrivals : arrivals.length,
+        error: entry.error ?? null,
+      }
+    }
+  }
+
+  const normalizedRoutes: Record<string, HomeRouteBundleItem> = {}
+  if (snap.routes && typeof snap.routes === 'object') {
+    for (const [code, entry] of Object.entries(snap.routes)) {
+      if (!entry || typeof entry !== 'object') continue
+      normalizedRoutes[code] = {
+        metadata: Array.isArray(entry.metadata) ? entry.metadata : [],
+        schedule: Array.isArray(entry.schedule) ? entry.schedule : [],
+        error: entry.error ?? null,
+      }
+    }
+  }
+
+  return {
+    server_time: snap.server_time ?? null,
+    stops: normalizedStops,
+    nearby: snapshotLocMatches && Array.isArray(snap.nearby) ? snap.nearby : [],
+    nearbyLoaded: snapshotLocMatches ? Boolean(snap.nearbyLoaded) : false,
+    routes: normalizedRoutes,
+    global_notices: Array.isArray(snap.global_notices) ? snap.global_notices : [],
+    official_announcements: snap.official_announcements ?? null,
+  }
+}
+
 /**
  * Progressive viewport-bounded Home Bundle hook.
  *
@@ -222,17 +329,7 @@ export function useHomeBundle({
     canStream ? 'stream' : canBundle ? 'bundle' : 'legacy',
   )
   const [state, setState] = useState<HydratedBundleState>(() =>
-    initialSnapshot
-      ? {
-          server_time: initialSnapshot.server_time,
-          stops: initialSnapshot.stops,
-          nearby: snapshotLocMatches ? initialSnapshot.nearby : [],
-          nearbyLoaded: snapshotLocMatches ? initialSnapshot.nearbyLoaded : false,
-          routes: initialSnapshot.routes,
-          global_notices: initialSnapshot.global_notices,
-          official_announcements: initialSnapshot.official_announcements,
-        }
-      : EMPTY_STATE,
+    hydrateCachedHomeBundleSnapshot(initialSnapshot, snapshotLocMatches),
   )
   const [inFlightCount, setInFlightCount] = useState(0)
   const [nearbyInFlight, setNearbyInFlight] = useState(false)

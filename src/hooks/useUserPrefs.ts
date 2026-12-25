@@ -27,7 +27,7 @@ export interface FavStop {
 }
 
 export type StopMapSplitMode = 'auto' | 'always-split' | 'list-first'
-export type ArrivalListDensity = 'comfortable' | 'compact'
+export type ArrivalListDensity = 'cozy' | 'comfortable' | 'compact'
 
 export interface UserPrefs {
   pinnedStops: PinnedStop[]
@@ -201,7 +201,7 @@ export function coercePrefs(raw: unknown): UserPrefs {
         ? r.stopMapSplitMode
         : 'auto',
     arrivalListDensity:
-      r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
+      r.arrivalListDensity === 'cozy' || r.arrivalListDensity === 'compact' || r.arrivalListDensity === 'comfortable'
         ? r.arrivalListDensity
         : 'comfortable',
     homeCompactRows: typeof r.homeCompactRows === 'boolean' ? r.homeCompactRows : false,

@@ -7,13 +7,17 @@ import {
   getStartupTraceReport,
   isStartupAwaitingLateNearby,
   isStartupColdBootActive,
+  markStartupSpan,
   notifyStartupDegraded,
   notifyStartupGovSlow,
   notifyStartupItem,
   notifyStartupLateNearbyReady,
   notifyStartupMeta,
+  notifyStartupSwUpdating,
+  onStartupSettled,
   registerStartupColdBatches,
   resetStartupTraceForTests,
+  setDevDiagnosticsEnabled,
 } from '../startupTrace'
 
 describe('startupTrace cold-start state machine', () => {
@@ -76,11 +80,12 @@ describe('startupTrace cold-start state machine', () => {
     vi.advanceTimersByTime(3_400)
     expect(getStartupStatusSnapshot().phase).toBe('done')
 
-    // Late GPS + nearby stops finally arrive later
+    // Late GPS + nearby stops finally arrive later (after phase reached 'done')
     vi.spyOn(performance, 'now').mockReturnValue(6800)
     notifyStartupLateNearbyReady(3)
     const late = getStartupStatusSnapshot()
     expect(late.phase).toBe('late-nearby')
+    expect(late.lateNearbyCombined).toBe(false)
     expect(late.readyMs).toBe(1421) // unchanged!
     expect(isStartupAwaitingLateNearby()).toBe(false)
 
@@ -93,6 +98,30 @@ describe('startupTrace cold-start state machine', () => {
     const report = getStartupTraceReport()
     expect(report.spans.some((s) => s.name === 'boot:ready')).toBe(true)
     expect(report.spans.some((s) => s.name === 'boot:late-nearby')).toBe(true)
+  })
+
+  it('sets lateNearbyCombined=true and preserves readyMs when late nearby arrives before fade-out finishes', () => {
+    registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
+    notifyStartupMeta([])
+    notifyStartupItem('stop', '301341', false)
+    completeStartupColdBatch({ ok: true, gpsStillLocating: true })
+
+    vi.advanceTimersByTime(500)
+    notifyStartupLateNearbyReady(2)
+
+    const combined = getStartupStatusSnapshot()
+    expect(combined.phase).toBe('late-nearby')
+    expect(combined.lateNearbyCombined).toBe(true)
+    expect(combined.readyMs).toBe(1421)
+    expect(combined.fading).toBe(false)
+
+    // Hold timer reset to full 3s
+    vi.advanceTimersByTime(2_900)
+    expect(getStartupStatusSnapshot().phase).toBe('late-nearby')
+    expect(getStartupStatusSnapshot().fading).toBe(false)
+    vi.advanceTimersByTime(500)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupStatusSnapshot().lateNearbyCombined).toBe(false)
   })
 
   it('records gov cooldown, partial timeouts, and complete failures accurately', () => {
@@ -174,5 +203,63 @@ describe('startupTrace cold-start state machine', () => {
     expect(isStartupColdBootActive()).toBe(false)
     expect(getStartupStatusSnapshot().phase).toBe('done')
     expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(false)
+  })
+
+  it('records zero spans and keeps phase=done when Developer Diagnostics Mode is disabled, while still settling onStartupSettled (Madde 19)', () => {
+    resetStartupTraceForTests({ initialHome: true, enabled: false })
+    const perfMarkSpy = vi.spyOn(performance, 'mark')
+
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(markStartupSpan('boot:test')).toBe(0)
+    expect(perfMarkSpy).not.toHaveBeenCalled()
+
+    const settled = vi.fn()
+    const unsub = onStartupSettled(settled, 4_000)
+
+    expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(true)
+    notifyStartupGovSlow()
+    notifyStartupMeta(['301342'])
+    notifyStartupItem('stop', '301341', false)
+    notifyStartupDegraded('busy')
+    notifyStartupSwUpdating()
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    expect(settled).not.toHaveBeenCalled()
+
+    completeStartupColdBatch({ ok: true, gpsStillLocating: true })
+    expect(settled).toHaveBeenCalledTimes(1)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+
+    notifyStartupLateNearbyReady(2)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    unsub()
+  })
+
+  it('still fires onStartupSettled exactly once when Developer Diagnostics Mode is toggled off mid-flight', () => {
+    resetStartupTraceForTests({ initialHome: true, enabled: true })
+    const settled = vi.fn()
+    const unsub = onStartupSettled(settled, 4_000)
+
+    expect(registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })).toBe(true)
+    notifyStartupMeta([])
+    notifyStartupItem('stop', '301341', false)
+    expect(settled).not.toHaveBeenCalled()
+
+    // Toggle dev diagnostics off mid-flight during active cold-start batch
+    setDevDiagnosticsEnabled(false)
+    expect(getStartupStatusSnapshot().phase).toBe('done')
+    expect(getStartupTraceReport().spans).toHaveLength(0)
+    expect(settled).not.toHaveBeenCalled()
+
+    // Batch completes -> onStartupSettled must fire exactly once
+    completeStartupColdBatch({ ok: true })
+    expect(settled).toHaveBeenCalledTimes(1)
+
+    // Subsequent calls/timers must not fire it a second time
+    vi.advanceTimersByTime(5_000)
+    expect(settled).toHaveBeenCalledTimes(1)
+    unsub()
   })
 })

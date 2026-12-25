@@ -89,12 +89,15 @@ describe('AracQueryPage Component', () => {
     await waitFor(() => {
       expect(screen.getByText('C-1753')).toBeInTheDocument()
     })
+    const liveBadge = screen.getByText('Aktif Seferde')
+    expect(liveBadge).toBeInTheDocument()
+    expect(liveBadge).toHaveAttribute('title', 'Canlı hat filosunda aktif konum gönderiyor')
 
     fireEvent.click(screen.getByText('C-1753'))
     expect(mockNavigate).toHaveBeenCalledWith('/arac/bus/C-1753')
   })
 
-  it('falls back to remote suggest and distinguishes ARAC vs cached source badges (BUG-6)', async () => {
+  it('falls back to remote suggest and shows clear Off-Duty · Registered badges for arac/cache matches', async () => {
     vi.spyOn(useFleetModule, 'useFleet').mockReturnValue(mockUseFleetReturn([]))
 
     vi.mocked(api.arac.suggest).mockResolvedValue([
@@ -111,14 +114,20 @@ describe('AracQueryPage Component', () => {
       expect(screen.getByText('M-9999')).toBeInTheDocument()
       expect(screen.getByText('M-9998')).toBeInTheDocument()
     })
-    expect(screen.getByText('ARAC')).toBeInTheDocument()
-    expect(screen.getByText('ARAC')).toHaveAttribute('title', 'arac.iett.gov.tr canlı araç listesi')
-    expect(screen.getByText('Kayıtlı')).toBeInTheDocument()
-    expect(screen.getByText('Kayıtlı')).toHaveAttribute('title', 'Sunucu yerel kayıt önbelleği')
+    const offDutyBadges = screen.getAllByText('Sefer Dışı · Kayıtlı')
+    expect(offDutyBadges).toHaveLength(2)
+    offDutyBadges.forEach((badge) => {
+      expect(badge).toHaveAttribute(
+        'title',
+        'Şu an canlı hat filosunda görünmüyor; görev ve araç kartı sorgulanabilir',
+      )
+    })
+    expect(screen.queryByText('ARAC')).not.toBeInTheDocument()
+    expect(screen.queryByText('Kayıtlı')).not.toBeInTheDocument()
     expect(screen.queryByText('Uzak')).not.toBeInTheDocument()
   })
 
-  it('defaults remote suggestions without source field to ARAC badge (BUG-6)', async () => {
+  it('defaults remote suggestions without source field to Off-Duty · Registered badge', async () => {
     vi.spyOn(useFleetModule, 'useFleet').mockReturnValue(mockUseFleetReturn([]))
     vi.mocked(api.arac.suggest).mockResolvedValue([
       { doorNumber: 'K-1001', plate: '34 HO 1001' },
@@ -128,6 +137,6 @@ describe('AracQueryPage Component', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'K-1001' } })
 
     expect(await screen.findByText('K-1001')).toBeInTheDocument()
-    expect(screen.getByText('ARAC')).toBeInTheDocument()
+    expect(screen.getByText('Sefer Dışı · Kayıtlı')).toBeInTheDocument()
   })
 })

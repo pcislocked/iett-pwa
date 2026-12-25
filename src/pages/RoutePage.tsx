@@ -1,17 +1,20 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Popup, CircleMarker, useMap } from 'react-leaflet'
 import { ISTANBUL_BOUNDS, MAP_MIN_ZOOM, MAP_MAX_ZOOM } from '@/utils/mapConstants'
 import * as L from 'leaflet'
 import { useRouteBuses } from '@/hooks/useFleet'
 import { useQuery } from '@tanstack/react-query'
-import { api, type RouteStop, type ScheduledDeparture, type Announcement, type RouteMetadata } from '@/api/client'
+import { api, type BusPosition, type RouteStop, type ScheduledDeparture, type Announcement, type RouteMetadata } from '@/api/client'
 import { useFavorites } from '@/hooks/useFavorites'
-import { getDirectionLabel } from '@/utils/routeDirectionLabels'
+import { resolveDirectionTabLabels } from '@/utils/routeDirectionLabels'
+import { computeTrailHeadingDeg, computeVariantBusCounts } from '@/utils/routeMapHelpers'
 import { VariantSelect } from '@/components/VariantSelect'
 import RouteInfoModal from '@/components/RouteInfoModal'
 import { useTranslation } from 'react-i18next'
-import { getVariantDisplayName, formatStopName } from '@/utils/variantUtils'
+import { getVariantDisplayName } from '@/utils/variantUtils'
+import { buildDeparStopsUrl, extractVariantDirectionLetter } from '@/utils/etaFormat'
+import { STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
 
 import { useMapTiles } from '@/hooks/useMapTiles'
 import MapTileToggle from '@/components/MapTileToggle'
@@ -23,27 +26,72 @@ import { useUserPrefs } from '@/hooks/useUserPrefs'
 import { triggerHaptic } from '@/utils/haptics'
 import { useHorizontalScroll } from '@/hooks/useHorizontalScroll'
 import { isMetrobusRoute } from '@/utils/metrobusRules'
-import { getUkRingLeg, getUkTripLabel, isUkRingBus, isUkRoute, selectUkLoopStops, UK_TURNAROUND_STOP_CODES } from '@/utils/ukRouteRules'
-import UkTimetableView from '@/components/UkTimetableView'
+import { useRouteRules } from '@/hooks/useRouteRules'
+import {
+  applyDirectionTabOverrides,
+  filterDirectionsByRule,
+  filterMetadataByRule,
+  filterScheduleByRule,
+  filterStopsByRule,
+  getPreferredVariantForDirection,
+  getRouteRule,
+  getRuleRingLeg,
+  getRuleRouteTitle,
+  isRuleRingBus,
+  isRuleTurnaroundStop,
+  isUnifiedRingRule,
+  isVariantStopListIdenticalToCanonical,
+  resolveVisibleDeparCode,
+  selectRuleLoopStops,
+  type RouteRule,
+} from '@/utils/routeRulesEngine'
+import RingTimetableView from '@/components/RingTimetableView'
 
-const busIconG = L.divIcon({
-  className: '',
-  html: `<div style="background:#2563eb;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
-const busIconD = L.divIcon({
-  className: '',
-  html: `<div style="background:#f59e0b;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
-const busIconUnknown = L.divIcon({
-  className: '',
-  html: `<div style="background:#6b7280;border-radius:50%;width:14px;height:14px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,0.6)"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
-})
+const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/
+const MAX_BLIP_ICON_CACHE = 256
+const blipIconCache = new Map<string, L.DivIcon>()
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function createBusBlipIcon(
+  bus: BusPosition,
+  fallbackLabel: string,
+  accentColor?: string,
+): L.DivIcon {
+  const badgeText =
+    bus.stop_sequence != null ? `#${bus.stop_sequence}` : (fallbackLabel || '🚌')
+  const rawHeading = computeTrailHeadingDeg(bus)
+  const headingDeg = rawHeading !== null ? Math.round(rawHeading / 5) * 5 % 360 : null
+  const bg = accentColor && SAFE_HEX_COLOR_RE.test(accentColor) ? accentColor : '#0284c7'
+  const cacheKey = `${badgeText}|${headingDeg ?? 'none'}|${bg}`
+  const cached = blipIconCache.get(cacheKey)
+  if (cached) return cached
+
+  const arrowHtml =
+    headingDeg !== null
+      ? `<div data-heading="${headingDeg}" style="position:absolute;inset:-8px;transform:rotate(${headingDeg}deg);pointer-events:none;display:flex;justify-content:center;align-items:flex-start;"><div style="width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-bottom:8px solid ${bg};filter:drop-shadow(0 0 1.5px #ffffff);"></div></div>`
+      : ''
+
+  const icon = L.divIcon({
+    className: '',
+    html: `<div style="position:relative;display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:22px;padding:0 5px;border-radius:9999px;background:${bg};color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:800;line-height:1;letter-spacing:-0.02em;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.55);white-space:nowrap;">${arrowHtml}<span>${escapeHtml(badgeText)}</span></div>`,
+    iconSize: [32, 22],
+    iconAnchor: [16, 11],
+  })
+  if (blipIconCache.size >= MAX_BLIP_ICON_CACHE) {
+    const oldest = blipIconCache.keys().next().value
+    if (oldest !== undefined) blipIconCache.delete(oldest)
+  }
+  blipIconCache.set(cacheKey, icon)
+  return icon
+}
 
 const DAY_TYPES = [
   { key: 'H', label: 'Hafta İçi' },
@@ -64,7 +112,7 @@ function ErrorRetry({ message, onRetry }: { message: string; onRetry: () => void
   )
 }
 
-function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatKodu, onSelectVariant }: {
+function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatKodu, onSelectVariant, rule }: {
   schedule: ScheduledDeparture[] | null
   scheduleError: string | null
   onRetry: () => void
@@ -72,6 +120,7 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
   stops?: RouteStop[] | null
   hatKodu?: string
   onSelectVariant?: (variantCode: string, directionCode: string) => void
+  rule?: RouteRule | null
 }) {
   const { t } = useTranslation()
   const [dayType, setDayType] = useState('H')
@@ -86,64 +135,20 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
     })
   }, [schedule])
 
-  // Map direction code ('D'/'G') -> departure label (KALKIŞ / YÖNÜ)
-  const dirLabel = useMemo(() => {
-    const hasMetadata = !!metadata?.length
-    return (code: string) => {
-      if (stops && stops.length > 0) {
-        const dirStops = stops.filter(s => s.direction === code)
-        if (dirStops.length > 0) {
-          const variantsInDir = Array.from(new Set(dirStops.map(s => s.route_code)))
-          const firstStops = new Set<string>()
-          const lastStops = new Set<string>()
-
-          for (const v of variantsInDir) {
-            const vStops = dirStops.filter(s => s.route_code === v)
-            if (vStops.length > 0) {
-              firstStops.add(formatStopName(vStops[0].stop_name))
-              lastStops.add(formatStopName(vStops[vStops.length - 1].stop_name))
-            }
-          }
-
-          if (firstStops.size === 1) {
-            return t('routes.departureSuffix', { stopName: Array.from(firstStops)[0], defaultValue: '{{stopName}} KALKIŞ' })
-          } else if (lastStops.size === 1) {
-            return t('routes.directionSuffix', { stopName: Array.from(lastStops)[0], defaultValue: '{{stopName}} YÖNÜ' })
-          } else if (firstStops.size > 1) {
-            // Both first and last stops differ — use canonical variant (D0/G0)
-            const canonicalCode = variantsInDir.find(v => v.endsWith('_D0') || v.endsWith('_G0'))
-            if (canonicalCode) {
-              const canonStops = dirStops.filter(s => s.route_code === canonicalCode)
-              if (canonStops.length > 0) {
-                return t('routes.departureSuffix', { stopName: formatStopName(canonStops[0].stop_name), defaultValue: '{{stopName}} KALKIŞ' })
-              }
-            }
-            // Fallback: metadata direction_name first part
-            const meta = metadata?.find(m => (m.direction === 0 ? 'G' : 'D') === code)
-            if (meta?.direction_name) {
-              const firstPart = meta.direction_name.split(' - ')[0].trim()
-              if (firstPart) return t('routes.departureSuffix', { stopName: firstPart, defaultValue: '{{stopName}} KALKIŞ' })
-            }
-            return code === 'G' ? t('routes.directionG', 'Gidiş') : t('routes.directionD', 'Dönüş')
-          }
-        }
-      }
-
-      const baseLabel = getDirectionLabel(code, metadata, hasMetadata)
-      return baseLabel !== code && baseLabel !== 'Gidiş' && baseLabel !== 'Dönüş'
-        ? t('routes.departureSuffix', { stopName: baseLabel, defaultValue: '{{stopName}} KALKIŞ' })
-        : baseLabel === 'Gidiş' ? t('routes.directionG', 'Gidiş') : baseLabel === 'Dönüş' ? t('routes.directionD', 'Dönüş') : code
-    }
-  }, [metadata, stops, t])
-
   const availableDirections = useMemo(() => {
     if (!schedule) return [] as string[]
     const seen = new Set<string>()
     for (const d of schedule) {
       if (d.day_type === dayType) seen.add(d.direction)
     }
-    return Array.from(seen).sort()
-  }, [schedule, dayType])
+    return filterDirectionsByRule(Array.from(seen).sort(), rule)
+  }, [schedule, dayType, rule])
+
+  // Map direction code ('D'/'G') -> structured { stopName, tagKind } with disjoint terminal guard
+  const dirLabelMap = useMemo(
+    () => applyDirectionTabOverrides(rule, resolveDirectionTabLabels(availableDirections, metadata, stops)),
+    [availableDirections, metadata, stops, rule],
+  )
 
   const effectiveDirection = availableDirections.includes(direction)
     ? direction
@@ -157,7 +162,18 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
     if (!schedule || !effectiveDirection) return { footnotes: fnMap, footnoteToName: fnNameMap, footnoteToVariant: fnVariantMap }
 
     const filtered = schedule.filter(d => d.day_type === dayType && d.direction === effectiveDirection)
-    const uniqueVariants = [...new Set(filtered.map(d => d.route_variant).filter(v => v && !v.endsWith('_D0') && !v.endsWith('_G0')))].sort()
+    const rulePrimary = rule?.primaryVariantByDirection?.[effectiveDirection]?.toUpperCase()
+    const uniqueVariants = [
+      ...new Set(
+        filtered
+          .map((d) => d.route_variant)
+          .filter((v) => {
+            if (!v) return false
+            if (rulePrimary) return v.toUpperCase() !== rulePrimary
+            return !v.endsWith('_D0') && !v.endsWith('_G0')
+          }),
+      ),
+    ].sort()
 
     // Check if we have official note IDs from the scraper
     const hasOfficialNotes = filtered.some(d => d.official_note_id)
@@ -192,7 +208,7 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
       fnVariantMap.set(num, v)
     })
     return { footnotes: fnMap, footnoteToName: fnNameMap, footnoteToVariant: fnVariantMap }
-  }, [schedule, dayType, effectiveDirection, metadata, stops, hatKodu])
+  }, [schedule, dayType, effectiveDirection, metadata, stops, hatKodu, rule])
 
   const hourMap = useMemo(() => {
     if (!schedule || !effectiveDirection) return new Map<number, { m: number, fn?: number }[]>()
@@ -232,16 +248,40 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
         </div>
 
         {availableDirections.length > 1 && (
-          <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-0">
-            {availableDirections.map((dir) => (
-              <button role="tab" aria-selected={effectiveDirection === dir} key={dir} onClick={() => setDirection(dir)}
-                className={`flex-1 text-xs py-2 px-2 font-medium transition-colors truncate border-b-2 -mb-px ${
-                  effectiveDirection === dir ? 'border-brand-primary text-brand-primary' : 'border-transparent text-text-muted hover:text-text-secondary'
-                }`}
-              >
-                {dirLabel(dir)}
-              </button>
-            ))}
+          <div role="tablist" aria-label={t('routes.directionSelect', 'Yön seçimi')} className="flex gap-1 border-b border-surface-border">
+            {availableDirections.map((dir) => {
+              const labelInfo = dirLabelMap[dir] ?? { stopName: dir, tagKind: null }
+              const tagText =
+                labelInfo.tagKind === 'departure'
+                  ? t('routes.departureTag', 'KALKIŞ')
+                  : labelInfo.tagKind === 'direction'
+                    ? t('routes.directionTag', 'YÖNÜ')
+                    : null
+              const fullLabel = tagText ? `${labelInfo.stopName} ${tagText}` : labelInfo.stopName
+              return (
+                <button
+                  role="tab"
+                  aria-selected={effectiveDirection === dir}
+                  key={dir}
+                  title={fullLabel}
+                  onClick={() => setDirection(dir)}
+                  className={`flex-1 min-w-0 py-2 px-1.5 font-medium transition-colors border-b-2 -mb-px flex flex-col items-center justify-center gap-0.5 text-center ${
+                    effectiveDirection === dir
+                      ? 'border-brand-primary text-brand-primary'
+                      : 'border-transparent text-text-muted hover:text-text-secondary'
+                  }`}
+                >
+                  <span className="line-clamp-2 text-[11px] sm:text-xs leading-tight break-words w-full">
+                    {labelInfo.stopName}
+                  </span>
+                  {tagText && (
+                    <span className="shrink-0 text-[9px] font-bold tracking-wider uppercase px-1.5 py-0.5 rounded bg-surface-muted/80 leading-none">
+                      {tagText}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
         )}
       </div>
@@ -337,6 +377,21 @@ function TimetableView({ schedule, scheduleError, onRetry, metadata, stops, hatK
 
 type Tab = 'schedule' | 'map' | 'stops' | 'alerts'
 
+function parseRouteTabParam(raw: string | null): Tab | null {
+  const v = raw?.trim().toLowerCase()
+  if (v === 'stops') return 'stops'
+  if (v === 'map') return 'map'
+  if (v === 'timetable' || v === 'schedule') return 'schedule'
+  if (v === 'announcements' || v === 'alerts') return 'alerts'
+  return null
+}
+
+function parseRouteDirParam(dirRaw: string | null, variantRaw: string | null): string {
+  const dir = dirRaw?.trim().toUpperCase()
+  if (dir === 'G' || dir === 'D') return dir
+  return extractVariantDirectionLetter(variantRaw) ?? ''
+}
+
 function FitRoute({ stops }: { stops: RouteStop[] }) {
   const map = useMap()
   useEffect(() => {
@@ -355,6 +410,10 @@ export default function RoutePage() {
   const tabScrollRef = useHorizontalScroll<HTMLDivElement>()
   const { hatKodu } = useParams<{ hatKodu: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const variantParam = searchParams.get('variant')?.trim() ?? ''
+  const dirParam = searchParams.get('dir')
   const { config, locked, href } = useBoardNavigation()
   const isKiosk = config.isHeadless
   const mapOnly = isKiosk && config.map === 'only'
@@ -362,13 +421,26 @@ export default function RoutePage() {
   const showAlerts = !isKiosk || (config.announcements !== false && !mapOnly)
   useWakeLock({ enabled: isKiosk && config.wakelock !== false })
   const markers = useRef(new Map<string, L.Marker>())
-  const isUk = isUkRoute(hatKodu)
+  const { rules: routeRules } = useRouteRules()
+  const routeRule = useMemo(() => getRouteRule(hatKodu, routeRules), [hatKodu, routeRules])
+  const isUnifiedRing = isUnifiedRingRule(routeRule)
   const isMetrobus = isMetrobusRoute(hatKodu)
-  const [selectedTab, setTab] = useState<Tab>('schedule')
+  const [selectedTab, setTab] = useState<Tab>(() => parseRouteTabParam(tabParam) ?? 'schedule')
   const tab = mapOnly ? 'map' : selectedTab
-  const [activeDir, setActiveDir] = useState('')
-  const [activeVariant, setActiveVariant] = useState('')
+  const [activeDir, setActiveDir] = useState(() => parseRouteDirParam(dirParam, variantParam))
+  const [activeVariant, setActiveVariant] = useState(() => variantParam)
   const [infoModalOpen, setInfoModalOpen] = useState(false)
+
+  const searchSyncKey = `${hatKodu ?? ''}:${tabParam ?? ''}:${variantParam}:${dirParam ?? ''}`
+  const prevSearchSyncKeyRef = useRef(searchSyncKey)
+
+  useEffect(() => {
+    if (searchSyncKey === prevSearchSyncKeyRef.current) return
+    prevSearchSyncKeyRef.current = searchSyncKey
+    setTab(parseRouteTabParam(tabParam) ?? 'schedule')
+    setActiveVariant(variantParam)
+    setActiveDir(parseRouteDirParam(dirParam, variantParam))
+  }, [searchSyncKey, tabParam, variantParam, dirParam])
 
   const handleSelectVariant = useCallback((variantCode: string, directionCode: string) => {
     triggerHaptic('selection', prefs.hapticFeedback)
@@ -385,22 +457,29 @@ export default function RoutePage() {
   }, [prefs.hapticFeedback])
 
   const { data: routeBuses, stale } = useRouteBuses(hatKodu ?? '', isKiosk ? (config.refreshSec ?? 20) * 1000 : undefined)
-  const buses = useMemo(() => isUk ? routeBuses?.filter(isUkRingBus) : routeBuses, [routeBuses, isUk])
+  const buses = useMemo(
+    () => (isUnifiedRingRule(routeRule) ? routeBuses?.filter((b) => isRuleRingBus(routeRule, b)) : routeBuses),
+    [routeBuses, routeRule],
+  )
 
   const stopsFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.stops(hatKodu ?? '', { signal }), [hatKodu])
   const scheduleFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.schedule(hatKodu ?? '', { signal }), [hatKodu])
   const announceFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.announcements(hatKodu ?? '', { signal }), [hatKodu])
   const metaFetcher = useMemo(() => ({ signal }: { signal: AbortSignal }) => api.routes.metadata(hatKodu ?? '', { signal }), [hatKodu])
 
-  const { data: stops, error: stopsError, refetch: refreshStops } = useQuery<RouteStop[]>({ queryKey: ['stops', hatKodu], queryFn: stopsFetcher, refetchInterval: 300_000, enabled: !!hatKodu })
-  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, refetchInterval: 300_000, enabled: !!hatKodu && !mapOnly })
-  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, refetchInterval: 300_000, enabled: !!hatKodu && showAlerts })
-  const { data: metadata, isLoading: metaLoading, error: metaError } = useQuery<RouteMetadata[]>({ queryKey: ['metadata', hatKodu], queryFn: metaFetcher, refetchInterval: 600_000, enabled: !!hatKodu })
+  const { data: stops, error: stopsError, refetch: refreshStops } = useQuery<RouteStop[]>({ queryKey: ['stops', hatKodu], queryFn: stopsFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu })
+  const { data: schedule, error: scheduleError, refetch: refreshSchedule } = useQuery<ScheduledDeparture[]>({ queryKey: ['schedule', hatKodu], queryFn: scheduleFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu && !mapOnly })
+  const { data: announcements, error: announcementsError, refetch: refreshAnnouncements } = useQuery<Announcement[]>({ queryKey: ['announcements', hatKodu], queryFn: announceFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 300_000, enabled: !!hatKodu && showAlerts })
+  const { data: metadata, isLoading: metaLoading, error: metaError } = useQuery<RouteMetadata[]>({ queryKey: ['metadata', hatKodu], queryFn: metaFetcher, staleTime: STATIC_ENTITY_STALE_TIME_MS, refetchInterval: 600_000, enabled: !!hatKodu })
 
-  // Unique direction keys from stops — "G" / "D"
+  const visibleMetadata = useMemo(() => filterMetadataByRule(metadata, routeRule), [metadata, routeRule])
+  const visibleStops = useMemo(() => filterStopsByRule(stops, routeRule), [stops, routeRule])
+  const visibleSchedule = useMemo(() => filterScheduleByRule(schedule, routeRule), [schedule, routeRule])
+
+  // Unique direction keys from stops — "G" / "D" (respecting hideDirections)
   const stopsDirections = useMemo(
-    () => [...new Set((stops ?? []).map((s) => s.direction))].sort(),
-    [stops],
+    () => filterDirectionsByRule([...new Set((visibleStops ?? []).map((s) => s.direction))].sort(), routeRule),
+    [visibleStops, routeRule],
   )
 
   const effectiveDir = stopsDirections.includes(activeDir)
@@ -409,18 +488,25 @@ export default function RoutePage() {
 
   // Get available variants for the effectiveDir
   const availableVariants = useMemo(() => {
-    if (!metadata) return []
+    if (!visibleMetadata) return []
     const dirNum = effectiveDir === 'G' ? 0 : 1
-    return metadata.filter((m) => m.direction === dirNum).map((m) => m.variant_code)
-  }, [metadata, effectiveDir])
+    return visibleMetadata.filter((m) => m.direction === dirNum).map((m) => m.variant_code)
+  }, [visibleMetadata, effectiveDir])
 
-  const effectiveVariant = availableVariants.includes(activeVariant)
-    ? activeVariant
-    : (availableVariants[0] ?? '')
+  const preferredVariant = useMemo(
+    () => getPreferredVariantForDirection(routeRule, effectiveDir, availableVariants),
+    [routeRule, effectiveDir, availableVariants],
+  )
+
+  const matchedActiveVariant = activeVariant
+    ? availableVariants.find((v) => v.toUpperCase() === activeVariant.toUpperCase())
+    : undefined
+
+  const effectiveVariant = matchedActiveVariant ?? preferredVariant ?? availableVariants[0] ?? ''
 
   // Deduplicate by stop_code within the selected direction AND variant
   const stopsForDir = useMemo(() => {
-    let dirStops = (stops ?? []).filter((s) => !effectiveDir || s.direction === effectiveDir)
+    let dirStops = (visibleStops ?? []).filter((s) => !effectiveDir || s.direction === effectiveDir)
 
     if (effectiveVariant) {
       const variantStops = dirStops.filter((s) => s.route_code === effectiveVariant)
@@ -438,7 +524,7 @@ export default function RoutePage() {
 
     const seen = new Set<string>()
     return dirStops.filter((s) => { if (seen.has(s.stop_code)) return false; seen.add(s.stop_code); return true })
-  }, [stops, effectiveDir, effectiveVariant, hatKodu])
+  }, [visibleStops, effectiveDir, effectiveVariant, hatKodu])
 
   const busAtSequence = useMemo(() => {
     const seqs = new Set<number>()
@@ -449,26 +535,33 @@ export default function RoutePage() {
     return seqs
   }, [buses, effectiveDir])
 
-  // Keep the return to Kadıköy in the list, but draw that platform only once.
+  // Keep the return terminal stop in the list for unified ring loops, but draw that platform once on the map.
   const stopsForList = useMemo(
-    () => isUk ? selectUkLoopStops(stops ?? []) : stopsForDir,
-    [isUk, stops, stopsForDir],
+    () => (isUnifiedRing && routeRule ? selectRuleLoopStops(routeRule, hatKodu ?? '', stops ?? []) : stopsForDir),
+    [isUnifiedRing, routeRule, hatKodu, stops, stopsForDir],
   )
   const stopsForMap = useMemo(() => {
-    const source = !isUk && (mapOnly || split) ? stops ?? [] : stopsForList
+    const source = !isUnifiedRing && (mapOnly || split) ? visibleStops ?? [] : stopsForList
     const located = source.filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude))
     return [...new Map(located.map((s) => [s.stop_code, s])).values()]
-  }, [isUk, mapOnly, split, stops, stopsForList])
+  }, [isUnifiedRing, mapOnly, split, visibleStops, stopsForList])
   const mapBuses = (buses ?? []).filter(b =>
     Number.isFinite(b.latitude) && Number.isFinite(b.longitude) &&
-    (isUk || mapOnly || split || (
+    (isUnifiedRing || mapOnly || split || (
       (!effectiveDir || b.direction_letter === effectiveDir) &&
       (!effectiveVariant || !b.route_code?.includes('_') || b.route_code === effectiveVariant)
     )),
   )
 
+  const variantBusCounts = useMemo(
+    () => computeVariantBusCounts(buses, visibleMetadata, stopsDirections, routeRule?.primaryVariantByDirection),
+    [buses, visibleMetadata, stopsDirections, routeRule?.primaryVariantByDirection],
+  )
+
   const { isFavorite, toggle } = useFavorites()
-  const routeName = isUk ? getUkTripLabel('full_ring') : metadata?.[0]?.full_name ?? hatKodu ?? ''
+  const routeName = isUnifiedRing
+    ? (getRuleRouteTitle(routeRule) ?? visibleMetadata?.[0]?.full_name ?? hatKodu ?? '')
+    : (routeRule?.routeNameOverride ?? visibleMetadata?.[0]?.full_name ?? metadata?.[0]?.full_name ?? hatKodu ?? '')
   const favItem = useMemo(() => ({ kind: 'route' as const, hat_kodu: hatKodu ?? '', name: routeName }), [hatKodu, routeName])
   const favorited = isFavorite(favItem)
 
@@ -503,13 +596,25 @@ export default function RoutePage() {
   }
 
   // Leaflet keeps its initial center even when a slow route query finishes.
-  const center: [number, number] = isUk
-    ? [41.0, 29.04]
+  const center: [number, number] = routeRule?.defaultMapCenter
+    ? routeRule.defaultMapCenter
     : buses?.[0] ? [buses[0].latitude, buses[0].longitude] : [41.015, 28.98]
-  const ukLegs = {
-    to: { label: t('routes.ukToUzuncayir'), color: '#2563eb', icon: busIconG },
-    from: { label: t('routes.ukFromUzuncayir'), color: '#f59e0b', icon: busIconD },
-  }
+  const ringLegs = isUnifiedRing && routeRule?.ringLegs && routeRule.returnStartStopCode
+    ? {
+        to: {
+          label: routeRule.ringLegs.toLabelKey
+            ? t(routeRule.ringLegs.toLabelKey)
+            : (routeRule.ringLegs.toLabel ?? ''),
+          color: routeRule.ringLegs.toColor ?? '#2563eb',
+        },
+        from: {
+          label: routeRule.ringLegs.fromLabelKey
+            ? t(routeRule.ringLegs.fromLabelKey)
+            : (routeRule.ringLegs.fromLabel ?? ''),
+          color: routeRule.ringLegs.fromColor ?? '#f59e0b',
+        },
+      }
+    : null
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'schedule', label: t('routes.timetable') },
@@ -520,6 +625,7 @@ export default function RoutePage() {
 
   return (
     <div ref={el => { el?.toggleAttribute('inert', locked) }}
+      data-kiosk-locked={locked ? 'true' : undefined}
       className={`flex-1 min-h-0 flex flex-col overflow-hidden ${locked ? 'pointer-events-none select-none' : ''}`}>
       {/* Header */}
       {(!isKiosk || config.header !== false || (!locked && !mapOnly)) && (
@@ -527,10 +633,15 @@ export default function RoutePage() {
         {(!isKiosk || config.header !== false) && <div className="page-container px-4 py-3 flex items-center gap-2">
           {!isKiosk && <CompactBackButton alwaysShow testId="route-back-btn" />}
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-bold text-brand-500 shrink-0">{hatKodu}</span>
+            <div className="flex items-start gap-2">
+              <span className="text-lg font-bold text-brand-500 shrink-0 leading-tight">{hatKodu}</span>
               {routeName && routeName !== hatKodu && (
-                <span className="text-xs text-text-secondary truncate">{routeName}</span>
+                <span
+                  title={routeName.length > 40 ? routeName : undefined}
+                  className="text-xs text-text-secondary line-clamp-2 leading-tight break-words pt-0.5"
+                >
+                  {routeName}
+                </span>
               )}
               {stale && <span className="text-xs text-amber-400 shrink-0">⚠️</span>}
             </div>
@@ -621,52 +732,94 @@ export default function RoutePage() {
       <div className={mapOnly || split ? 'h-full flex flex-col' : 'max-w-2xl w-full mx-auto px-4 pb-6 pt-2'}>
 
         {/* Timetable tab */}
-        {tab === 'schedule' && <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2' : undefined}>{isUk ? (
-          <UkTimetableView
+        {tab === 'schedule' && <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2' : undefined}>{isUnifiedRing && routeRule ? (
+          <RingTimetableView
+            rule={routeRule}
+            routeCode={hatKodu}
             schedule={schedule ?? null}
             scheduleError={scheduleError ? String(scheduleError) : null}
             onRetry={refreshSchedule}
           />
         ) : (
-          <TimetableView schedule={schedule ?? null} scheduleError={scheduleError ? String(scheduleError) : null} onRetry={refreshSchedule} metadata={metadata ?? null} stops={stops ?? null} hatKodu={hatKodu} onSelectVariant={handleSelectVariant} />
+          <TimetableView
+            schedule={visibleSchedule ?? null}
+            scheduleError={scheduleError ? String(scheduleError) : null}
+            onRetry={refreshSchedule}
+            metadata={visibleMetadata ?? null}
+            stops={visibleStops ?? null}
+            hatKodu={hatKodu}
+            onSelectVariant={handleSelectVariant}
+            rule={routeRule}
+          />
         )}</div>}
 
         {/* Map tab */}
         {(tab === 'map' || split) && (
           <div className={mapOnly || split ? 'order-first shrink-0' : 'flex flex-col gap-2'}
             style={mapOnly || split ? { height: mapOnly ? '100%' : `${config.mapHeight ?? 40}%` } : undefined}>
-            {!mapOnly && !split && (isUk ? (
-              <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 py-2 text-sm text-text-secondary">
-                {Object.entries(ukLegs).map(([leg, { color, label }]) => (
-                  <span key={leg} className="flex items-center gap-1.5">
-                    <span className="size-3 rounded-full shrink-0 border border-white/40" style={{ background: color }} />
-                    {label}
+            {!mapOnly && !split && (isUnifiedRing ? (
+              ringLegs ? (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 px-1 py-2 text-sm text-text-secondary">
+                  {Object.entries(ringLegs).map(([leg, { color, label }]) => (
+                    <span key={leg} className="flex items-center gap-1.5">
+                      <span className="size-3 rounded-full shrink-0 border border-white/40" style={{ background: color }} />
+                      {label}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 px-1 py-1.5 text-xs text-text-secondary">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-brand-600/15 text-brand-400 border border-brand-500/30 font-semibold shrink-0">
+                    {t('routes.ringLoopLabel', { defaultValue: 'Ring Seferi' })}
                   </span>
-                ))}
-              </div>
+                  {routeName && routeName !== hatKodu && (
+                    <span className="truncate">{routeName}</span>
+                  )}
+                </div>
+              )
             ) : (
               <div className="px-1 mt-2 relative z-[9999]">
                 <VariantSelect
-                  metadata={metadata ?? null}
+                  metadata={visibleMetadata ?? null}
                   stopsDirections={stopsDirections}
                   selectedDirection={effectiveDir}
                   selectedVariant={effectiveVariant}
-                  stops={stops ?? null}
+                  stops={visibleStops ?? null}
+                  variantBusCounts={variantBusCounts}
+                  rule={routeRule}
                   onChange={handleChangeVariant}
                 />
+                {!locked && tab === 'map' && (() => {
+                  const mapVariantDepar = resolveVisibleDeparCode({
+                    routeVariant: effectiveVariant,
+                    isTrueDepar: isVariantStopListIdenticalToCanonical(effectiveVariant, visibleStops)
+                      ? false
+                      : undefined,
+                    rule: routeRule,
+                    devMode: false,
+                    allowDevRaw: false,
+                  })
+                  if (!mapVariantDepar) return null
+                  return (
+                    <div className="flex items-center justify-end -mt-1.5 mb-1">
+                      <button
+                        type="button"
+                        data-testid="route-map-depar-badge"
+                        onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, effectiveVariant, effectiveDir)))}
+                        className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                      >
+                        {t('stops.deparWithCode', {
+                          code: mapVariantDepar,
+                          defaultValue: `Depar · ${mapVariantDepar}`,
+                        })}
+                        <span aria-hidden="true">→</span>
+                      </button>
+                    </div>
+                  )
+                })()}
               </div>
             ))}
-            {!mapOnly && !split && !isUk && buses && buses.length > 0 && (
-              <div className="flex items-center gap-4 px-1">
-                {[...new Map(buses.filter((b) => b.direction_letter).map((b) => [b.direction_letter, b])).values()].map((b) => (
-                  <div key={b.direction_letter} className="flex items-center gap-1.5">
-                    <div className="w-3 h-3 rounded-full border border-white/40 shrink-0" style={{ background: b.direction_letter === 'G' ? '#2563eb' : '#f59e0b' }} />
-                    <span className="text-[10px] text-text-secondary truncate">{b.direction ?? b.direction_letter}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className={mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'}>
+            <div className={`${mapOnly || split ? 'h-full' : 'h-[420px] rounded-2xl overflow-hidden border border-surface-muted'} ${locked ? 'kiosk-map-locked' : ''}`}>
               <MapContainer
                 keyboard={false}
                 zoomControl={!locked}
@@ -721,11 +874,23 @@ export default function RoutePage() {
                   />
                 ))}
                 {mapBuses.map((b) => {
-                  const leg = isUk ? getUkRingLeg(b.stop_sequence, stopsForList) : null
-                  const icon = isUk
-                    ? (leg ? ukLegs[leg].icon : busIconUnknown)
-                    : b.direction_letter === 'G' ? busIconG : b.direction_letter === 'D' ? busIconD : busIconUnknown
-                  const label = isUk ? (leg ? ukLegs[leg].label : t('common.unknown')) : b.direction
+                  const leg = isUnifiedRing && ringLegs ? getRuleRingLeg(routeRule, b.stop_sequence, stopsForList) : null
+                  const accentColor = isUnifiedRing && ringLegs
+                    ? (leg ? ringLegs[leg].color : '#6b7280')
+                    : undefined
+                  const icon = createBusBlipIcon(b, hatKodu, accentColor)
+                  const label = isUnifiedRing && ringLegs ? (leg ? ringLegs[leg].label : t('common.unknown')) : b.direction
+                  const busDeparCode = resolveVisibleDeparCode({
+                    routeVariant: b.route_variant,
+                    isTrueDepar:
+                      b.is_true_depar ??
+                      (isVariantStopListIdenticalToCanonical(b.route_variant, visibleStops)
+                        ? false
+                        : undefined),
+                    rule: routeRule,
+                    devMode: false,
+                    allowDevRaw: false,
+                  })
                   return (
                     <Marker
                       key={b.kapino}
@@ -737,11 +902,23 @@ export default function RoutePage() {
                       interactive={!locked}
                       position={[b.latitude, b.longitude]}
                       icon={icon}
-                      title={isUk ? label ?? undefined : undefined}
+                      title={isUnifiedRing && ringLegs ? label ?? undefined : undefined}
                     >
                       <Popup>
                         <strong>{b.kapino}</strong><br />
                         {label}
+                        {!locked && busDeparCode && b.route_variant && (
+                          <div className="mt-1.5">
+                            <button
+                              type="button"
+                              data-testid="route-popup-depar-badge"
+                              onClick={() => navigate(href(buildDeparStopsUrl(hatKodu, b.route_variant, b.direction_letter)))}
+                              className="relative z-10 before:content-[''] before:absolute before:-inset-y-2.5 before:-inset-x-2 inline-flex items-center text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 cursor-pointer text-amber-500 dark:text-amber-400 border border-amber-500/30 transition-colors"
+                            >
+                              {t('stops.deparWithCode', { code: busDeparCode, defaultValue: `Depar · ${busDeparCode}` })}
+                            </button>
+                          </div>
+                        )}
                       </Popup>
                     </Marker>
                   )
@@ -754,14 +931,16 @@ export default function RoutePage() {
         {/* Stops tab */}
         {tab === 'stops' && (
           <div className={split ? 'flex-1 min-h-0 overflow-y-auto px-4 pb-6 pt-2 flex flex-col gap-1' : 'flex flex-col gap-1'}>
-            {!isUk && (
+            {!isUnifiedRing && (
               <div className="px-1 mt-1 relative z-[9999]">
                 <VariantSelect
-                  metadata={metadata ?? null}
+                  metadata={visibleMetadata ?? null}
                   stopsDirections={stopsDirections}
                   selectedDirection={effectiveDir}
                   selectedVariant={effectiveVariant}
-                  stops={stops ?? null}
+                  stops={visibleStops ?? null}
+                  variantBusCounts={variantBusCounts}
+                  rule={routeRule}
                   onChange={handleChangeVariant}
                 />
               </div>
@@ -795,17 +974,16 @@ export default function RoutePage() {
                 className="card flex items-center gap-3 py-3 hover:border-slate-500 transition-colors"
               >
                 <span className="font-mono text-brand-500 text-xs w-7 text-right shrink-0 tabular-nums">
-                  {isUk ? index + 1 : s.sequence}
+                  {isUnifiedRing ? index + 1 : s.sequence}
                 </span>
                 <span className="flex-1 min-w-0 text-sm text-text-primary">
                   <span className="block truncate">{s.stop_name}</span>
-                  {isUk && UK_TURNAROUND_STOP_CODES.has(s.stop_code) && (
+                  {isUnifiedRing && isRuleTurnaroundStop(routeRule, s.stop_code) && (
                     <span className="text-xs font-semibold text-amber-800 dark:text-amber-400">{t('routes.ukTurnaround')}</span>
                   )}
                 </span>
-                {!isUk && busAtSequence.has(s.sequence) && (
-                  <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
-                        style={{ background: effectiveDir === 'D' ? '#f59e0b' : '#2563eb' }} />
+                {!isUnifiedRing && busAtSequence.has(s.sequence) && (
+                  <span title={t('routes.busHere', 'Otobüs burada')} className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse bg-brand-500" />
                 )}
                 <span className="text-xs text-text-muted shrink-0">{s.stop_code}</span>
                 <svg className="w-4 h-4 text-text-muted shrink-0" fill="none" viewBox="0 0 24 24"

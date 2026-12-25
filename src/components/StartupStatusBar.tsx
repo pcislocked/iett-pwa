@@ -99,6 +99,12 @@ function buildStatusLabel(
         defaultValue: `sunucuya erişilemedi (${time}s)`,
       })
     case 'late-nearby':
+      if (status.lateNearbyCombined && readyMs !== null) {
+        return t('startup.lateNearbyCombined', {
+          time,
+          defaultValue: `iett-pwa hazır (${time}s) · yakın duraklar eklendi`,
+        })
+      }
       return t('startup.lateNearbyReady', { defaultValue: 'yakın duraklar hazır' })
     case 'ready': {
       if (gpsDelayed) {
@@ -144,7 +150,7 @@ export default function StartupStatusBar() {
       data-testid="startup-status-bar"
       data-phase={status.phase}
       aria-live="polite"
-      className={`absolute top-0.5 inset-x-0 flex justify-center pointer-events-none select-none z-10 px-2 transition-opacity duration-300 ${
+      className={`absolute top-1 inset-x-0 flex justify-center pointer-events-none select-none z-10 px-2 transition-opacity duration-300 ${
         status.fading ? 'opacity-0' : 'opacity-100'
       }`}
     >

@@ -1,6 +1,10 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useContext } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api } from '@/api/client'
+import { QueryClientContext } from '@tanstack/react-query'
+import { api, type CacheInfo } from '@/api/client'
+import CacheInfoSection from '@/components/CacheInfoSection'
+import { invalidateStopQueries, STATIC_ENTITY_STALE_TIME_MS } from '@/utils/queryCache'
+import { purgeSwApiCacheForEntity } from '@/utils/swCachePurge'
 
 interface Props {
   dcode: string
@@ -8,21 +12,48 @@ interface Props {
   onClose: () => void
 }
 
+interface StopInfoData {
+  ilce: string | null
+  fiziki_durum: string | null
+  akilli_durak: boolean | null
+  cache_info?: CacheInfo | null
+}
+
 export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
   const { t } = useTranslation()
-  const [data, setData] = useState<{ ilce: string | null; fiziki_durum: string | null; akilli_durak: boolean | null } | null>(null)
+  const queryClient = useContext(QueryClientContext)
+  const [data, setData] = useState<StopInfoData | null>(null)
   const [loading, setLoading] = useState(false)
   const modalRef = useRef<HTMLDivElement>(null)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const refreshAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    return () => {
+      refreshAbortRef.current?.abort()
+      refreshAbortRef.current = null
+    }
+  }, [dcode, isOpen])
 
   useEffect(() => {
     if (!isOpen) return
+    const cached = queryClient?.getQueryState<StopInfoData>(['stopInfo', dcode])
+    if (
+      cached?.data !== undefined &&
+      !cached.isInvalidated &&
+      Date.now() - cached.dataUpdatedAt < STATIC_ENTITY_STALE_TIME_MS
+    ) {
+      setData(cached.data)
+      setLoading(false)
+      return
+    }
     let mounted = true
     const controller = new AbortController()
     setData(null)
     setLoading(true)
     api.stops.info(dcode, { signal: controller.signal })
       .then(res => {
+        queryClient?.setQueryData(['stopInfo', dcode], res)
         if (mounted) setData(res)
       })
       .catch((err) => {
@@ -36,7 +67,7 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
       mounted = false
       controller.abort()
     }
-  }, [dcode, isOpen])
+  }, [dcode, isOpen, queryClient])
 
   // Focus restoration & Escape listener & Focus trap
   useEffect(() => {
@@ -77,6 +108,38 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
       }
     }
   }, [isOpen, onClose])
+
+  const handleForceRefresh = async (): Promise<CacheInfo | null> => {
+    const targetCode = dcode
+    refreshAbortRef.current?.abort()
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+
+    const res = await api.stops.refreshCache(targetCode, { signal: controller.signal })
+    const nextCacheInfo = res.cache_info ?? null
+    const isStillActive = () => !controller.signal.aborted
+
+    if (isStillActive()) {
+      setData((prev) => (prev ? { ...prev, cache_info: nextCacheInfo } : prev))
+    }
+    await purgeSwApiCacheForEntity('stop', targetCode)
+    if (queryClient) {
+      await invalidateStopQueries(queryClient, targetCode)
+    }
+    if (!isStillActive()) {
+      return nextCacheInfo
+    }
+    try {
+      const freshInfo = await api.stops.info(targetCode, { signal: controller.signal })
+      queryClient?.setQueryData(['stopInfo', targetCode], freshInfo)
+      if (isStillActive()) {
+        setData(freshInfo)
+      }
+    } catch {
+      // Keep updated cache_info even if info re-fetch fails or aborts
+    }
+    return nextCacheInfo
+  }
 
   if (!isOpen) return null
 
@@ -126,6 +189,9 @@ export default function StopInfoModal({ dcode, isOpen, onClose }: Props) {
               <span className="text-xs font-semibold text-text-muted uppercase tracking-wider">{t('stops.smartStatus', { defaultValue: 'Akilli Durak' })}</span>
               <span className="text-base text-text-primary">{data.akilli_durak ? t('common.yes', { defaultValue: 'Var' }) : (data.akilli_durak === false ? t('common.no', { defaultValue: 'Yok' }) : '-')}</span>
             </div>
+            {data.cache_info && (
+              <CacheInfoSection key={dcode} cacheInfo={data.cache_info} onRefresh={handleForceRefresh} />
+            )}
           </div>
         ) : (
           <div className="py-4 text-center text-text-secondary">

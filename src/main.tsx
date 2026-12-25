@@ -10,6 +10,7 @@ import { migrateRetiredApiBase } from '@/utils/settings'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { tryGuardedChunkReload } from '@/utils/lazyWithRetry'
 import { markStartupSpan, notifyStartupSwUpdating } from '@/utils/startupTrace'
+import { LIVE_DATA_STALE_TIME_MS } from '@/utils/queryCache'
 
 markStartupSpan('boot:main')
 
@@ -50,7 +51,7 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: true,
       retry: 1,
-      staleTime: 10_000,
+      staleTime: LIVE_DATA_STALE_TIME_MS,
     },
   },
 })
