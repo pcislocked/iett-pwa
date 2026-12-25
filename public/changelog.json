@@ -5,31 +5,29 @@
       "version": "0.5.3",
       "date": "2026-12-26",
       "title": {
-        "tr": "Depar Kısayolları, Durak Geçiş Bilgisi ve Görünüm Seçenekleri",
-        "en": "Branch Shortcuts, Stop-Pass Details & Layout Options"
+        "tr": "Depar Belirteçleri, Hat Önbellekleme ve Görünüm İyileştirmeleri",
+        "en": "Branch Indicators, Route Caching & View Improvements"
       },
       "changes": {
         "tr": [
-          "Araç detay kartlarına tahmin türü, son geçilen durak, bisiklet aparatı bilgisi ve takılı araç bilgisayarı uyarısı eklendi.",
+          "Durak listesine depar belirteçleri eklendi.",
           "Filo haritasındaki araç kartına küçültme düğmesi eklendi ve görev detayından çıkıldığında açık araç kartına geri dönülmesi sağlandı.",
-          "Ana güzergahtan farklı duraklara uğrayan seferlere ilgili deparın durak listesini doğrudan açan tıklanabilir DEPAR etiketi eklendi.",
           "Haritada aynı noktada çakışan otobüsler için araç seçim penceresi eklendi.",
-          "Ayarlar'a durak varış listesi için Ferah, Standart ve Kompakt olmak üzere üç görünüm seçeneği eklendi.",
-          "Ana arama ekranına plaka, kapı numarası, durak kodu ve resmi İETT bağlantısı ile doğrudan arama desteği eklendi.",
+          "Varış listesi görünüm seçeneklerine Kompakt ve Standart'a ek olarak Ferah görünüm eklendi.",
           "Hatları uygulama güncellemesi gerekmeden uzaktan birleştirip düzenleyebilen dinamik hat kuralları altyapısı eklendi.",
-          "Hat varyant listesine aktif araç sayısı, hat ve durak bilgi pencerelerine ise önbellek yaşı ile Zorla Yenile seçeneği eklendi.",
-          "iPadOS üst bar bulanıklığı, kayıtsız araç sorgularındaki doğrulama kodu döngüsü, uzun yön başlıklarındaki taşma, duyuru servisi kesintilerinde yanlışlıkla \"Aktif duyuru yok\" görünmesi ve Filo Haritasında eski araç konumlarının kalması düzeltildi."
+          "Artık hatlar da önbellekleniyor ve detayları hat sayfasındaki Hakkında panelinde gösteriliyor.",
+          "Arama ekranında plaka aranamamasına sebep olan hata düzeltildi.",
+          "Çeşitli sorunlar giderildi."
         ],
         "en": [
-          "Added prediction type, last stop passed, bicycle rack availability, and a stuck onboard computer notice to vehicle detail cards.",
+          "Added branch indicators to the stop arrival list.",
           "Added a minimize button to the Fleet Map vehicle card and automatic return to the open vehicle card after viewing trip details.",
-          "Added clickable BRANCH badges on trips serving different stops to open that branch's stop list directly.",
           "Added a vehicle selector sheet for overlapping buses on the map.",
-          "Added three stop arrival list layout options (Cozy, Standard, and Compact) in Settings.",
-          "Added direct lookup by license plate, door number, stop code, and official İETT links in Search.",
-          "Added a dynamic route rules engine capable of merging and adjusting fragmented routes remotely without an app update.",
-          "Added active vehicle counts to route variant menus, plus cache age and Force Refresh to Route and Stop info modals.",
-          "Fixed iPadOS top-bar blur overlap, repeated captcha prompts on nonexistent door numbers, truncated direction headers, announcement outages displaying \"No active announcements\", and stale vehicle positions lingering on the Fleet Map."
+          "Added a Cozy view option alongside Standard and Compact in arrival list layout settings.",
+          "Added a dynamic route rules engine capable of merging and adjusting routes remotely without an app update.",
+          "Routes are now cached as well, with cache details displayed in the Route page About panel.",
+          "Fixed a bug preventing license plate lookups in Search.",
+          "Fixed various issues."
         ]
       },
       "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.3"

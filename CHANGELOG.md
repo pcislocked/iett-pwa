@@ -8,22 +8,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.5.3] - 2026-12-26
 
 ### Added
-- Prediction type, last stop passed, bicycle rack availability, and stuck onboard computer notices on Stop and Fleet Map vehicle detail cards.
-- Clickable branch (`DEPAR`) badges on trips serving a non-canonical stop sequence, linking directly to that branch's stop list while suppressing administrative variants identical to the main route.
+- Branch (`DEPAR`) indicators on stop arrivals linking directly to that branch's stop list while suppressing administrative variants identical to the main route.
 - Minimizable vehicle detail card on the Fleet Map and automatic return to the open vehicle sheet after closing the full vehicle overlay.
 - Vehicle selector sheet when tapping overlapping bus markers on the Stop map.
-- Three-tier stop arrival list density setting (`Cozy`, `Standard`, and `Compact`).
-- Direct lookup by license plate, door number, stop code, and official İETT links in Search.
+- Cozy stop arrival list layout option alongside the existing Standard and Compact views.
 - Remotely updatable declarative route rules engine for unifying split ring routes, hiding ghost variants or directions, and customizing route legs without an app rebuild.
-- Active vehicle counts in route variant menus, Fleet Map upstream outage banner with optional stale-marker toggle, and cache age with rate-limited Force Refresh in Route and Stop info modals.
-- Opt-in Developer Diagnostics Mode under Settings → Advanced for inspecting session startup traces and feed source metadata (disabled by default with zero Home startup bundle cost).
+- Route cache details and rate-limited Force Refresh in the Route page About panel, active vehicle counts in route variant menus, and a Fleet Map upstream outage banner with optional stale-marker toggle.
+- Opt-in Developer Diagnostics Mode under Settings → Advanced for inspecting session startup traces and feed source metadata.
 
 ### Changed
+- Aligned Stop and Fleet Map vehicle popup cards and adjusted inter-stop stale thresholds for long segments.
 - Route headers and arrival destinations now show directional arrows (`>`) when travel direction is known and wrap long terminal names across multiple lines instead of truncating early.
 - Replaced legacy blue/amber route-map direction dots with directional vehicle markers, clarified active vs. off-duty vehicle status badges, and tightened wide-screen Metrobüs corridor track spacing.
 - Delayed the manual force-refresh button on the vehicle detail overlay by 60 seconds across visits to avoid redundant upstream scraping, and restricted Service Worker API caching strictly to HTTP 200 responses.
 
 ### Fixed
+- Fixed license plate lookup resolution in the main Search screen.
 - Removed the forced top status-bar blur shield on iPadOS standalone PWAs that overlapped page headers while keeping the iPhone standalone safe-area workaround intact.
 - Prevented unintended horizontal page-slide remount animations when query parameters change on the same screen.
 - Stopped repeated captcha retry prompts when querying a nonexistent vehicle door number.
