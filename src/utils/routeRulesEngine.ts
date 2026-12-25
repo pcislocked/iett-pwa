@@ -813,17 +813,32 @@ export function applyDirectionTabOverrides(
   return next
 }
 
+function applyDirectionalSeparator(
+  destination: string,
+  arrival: { route_variant?: string | null; destination_is_directional?: boolean | null },
+): string {
+  const isDirectional =
+    arrival.destination_is_directional === true ||
+    (arrival.destination_is_directional !== false && Boolean(arrival.route_variant?.trim()))
+  if (!isDirectional) return destination
+  return destination.replace(/\s+-\s+/g, ' > ')
+}
+
 /**
  * Formats an Arrival destination using declarative `arrivalDestinationRules`
  * (matching optional `route_variant` first, then Turkish-locale destination tokens,
- * then `defaultArrivalDestination`).
+ * then `defaultArrivalDestination`). When no declarative rule applies and the
+ * direction is confirmed, replaces `" - "` with `" > "`.
  */
 export function formatRuleArrivalDestination(
-  arrival: Pick<Arrival, 'route_code' | 'destination'> & { route_variant?: string | null },
+  arrival: Pick<Arrival, 'route_code' | 'destination'> & {
+    route_variant?: string | null
+    destination_is_directional?: boolean | null
+  },
   config: RouteRulesConfig = BUNDLED_ROUTE_RULES,
 ): string {
   const rule = getRouteRule(arrival.route_code, config)
-  if (!rule) return arrival.destination
+  if (!rule) return applyDirectionalSeparator(arrival.destination, arrival)
 
   const variant = (arrival.route_variant ?? '').trim().toUpperCase()
   const destUpper = (arrival.destination ?? '').toLocaleUpperCase('tr-TR')
@@ -864,5 +879,5 @@ export function formatRuleArrivalDestination(
   }
 
   if (rule.defaultArrivalDestination) return rule.defaultArrivalDestination
-  return arrival.destination
+  return applyDirectionalSeparator(arrival.destination, arrival)
 }

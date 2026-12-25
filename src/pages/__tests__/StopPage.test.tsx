@@ -6,6 +6,7 @@ import type { ReactNode } from 'react'
 
 import StopPage from '@/pages/StopPage'
 import { api, ApiHttpError, type Arrival, type BusPosition } from '@/api/client'
+import { saveAracSession, clearAracSession } from '@/api/aracSession'
 import i18n from '@/i18n'
 
 const mockContainerPoints = new Map<string, { x: number; y: number }>()
@@ -68,6 +69,10 @@ vi.mock('@/api/client', () => ({
       announcements: vi.fn().mockResolvedValue([]),
       buses: vi.fn().mockResolvedValue([]),
     },
+    arac: {
+      detail: vi.fn().mockResolvedValue(null),
+      autoDetail: vi.fn().mockResolvedValue(null),
+    },
     notices: {
       global: vi.fn().mockResolvedValue([]),
       official: vi.fn().mockResolvedValue({ items: [], total: 0 }),
@@ -103,6 +108,9 @@ describe('StopPage Announcements', () => {
     })
     vi.mocked(api.routes.buses).mockResolvedValue([])
     vi.mocked(api.stops.arrivals).mockResolvedValue({ data: [], headers: new Headers() })
+    vi.mocked(api.arac.detail).mockResolvedValue(null as never)
+    vi.mocked(api.arac.autoDetail).mockResolvedValue(null as never)
+    clearAracSession()
     localStorage.removeItem('iett-prefs')
   })
 
@@ -580,7 +588,7 @@ describe('StopPage Announcements', () => {
     expect(screen.queryByTestId('stop-announcements-error')).toBeNull()
   })
 
-  it('renders DEPAR badge for branch variants only, uniform 5-chip amenities, and zoom-safe telemetry', async () => {
+  it('renders line-2 DEPAR badge with p-0 arrival card, uniform 5-chip amenities, and standardized 3-col telemetry grid', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',
       name: 'Test Stop',
@@ -591,7 +599,7 @@ describe('StopPage Announcements', () => {
       data: [
         createMockArrival({
           route_code: '15TY',
-          destination: 'TOKATKÖY',
+          destination: 'TOKATKÖY - ÜMRANİYE',
           eta_minutes: 4,
           eta_raw: '4 dk',
           kapino: 'M-4742',
@@ -601,15 +609,19 @@ describe('StopPage Announcements', () => {
           last_seen_ts: '13:08:57',
           route_variant: '15TY_D_D2886',
           prediction_type: 'live',
+          data_source: 'ntcapi_ybs',
+          destination_is_directional: true,
           amenities: { usb: true, wifi: false, ac: true, accessible: null, bicycle: true },
         }),
         createMockArrival({
           route_code: '15KB',
-          destination: 'KAVACIK',
+          destination: 'KAVACIK - KADIKÖY',
           eta_minutes: 8,
           eta_raw: '8 dk',
           route_variant: '15KB_G_D0',
           prediction_type: 'scheduled',
+          data_source: 'iett_html',
+          destination_is_directional: false,
           amenities: null,
         }),
       ],
@@ -640,10 +652,17 @@ describe('StopPage Announcements', () => {
 
     renderPage('1234')
 
-    // Only 15TY_D_D2886 gets DEPAR badge, not 15KB_G_D0
+    // Directional ">" when destination_is_directional === true, "-" preserved when false
+    expect(await screen.findByText('TOKATKÖY > ÜMRANİYE')).toBeInTheDocument()
+    expect(screen.getByText('KAVACIK - KADIKÖY')).toBeInTheDocument()
+
+    // Only 15TY_D_D2886 gets DEPAR badge, positioned on line 2 next to vehicle plate/kapino, and card uses p-0
     const deparBadges = await screen.findAllByTestId('depar-badge')
     expect(deparBadges).toHaveLength(1)
     expect(deparBadges[0]).toHaveTextContent('DEPAR')
+    expect(deparBadges[0].parentElement).toHaveTextContent('M-4742')
+    const arrivalCard = deparBadges[0].closest('.card')
+    expect(arrivalCard?.className).toContain('p-0')
 
     // Quiet split-tap footnote is rendered
     expect(screen.getByTestId('split-tap-footnote')).toBeInTheDocument()
@@ -655,17 +674,21 @@ describe('StopPage Announcements', () => {
     fireEvent.click(screen.getByText('4 dk').closest('button')!)
 
     expect(await screen.findByTestId('sheet-depar-badge')).toHaveTextContent('Depar · D2886')
+    expect(screen.getByRole('dialog')).toHaveTextContent('TOKATKÖY > ÜMRANİYE')
 
-    // Telemetry block is zoom-safe (no truncate / whitespace-nowrap) and shows named last stop passed
+    // Standardized 3-col telemetry grid keeps Prediction & Source fixed even when Last Stop Passed loads
     const telemetry = await screen.findByTestId('bus-telemetry-block')
-    expect(telemetry.className).not.toContain('truncate')
-    expect(telemetry.className).not.toContain('whitespace-nowrap')
+    expect(telemetry.className).toContain('grid-cols-3')
     expect(telemetry.className).toContain('break-words')
+    expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Canlı Konum')
+    expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('NTCAPI')
     await waitFor(() => {
       expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent(
-        'Son Durak Geçişi: KAVACIK SAPAĞI (#12) · 5 dk önce (13:04)',
+        'KAVACIK SAPAĞI (#12) · 5 dk önce (13:04)',
       )
     })
+    // Prediction type stays visible after last_stop_passed loads
+    expect(screen.getByTestId('bus-telemetry-prediction')).toHaveTextContent('Canlı Konum')
 
     // Uniform 5-chip amenities (USB, Wi-Fi, Klima, Engelli, Bisiklet)
     const amenityRow = screen.getByTestId('amenity-icons')
@@ -677,22 +700,23 @@ describe('StopPage Announcements', () => {
     expect(amenityRow.querySelector('[data-amenity="accessible"]')?.getAttribute('data-available')).toBe('false')
     expect(amenityRow.querySelector('[data-amenity="bicycle"]')?.getAttribute('data-available')).toBe('true')
 
-    // Close and open scheduled arrival (amenities === null -> hidden, predictionScheduled shown)
+    // Close and open scheduled arrival (amenities === null -> hidden, IETT HTML source + Planlı Kalkış)
     fireEvent.click(screen.getByRole('button', { name: /Kapat/i }))
     fireEvent.click(screen.getByText('8 dk').closest('button')!)
-    expect(await screen.findByTestId('bus-telemetry-line2')).toHaveTextContent(
-      'Tahmin Tipi: Planlı sefer (henüz ilk duraktan kalkmadı)',
-    )
+    expect(await screen.findByTestId('bus-telemetry-prediction')).toHaveTextContent('Planlı Kalkış')
+    expect(screen.getByTestId('bus-telemetry-source')).toHaveTextContent('İETT HTML')
+    expect(screen.getByTestId('bus-telemetry-line2')).toHaveTextContent('Henüz ilk duraktan kalkmadı')
     expect(screen.queryByTestId('amenity-icons')).toBeNull()
   })
 
-  it('distinguishes stuck-mission (>=45m), wrong-order/dir, and generalized mismatch warnings', async () => {
+  it('distinguishes concise mismatch warnings and renders non-critical onboard-computer note without ETA warning when isMismatch is false', async () => {
     vi.mocked(api.stops.detail).mockResolvedValue({
       dcode: '1234',
       name: 'Test Stop',
       latitude: 41.0,
       longitude: 29.0,
     })
+    const freshIso = new Date(Date.now() - 30_000).toISOString()
     // Bus is ~10km away with 2 min ETA -> triggers isMismatch
     const mismatchArrival = createMockArrival({
       route_code: '15KB',
@@ -702,6 +726,7 @@ describe('StopPage Announcements', () => {
       kapino: 'M-4742',
       lat: 41.09,
       lon: 29.09,
+      last_seen_ts: freshIso,
       route_variant: '15KB_G_D0',
       stop_order: 10,
       prediction_type: 'live',
@@ -711,7 +736,7 @@ describe('StopPage Announcements', () => {
       headers: new Headers(),
     })
 
-    // Case 1: Stuck mission (>= 2700s)
+    // Case 1: Stuck mission (>= 2700s) WITH physical mismatch -> concise mismatch warning
     vi.mocked(api.routes.buses).mockResolvedValue([
       {
         kapino: 'M4742',
@@ -720,7 +745,7 @@ describe('StopPage Announcements', () => {
         longitude: 29.09,
         speed: 0,
         operator: null,
-        last_seen: '',
+        last_seen: freshIso,
         route_code: '15KB',
         route_variant: '15KB_G_D0',
         route_name: null,
@@ -737,13 +762,15 @@ describe('StopPage Announcements', () => {
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Görev kaydı güncellenmemiş görünüyor',
+        'Mesafe ve ETA uyuşmuyor · Son durak geçişi 09:30',
       )
-      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent('09:30')
+      expect(screen.getByTestId('stop-pass-stale-note')).toHaveTextContent(
+        'Araç bilgisayarı takılmış olabilir',
+      )
     })
     unmount()
 
-    // Case 2: Wrong direction / already past stop
+    // Case 2: Wrong direction / already past stop WITH physical mismatch
     vi.mocked(api.routes.buses).mockResolvedValue([
       {
         kapino: 'M4742',
@@ -752,7 +779,7 @@ describe('StopPage Announcements', () => {
         longitude: 29.09,
         speed: 30,
         operator: null,
-        last_seen: '',
+        last_seen: freshIso,
         route_code: '15KB',
         route_variant: '15KB_D_D0',
         route_name: null,
@@ -768,23 +795,24 @@ describe('StopPage Announcements', () => {
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Görev veya yön uyuşmazlığı',
+        'Araç farklı yönde veya bu durağı geçmiş görünüyor',
       )
     })
     unmount2()
 
-    // Case 3: Generalized fallback (active bus, matching direction, not past stop)
+    // Case 3: Generalized fallback WITH physical mismatch
     vi.mocked(api.routes.buses).mockResolvedValue([])
     const { unmount: unmount3 } = renderPage('1234')
     fireEvent.click((await screen.findByText('2 dk')).closest('button')!)
     await waitFor(() => {
       expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Mesafe ve varış süresi uyuşmuyor',
+        'Yoğun trafik veya hatalı İETT tahmini olabilir',
       )
     })
     unmount3()
 
-    // Case 4: Plausible straight-line ETA (no physics mismatch), yet stuck mission >=45m still warns
+    // Case 4: Plausible ETA (isMismatch === false), fresh GPS, but stale stop-pass (distance >= 1800m):
+    // NO yellow ⚠️ next to dk, NO bus-mismatch-warning, ONLY concise onboard-computer note in SON GEÇİLEN DURAK!
     vi.mocked(api.stops.arrivals).mockResolvedValue({
       data: [
         createMockArrival({
@@ -795,6 +823,7 @@ describe('StopPage Announcements', () => {
           kapino: 'M-4742',
           lat: 41.005,
           lon: 29.005,
+          last_seen_ts: freshIso,
           route_variant: '15KB_G_D0',
           prediction_type: 'live',
         }),
@@ -816,30 +845,93 @@ describe('StopPage Announcements', () => {
         plate: null,
         latitude: 41.005,
         longitude: 29.005,
-        speed: 0,
+        speed: 20,
         operator: null,
-        last_seen: '',
+        last_seen: freshIso,
         route_code: '15KB',
         route_variant: '15KB_G_D0',
         route_name: null,
         direction: null,
         direction_letter: 'G',
         nearest_stop: null,
-        stop_sequence: 3,
-        last_stop_passed_at: '08:15:00',
-        last_stop_passed_age_s: 4200,
+        stop_sequence: 1,
+        last_stop_name: 'TEKEL DEPOSU',
+        last_stop_passed_at: '18:33:00',
+        last_stop_passed_age_s: 600,
+        last_stop_distance_m: 2400,
       } as BusPosition,
     ])
     renderPage('1234')
     fireEvent.click((await screen.findByText('20 dk')).closest('button')!)
     await waitFor(() => {
-      expect(screen.getByTestId('bus-mismatch-warning')).toHaveTextContent(
-        'Görev kaydı güncellenmemiş görünüyor',
+      expect(screen.getByTestId('stop-pass-stale-note')).toHaveTextContent(
+        'Araç bilgisayarı takılmış olabilir',
       )
     })
+    expect(screen.queryByTestId('bus-mismatch-warning')).toBeNull()
+    expect(screen.queryByLabelText(/Fiziksel uyuşmazlık/i)).toBeNull()
     expect(
       screen.getAllByTestId('mock-map-marker').some((m) => m.getAttribute('data-pos')?.includes('NaN')),
     ).toBe(false)
+  })
+
+  it('restores BusDetailSheet from ?bus= param and silently enriches with sessionStorage arac token without autoDetail', async () => {
+    saveAracSession({ sessionId: 'M-4742', sessionKey: '{"ASP.NET_SessionId":"ok"}' }, 'M-4742')
+    vi.mocked(api.stops.detail).mockResolvedValue({
+      dcode: '1234',
+      name: 'Test Stop',
+      latitude: 41.09,
+      longitude: 29.09,
+    })
+    vi.mocked(api.stops.arrivals).mockResolvedValue({
+      data: [
+        createMockArrival({
+          route_code: '15TY',
+          destination: 'TOKATKÖY',
+          eta_minutes: 4,
+          eta_raw: '4 dk',
+          kapino: 'M-4742',
+          plate: '34TP4323',
+          lat: 41.091,
+          lon: 29.091,
+          prediction_type: 'live',
+        }),
+      ],
+      headers: new Headers(),
+    })
+    vi.mocked(api.arac.detail).mockResolvedValueOnce({
+      profile: {
+        kapino: 'M-4742',
+        plate: '34 TP 4323',
+        latitude: 41.091,
+        longitude: 29.091,
+        speed: 25,
+        operator: 'İETT',
+        operator_name: 'İstanbul Halk Ulaşım',
+        full_capacity: 96,
+        last_seen: '13:08:57',
+        route_code: '15TY',
+        route_name: null,
+        direction: null,
+        direction_letter: null,
+        nearest_stop: null,
+        stop_sequence: null,
+      },
+      missions: {
+        kapino: 'M-4742',
+        summary: { mission_count: 5, completed_count: 4, pending_count: 1, distinct_line_codes: ['15TY'] },
+        missions: [{ line_code: '15TY', first_stop: 'TOKATKÖY', departure_time: '14:20', state: 'B' }],
+      },
+    })
+
+    renderPage('1234?bus=M-4742')
+
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    const aracSummary = await screen.findByTestId('bus-arac-summary')
+    expect(aracSummary).toHaveTextContent('İstanbul Halk Ulaşım')
+    expect(aracSummary).toHaveTextContent('5 sefer, 4 tamamlandı')
+    expect(aracSummary).toHaveTextContent('14:20')
+    expect(api.arac.autoDetail).not.toHaveBeenCalled()
   })
 
   it('opens multi-bus picker mode when overlapping map bus markers are within <= 22px and transitions to single bus detail', async () => {

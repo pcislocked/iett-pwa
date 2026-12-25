@@ -222,6 +222,14 @@ function normalizeHydratedArrival(raw: unknown): Arrival | null {
     route_variant: typeof item.route_variant === 'string' ? item.route_variant : (item.route_variant === null ? null : undefined),
     prediction_type: pred === 'live' || pred === 'scheduled' ? pred : (pred === null ? null : undefined),
     stop_order: typeof item.stop_order === 'number' && Number.isFinite(item.stop_order) ? item.stop_order : (item.stop_order === null ? null : undefined),
+    data_source:
+      item.data_source === 'ntcapi_ybs' || item.data_source === 'iett_html'
+        ? item.data_source
+        : (item.data_source === null ? null : undefined),
+    destination_is_directional:
+      typeof item.destination_is_directional === 'boolean'
+        ? item.destination_is_directional
+        : (item.destination_is_directional === null ? null : undefined),
     amenities: normalizeHydratedAmenities(item.amenities),
   }
 }

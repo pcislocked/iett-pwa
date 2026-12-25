@@ -203,6 +203,42 @@ describe('Declarative Route Rules Engine', () => {
     })
   })
 
+  describe('directional ">" vs "-" separator formatting', () => {
+    it('replaces " - " with " > " only when direction is confirmed', () => {
+      expect(
+        formatRuleArrivalDestination({
+          route_code: '15F',
+          destination: 'KADIKÖY - YENİ CAMİİ',
+          destination_is_directional: true,
+        }),
+      ).toBe('KADIKÖY > YENİ CAMİİ')
+
+      expect(
+        formatRuleArrivalDestination({
+          route_code: '15F',
+          destination: 'KADIKÖY - YENİ CAMİİ',
+          route_variant: '15F_G_D0',
+          destination_is_directional: false,
+        }),
+      ).toBe('KADIKÖY - YENİ CAMİİ')
+
+      expect(
+        formatRuleArrivalDestination({
+          route_code: '15F',
+          destination: 'KADIKÖY - YENİ CAMİİ',
+          route_variant: '15F_G_D0',
+        }),
+      ).toBe('KADIKÖY > YENİ CAMİİ')
+
+      expect(
+        formatRuleArrivalDestination({
+          route_code: '15F',
+          destination: 'KADIKÖY - YENİ CAMİİ',
+        }),
+      ).toBe('KADIKÖY - YENİ CAMİİ')
+    })
+  })
+
   describe('OOB merge, standard overrides & VariantSelect integration', () => {
     it('merges valid OOB standard rules, supports disabled kill-switch, and rejects malformed payloads', () => {
       expect(mergeRouteRules(BUNDLED_ROUTE_RULES, null)).toBe(BUNDLED_ROUTE_RULES)

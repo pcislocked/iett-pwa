@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import MapPage from '@/pages/MapPage'
 import { api, type BusPosition } from '@/api/client'
+import { saveAracSession, clearAracSession } from '@/api/aracSession'
 
 let mockZoom = 11
 let mockCenter = { lat: 41.04, lng: 29.01, distanceTo: () => 5 }
@@ -75,6 +76,7 @@ vi.mock('@/api/client', () => ({
       detail: vi.fn().mockResolvedValue(null),
     },
     arac: {
+      detail: vi.fn().mockResolvedValue(null),
       autoDetail: vi.fn().mockResolvedValue(null),
     },
     routes: {
@@ -91,6 +93,8 @@ describe('MapPage', () => {
     mockCenter = { lat: 41.04, lng: 29.01, distanceTo: () => 5 }
     lastCanvasBuses = []
     lastOnBusClick = null
+    sessionStorage.clear()
+    clearAracSession()
     vi.clearAllMocks()
     vi.mocked(api.fleet.all).mockResolvedValue([])
     vi.mocked(api.fleet.meta).mockResolvedValue({ bus_count: 0, updated_at: null, stale: false })
@@ -312,5 +316,110 @@ describe('MapPage', () => {
     await waitFor(() => {
       expect(lastCanvasBuses.map((b) => b.kapino)).toEqual(['R-FRESH', 'R-STALE'])
     })
+  })
+
+  it('restores ?bus= selection, uses sessionStorage arac token first, renders rich mission/operator/DEPAR/5-chip parity, and supports minimize mode', async () => {
+    const freshTs = new Date(Date.now() - 60_000).toISOString()
+    saveAracSession({ sessionId: 'A-003', sessionKey: '{"ASP.NET_SessionId":"sess"}' }, 'A-003')
+
+    vi.mocked(api.fleet.detail).mockResolvedValueOnce({
+      kapino: 'A-003',
+      plate: '34HO1002',
+      latitude: 41.04,
+      longitude: 29.01,
+      speed: 25,
+      operator: 'İETT',
+      last_seen: freshTs,
+      route_code: '22',
+      route_variant: '22_D_D1234',
+      route_name: 'KABATAŞ - İSTİNYE DEREİÇİ',
+      direction: 'KABATAŞ',
+      direction_letter: 'D',
+      nearest_stop: 'BEŞİKTAŞ',
+      stop_sequence: 9,
+      resolved_route_code: '22',
+      route_is_live: true,
+      route_stops: [],
+    })
+    vi.mocked(api.arac.detail).mockResolvedValueOnce({
+      profile: {
+        kapino: 'A-003',
+        plate: '34 HO 1002',
+        latitude: 41.04,
+        longitude: 29.01,
+        speed: 25,
+        operator: 'İETT',
+        operator_name: 'İstanbul Halk Ulaşım',
+        vehicle_brand: 'Otokar',
+        model_year: 2023,
+        full_capacity: 102,
+        has_usb: true,
+        has_wifi: false,
+        is_air_conditioned: true,
+        accessible: true,
+        has_bicycle_rack: false,
+        last_seen: freshTs,
+        route_code: '22',
+        route_name: null,
+        direction: null,
+        direction_letter: 'D',
+        nearest_stop: null,
+        stop_sequence: 9,
+      },
+      missions: {
+        kapino: 'A-003',
+        summary: { mission_count: 5, completed_count: 4, pending_count: 1, distinct_line_codes: ['22'] },
+        missions: [{ line_code: '22', first_stop: 'İSTİNYE DEREİÇİ', departure_time: '15:10', state: 'B' }],
+      },
+    })
+    vi.mocked(api.routes.metadata).mockResolvedValueOnce([
+      {
+        hat_kodu: '22',
+        direction_name: 'İSTİNYE DEREİÇİ - KABATAŞ',
+        full_name: 'İSTİNYE DEREİÇİ - KABATAŞ Dönüş',
+        variant_code: '22_D_D0',
+        direction: 1,
+        depar_no: 0,
+      },
+    ])
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/map?bus=A-003']}>
+          <MapPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    // Restores A-003 directly from ?bus= and uses sessionStorage api.arac.detail instead of autoDetail
+    expect(await screen.findByTestId('map-bus-card')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(api.arac.detail).toHaveBeenCalledTimes(1)
+    })
+    expect(api.arac.autoDetail).not.toHaveBeenCalled()
+
+    // Parity: directional ">" title, DEPAR badge, Operator/Model/Mission summary, Capacity, 5 uniform amenity chips
+    expect(await screen.findByTestId('map-bus-title')).toHaveTextContent('İSTİNYE DEREİÇİ > KABATAŞ')
+    expect(screen.getByTestId('map-depar-badge')).toHaveTextContent('Depar · D1234')
+    const profileBox = screen.getByTestId('map-bus-profile-missions')
+    expect(profileBox).toHaveTextContent('İstanbul Halk Ulaşım')
+    expect(profileBox).toHaveTextContent('Otokar 2023')
+    expect(profileBox).toHaveTextContent('5 sefer, 4 tamamlandı')
+    expect(profileBox).toHaveTextContent('15:10')
+    expect(screen.getByText('102 Kişi')).toBeInTheDocument()
+    expect(screen.getByTestId('amenity-icons').querySelectorAll('[data-amenity]')).toHaveLength(5)
+
+    // Minimize card -> compact bar, then expand back
+    const minBtn = screen.getByTestId('map-bus-minimize-btn')
+    fireEvent.click(minBtn)
+    const slimBar = await screen.findByTestId('map-bus-card-minimized')
+    expect(slimBar).toHaveTextContent('34 HO 1002')
+    expect(slimBar).toHaveTextContent('A-003')
+    expect(slimBar).toHaveTextContent('25 km/h')
+    expect(screen.queryByTestId('map-bus-profile-missions')).toBeNull()
+
+    fireEvent.click(screen.getByTestId('map-bus-minimize-btn'))
+    expect(await screen.findByTestId('map-bus-profile-missions')).toBeInTheDocument()
   })
 })

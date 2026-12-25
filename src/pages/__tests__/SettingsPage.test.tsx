@@ -259,49 +259,103 @@ describe('SettingsPage', () => {
     expect(css).not.toContain('#1d2733')
   })
 
-  it('renders collapsible Shortcuts & Tips card collapsed by default on root hub and reveals all 5 tips when expanded', () => {
+  it('renders non-clickable Help & Tips (Soon) row inside About section instead of Tips accordion', () => {
     renderSettings('/settings')
-    const toggle = screen.getByTestId('settings-tips-toggle')
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(toggle).toHaveTextContent('Kısayollar & İpuçları')
+    expect(screen.queryByTestId('settings-tips-toggle')).toBeNull()
     expect(screen.queryByTestId('settings-tips-list')).toBeNull()
 
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const list = screen.getByTestId('settings-tips-list')
-    expect(list.querySelectorAll('li')).toHaveLength(5)
-    expect(list).toHaveTextContent('Bölünmüş Varış Satırı')
-    expect(list).toHaveTextContent('Çoklu Hat Filtresi')
-    expect(list).toHaveTextContent('Esnek Harita / Liste Ayırıcı')
-    expect(list).toHaveTextContent('Akıllı Arama (Plaka, Kapı No, URL)')
-    expect(list).toHaveTextContent('Üçlü Zaman Çubuğu')
-
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByTestId('settings-tips-list')).toBeNull()
+    const helpRow = screen.getByTestId('settings-help-soon-row')
+    expect(helpRow).toHaveAttribute('aria-disabled', 'true')
+    expect(helpRow).toHaveTextContent('Yardım & İpuçları (Yakında)')
+    expect(helpRow).toHaveTextContent('Ekran görüntülü kullanım rehberi yakında eklenecek')
+    expect(helpRow.closest('a')).toBeNull()
+    expect(helpRow.closest('button')).toBeNull()
   })
 
-  it('renders StartupTracePanel empty state cleanly when no spans or timings are recorded', () => {
+  it('hides StartupTracePanel from Advanced behind Developer Diagnostics toggle and opens /settings/diagnostics', async () => {
     resetStartupTraceForTests({ initialHome: true })
     vi.spyOn(performance, 'getEntriesByType').mockReturnValue([])
     renderSettings('/settings/advanced')
 
-    expect(screen.getByTestId('startup-trace-panel')).toBeInTheDocument()
+    // StartupTracePanel is no longer dumped into /settings/advanced
+    expect(screen.queryByTestId('startup-trace-panel')).toBeNull()
+    expect(screen.queryByTestId('open-diagnostics-link')).toBeNull()
+
+    const toggle = screen.getByTestId('toggle-dev-diagnostics')
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('iett-dev-diagnostics-enabled')).toBe('true')
+
+    const openLink = screen.getByTestId('open-diagnostics-link')
+    expect(openLink).toHaveAttribute('href', '/settings/diagnostics')
+    expect(openLink).toHaveTextContent('Açılış Tanılama Ekranını Aç →')
+
+    fireEvent.click(openLink)
+    expect(await screen.findByTestId('startup-trace-panel')).toBeInTheDocument()
     expect(screen.getByTestId('startup-trace-empty')).toHaveTextContent('açılış izi kaydı bulunamadı')
     expect(screen.queryByTestId('startup-trace-waterfall')).toBeNull()
   })
 
-  it('renders StartupTracePanel waterfall, nav milestones, and copy/download JSON actions', async () => {
+  it('renders deep diagnostics waterfall, paint timings, resources, CacheStorage, and copy/download JSON on /settings/diagnostics', async () => {
     resetStartupTraceForTests({ initialHome: true })
-    vi.spyOn(performance, 'getEntriesByType').mockReturnValue([
-      {
-        workerStart: 12.4,
-        fetchStart: 18.0,
-        responseEnd: 45.2,
-        domInteractive: 88.6,
-        domContentLoadedEventEnd: 95.1,
-      } as unknown as PerformanceEntry,
-    ])
+    vi.spyOn(performance, 'getEntriesByType').mockImplementation((type: string) => {
+      if (type === 'navigation') {
+        return [
+          {
+            workerStart: 12.4,
+            fetchStart: 18.0,
+            domainLookupStart: 18.0,
+            domainLookupEnd: 21.5,
+            connectStart: 21.5,
+            connectEnd: 30.0,
+            requestStart: 30.0,
+            responseStart: 40.0,
+            responseEnd: 45.2,
+            domInteractive: 88.6,
+            domComplete: 140.2,
+            domContentLoadedEventEnd: 95.1,
+          } as unknown as PerformanceEntry,
+        ]
+      }
+      if (type === 'paint') {
+        return [
+          { name: 'first-paint', startTime: 72.5 } as PerformanceEntry,
+          { name: 'first-contentful-paint', startTime: 91.3 } as PerformanceEntry,
+        ]
+      }
+      if (type === 'resource') {
+        return [
+          {
+            name: 'https://iett.example/runtime-config.js',
+            initiatorType: 'script',
+            duration: 14.2,
+            transferSize: 0,
+            decodedBodySize: 512,
+            encodedBodySize: 512,
+          } as unknown as PerformanceEntry,
+          {
+            name: 'https://iett.example/v1/home/bundle/stream',
+            initiatorType: 'fetch',
+            duration: 120.5,
+            transferSize: 4096,
+            decodedBodySize: 8192,
+            encodedBodySize: 4096,
+          } as unknown as PerformanceEntry,
+        ]
+      }
+      return []
+    })
+
+    const mockCaches = {
+      keys: vi.fn().mockResolvedValue(['iett-api', 'map-tiles-v3']),
+      open: vi.fn().mockImplementation(async (name: string) => ({
+        keys: vi.fn().mockResolvedValue(name === 'iett-api' ? [{}, {}, {}] : [{}]),
+      })),
+    }
+    vi.stubGlobal('caches', mockCaches)
+
     const nowSpy = vi.spyOn(performance, 'now')
     nowSpy.mockReturnValueOnce(50).mockReturnValueOnce(110).mockReturnValueOnce(185).mockReturnValueOnce(185)
     registerStartupColdBatches({ stopCodes: ['301341'], batchCount: 1 })
@@ -319,18 +373,34 @@ describe('SettingsPage', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
     const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    renderSettings('/settings/advanced')
+    renderSettings('/settings/diagnostics')
 
-    expect(screen.getByTestId('startup-trace-ready-value')).toHaveTextContent('0.185s (185 ms)')
+    expect(await screen.findByTestId('startup-trace-ready-value')).toHaveTextContent('0.185s (185 ms)')
     expect(screen.getByTestId('startup-trace-phase-badge')).toHaveTextContent('ready')
+    expect(screen.getByTestId('startup-trace-transport-value')).toHaveTextContent('stream')
 
     const navMilestones = screen.getByTestId('startup-trace-nav-milestones')
     expect(navMilestones).toHaveTextContent('workerStart:')
     expect(navMilestones).toHaveTextContent('12.4 ms')
-    expect(navMilestones).toHaveTextContent('responseEnd:')
+    expect(navMilestones).toHaveTextContent('TTFB:')
+    expect(navMilestones).toHaveTextContent('HTML responseEnd:')
     expect(navMilestones).toHaveTextContent('45.2 ms')
     expect(navMilestones).toHaveTextContent('domInteractive:')
     expect(navMilestones).toHaveTextContent('88.6 ms')
+    expect(navMilestones).toHaveTextContent('first-contentful-paint (FCP):')
+    expect(navMilestones).toHaveTextContent('91.3 ms')
+
+    const resourceRows = screen.getAllByTestId('startup-trace-resource-row')
+    expect(resourceRows).toHaveLength(2)
+    expect(resourceRows[0]).toHaveTextContent('/runtime-config.js')
+    expect(resourceRows[0]).toHaveTextContent('SW / Önbellek')
+    expect(resourceRows[1]).toHaveTextContent('/v1/home/bundle/stream')
+    expect(resourceRows[1]).toHaveTextContent('Ağ 4.0 KB')
+
+    const cacheChips = await screen.findAllByTestId('startup-trace-cache-chip')
+    expect(cacheChips).toHaveLength(2)
+    expect(cacheChips[0]).toHaveTextContent('iett-api')
+    expect(cacheChips[0]).toHaveTextContent('3 kayıt')
 
     const spanRows = screen.getAllByTestId('startup-trace-span-row')
     expect(spanRows.length).toBeGreaterThanOrEqual(3)
@@ -343,7 +413,9 @@ describe('SettingsPage', () => {
     expect(writeText).toHaveBeenCalledTimes(1)
     const copiedPayload = JSON.parse(writeText.mock.calls[0][0] as string)
     expect(copiedPayload.status.readyMs).toBe(185)
+    expect(copiedPayload.transport).toBe('stream')
     expect(copiedPayload.spans.length).toBeGreaterThanOrEqual(3)
+    expect(copiedPayload.resources).toHaveLength(2)
     expect(await screen.findByText('✓ JSON Kopyalandı')).toBeInTheDocument()
 
     // Download JSON

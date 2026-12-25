@@ -309,6 +309,7 @@ export interface BusPosition {
   last_stop_passed_age_s?: number | null
   last_stop_code?: string | null
   last_stop_name?: string | null
+  last_stop_distance_m?: number | null
   operator_id?: number | null
   operator_name?: string | null
   vehicle_brand?: string | null
@@ -360,6 +361,8 @@ export interface Arrival {
   route_variant?: string | null
   prediction_type?: 'live' | 'scheduled' | null
   stop_order?: number | null
+  data_source?: 'ntcapi_ybs' | 'iett_html' | null
+  destination_is_directional?: boolean | null
   /** Amenity flags — null when source does not provide them */
   amenities: Amenities | null
 }

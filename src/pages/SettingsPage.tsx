@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { useParams } from 'react-router-dom'
+import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { ensureCurrentVersionStored } from '@/hooks/useVersionBanner'
 import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
@@ -21,11 +21,22 @@ import { triggerHaptic } from '@/utils/haptics'
 import { performFactoryReset } from '@/utils/factoryReset'
 import { DpadMapController } from '@/components/DpadMapController'
 import { useModalFocusTrap } from '@/hooks/useModalFocusTrap'
-import StartupTracePanel from '@/components/StartupTracePanel'
 
-type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced'
+const StartupTracePanel = lazy(() => import('@/components/StartupTracePanel'))
 
-const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced'])
+const DEV_DIAGNOSTICS_KEY = 'iett-dev-diagnostics-enabled'
+
+function readDevDiagnosticsEnabled(): boolean {
+  try {
+    return localStorage.getItem(DEV_DIAGNOSTICS_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced' | 'diagnostics'
+
+const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced', 'diagnostics'])
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ code: string; label: string; native: string }> = [
   { code: 'tr', label: 'Türkçe', native: 'TR' },
@@ -221,6 +232,19 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [refreshDraft, setRefreshDraft] = useState<string>(() => String(settings.refreshInterval))
   const [saved, setSaved] = useState(false)
+  const [devDiagnosticsEnabled, setDevDiagnosticsEnabled] = useState<boolean>(readDevDiagnosticsEnabled)
+
+  const toggleDevDiagnostics = () => {
+    setDevDiagnosticsEnabled((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(DEV_DIAGNOSTICS_KEY, String(next))
+      } catch {
+        // ignore storage failures
+      }
+      return next
+    })
+  }
   const {
     prefs,
     setNearbySettings,
@@ -375,12 +399,13 @@ export default function SettingsPage() {
   const currentLangOption =
     LANGUAGE_OPTIONS.find((opt) => i18n.language.startsWith(opt.code)) ?? LANGUAGE_OPTIONS[0]
 
-  const sectionTitles = {
+  const sectionTitles: Record<SettingsSection, string> = {
     language: t('settings.menuLanguage'),
     appearance: t('settings.menuAppearance'),
     stop: t('settings.menuStop'),
     map: t('settings.menuMapGps'),
     advanced: t('settings.menuAdvanced'),
+    diagnostics: t('settings.startupTraceTitle', { defaultValue: 'Açılış İzleme (Startup Trace)' }),
   }
 
   return (
@@ -951,8 +976,6 @@ export default function SettingsPage() {
             <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImport} />
           </div>
 
-          <StartupTracePanel />
-
           <div className="settings-group p-4 flex flex-col gap-3">
             <p className="text-sm font-semibold text-[var(--color-danger)]">
               {t('settings.categoryDanger', { defaultValue: 'Sıfırlama & Tehlikeli İşlemler' })}
@@ -1001,7 +1024,51 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+
+          <div className="settings-group p-4 flex flex-col gap-3">
+            <p className="settings-heading">
+              {t('settings.subDeveloper', { defaultValue: 'Geliştirici' })}
+            </p>
+            <ToggleRow
+              id="devDiagnosticsMode"
+              testId="toggle-dev-diagnostics"
+              label={t('settings.devDiagnosticsMode', { defaultValue: 'Geliştirici Tanılama Kipi' })}
+              description={t('settings.devDiagnosticsModeDesc', {
+                defaultValue:
+                  'Açılış zaman çizelgesi, ağ kaynakları ve önbellek tanılama ekranına erişimi açar.',
+              })}
+              checked={devDiagnosticsEnabled}
+              onToggle={() => {
+                triggerHaptic('selection', prefs.hapticFeedback)
+                toggleDevDiagnostics()
+              }}
+            />
+            {devDiagnosticsEnabled && (
+              <Link
+                to="/settings/diagnostics"
+                data-testid="open-diagnostics-link"
+                className="flex items-center justify-between py-2.5 px-3 rounded-xl text-xs font-semibold border border-surface-border bg-surface-muted hover:bg-surface-border text-text-primary transition-colors"
+              >
+                <span>
+                  {t('settings.openStartupDiagnostics', { defaultValue: 'Açılış Tanılama Ekranını Aç →' })}
+                </span>
+              </Link>
+            )}
+          </div>
         </>
+      )}
+
+      {/* ── SUB-MENU 6: DEVELOPER DIAGNOSTICS (/settings/diagnostics) ── */}
+      {activeSection === 'diagnostics' && (
+        <Suspense
+          fallback={
+            <div className="settings-group p-4 text-xs text-text-muted">
+              {t('common.loading', { defaultValue: 'Yükleniyor…' })}
+            </div>
+          }
+        >
+          <StartupTracePanel />
+        </Suspense>
       )}
 
       {showConsentModal && (
