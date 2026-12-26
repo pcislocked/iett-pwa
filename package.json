@@ -19,7 +19,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@tanstack/react-query": "^5.108.9",
-    "framer-motion": "^12.34.3",
+    "framer-motion": "^15.0.3",
     "i18next": "^27.2.16",
     "i18next-browser-languagedetector": "^8.3.2",
     "leaflet": "^1.9.4",
