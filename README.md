@@ -22,14 +22,14 @@
 
 ### 🎯 Neden Var? & Tasarım İlkeleri
 
-İETT, emektar Mobiett'i kaldırıp yerine üçüncü parti bir ajansa *Otobüsüm Nerede*'yi yaptırdı. O uygulama en düşük çıtayı bile geçemedi. `iett-pwa` buna tepki olarak tek kişilik bir proje olarak başladı; bugün 100 ms altında açılan, ~527 KB kritik paketli, İstanbul otobüs ve Metrobüs için taviz vermeyen bir gerçek zamanlı araçtır.
+İETT, emektar Mobiett'i kaldırıp yerine üçüncü parti bir ajansa *Otobüsüm Nerede*'yi yaptırdı. O uygulama en düşük çıtayı bile geçemedi. `iett-pwa` buna tepki olarak tek kişilik bir proje olarak başladı; bugün sıcak önbellekle 100 ms altında açılan, ~173 KB (gzip; ~553 KiB ham) kritik paketli, İstanbul otobüs ve Metrobüs için taviz vermeyen bir gerçek zamanlı araçtır.
 
 Pazarlığa kapalı dört ilke:
 
 - **🚫 Sıfır Reklam & İzleyici.** Reklam ağı, analitik izleyici veya cihaz parmak izi yok. Hesap ve kullanıcı veritabanı yok.
 - **🔓 Kamu Verisine Abonelik Duvarı Yok.** Belediyenin açık varış verisi herkesindir. Hiçbir özellik "Premium" aboneliğin arkasına kilitlenmez ve kilitlenmeyecek.
-- **📡 Sahte "Canlı" Simülasyon Yok.** Canlı GPS verisi yoksa tarifeden türetilmiş hareketli bir araç çizilmez ve "yapay zekâ ile canlı takip" diye pazarlanmaz. Ekranda gördüğünüz araç gerçekten oradadır.
-- **⚡ Sıfır Şişkinlik.** ~72 ms sıcak açılış. Masaüstü, iOS, Android ve tuşlu telefonlarda (Qin F22) aynı akıcılık. Uygulama aslında bir web sitesi (**PWA**): telefonda neredeyse hiç yer kaplamaz.
+- **📡 Sahte "Canlı" Simülasyon Yok.** Canlı GPS verisi yoksa tarifeden türetilmiş hareketli bir araç çizilmez ve "yapay zekâ ile canlı takip" diye pazarlanmaz. Canlı GPS, henüz kalkmamış tarifeli seferler ve yaşı gösterilen eski (son bilinen) konumlar açıkça ayrıştırılır.
+- **⚡ Sıfır Şişkinlik.** ~72 ms sıcak önbellek açılışı, ~173 KB (gzip) kritik paket. Masaüstü, iOS, Android ve tuşlu telefonlarda (Qin F22) aynı akıcılık. Uygulama aslında bir web sitesi (**PWA**): telefonda neredeyse hiç yer kaplamaz.
 
 Uygulama içinde **Ayarlar → Hakkında** (`/settings/about`) bu ilkeleri ve **Veri Dürüstlüğü Rehberi**'ni (Canlı GPS, Tarife / Depardan Çıkmadı, Yol Bilgisayarı Uyarısı, Önbellek & Kesinti Bildirimi) gösterir.
 
@@ -58,11 +58,11 @@ Uygulama içinde **Ayarlar → Hakkında** (`/settings/about`) bu ilkeleri ve **
 
 **Hız ve veri**
 
-- **⚡ Akışlı Ana Sayfa paketi.** Sabitlenen duraklar, favoriler, son aramalar ve duyurular `<head>` içinden başlatılan tek bir NDJSON akışıyla (`/v1/home/bundle/stream`) gelir; satırlar hazır oldukça ekrana düşer. Eski sunucularda `/v1/home/bundle` ve tekil sorgulara kontrollü geri dönüş yapılır, 429 veya geçici kesintide satır başına tekrar isteği başlatılmaz.
+- **⚡ Akışlı Ana Sayfa paketi.** Sabitlenen duraklar, favoriler, son aramalar ve duyurular `<head>` içinden başlatılan, ekranda görünen kartları önceliklendiren NDJSON akışıyla (`/v1/home/bundle/stream`) gelir; satırlar hazır oldukça ekrana düşer. Eski sunucularda `/v1/home/bundle` ve tekil sorgulara kontrollü geri dönüş yapılır, 429 veya geçici kesintide satır başına tekrar isteği başlatılmaz.
 - **🧭 3 kademeli varış yoğunluğu.** `Ferah` / `Standart` / `Kompakt` düzenleriyle durak panosunu ekranınıza göre ayarlayın.
 - **📊 Standart telemetri ızgarası.** Araç kartlarında tutarlı hız, konum zamanı ve mesafe alanları; ayrıca kapasite bilgisi ve klima, Wi-Fi, USB, engelli erişimi ile **bisiklet** olmak üzere 5 donanım çipi.
-- **🛰️ Dürüst durum rozetleri.** Tıklanabilir gerçek `DEPAR` rozetleri (yinelenen `_D0` kayıtları bastırılır), henüz kalkmamış tarifeli seferler için açık etiket ve güzergah bölümüne duyarlı **takılı yol bilgisayarı** tespiti.
-- **📜 Bildirimsel hat kuralları.** Ring, varyant ve özel hat davranışları koddan ayrı olarak `public/route-rules.json` içinde tanımlanır.
+- **🛰️ Dürüst durum rozetleri.** Tıklanabilir gerçek `DEPAR` rozetleri (yinelenen `_D0` kayıtları bastırılır), henüz kalkmamış tarifeli seferler için açık etiket ve bildirilen durak ilerlemesi durduğunda güzergah bölümüne duyarlı bekleme/süre eşikleriyle **takılı yol bilgisayarı** tespiti.
+- **📜 Bildirimsel hat kuralları.** Ring, varyant ve özel hat davranışları `public/route-rules.json` içinde canlı güncellenebilir bildirimsel JSON kuralları olarak tanımlanır; uygulama paketinde yedek varsayılanlar bulunur.
 
 **Gezinme**
 
@@ -153,7 +153,7 @@ docker run --rm -p 8080:80 iett-pwa:latest
   [İBB Açık Veri Lisansı](https://data.ibb.gov.tr/license) uyarınca:  
   > **Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir.**
 - **Gizlilik Politikası & KVKK:** Üyelik ve kullanıcı veritabanı yoktur. Ayrıntılar:  
-  [Uygulama içi gizlilik politikası](/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
+  [Uygulama içi gizlilik politikası](https://iett.pcislocked.net/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
 
 ---
 
@@ -165,14 +165,14 @@ docker run --rm -p 8080:80 iett-pwa:latest
 
 ### 🎯 Why This Exists & Design Principles
 
-IETT retired its battle-tested Mobiett app and replaced it with *Otobüsüm Nerede*, built by a third-party agency. It couldn't clear the lowest bar. `iett-pwa` started as a solo response; today it is an uncompromising, sub-100 ms, ~527 KB critical-bundle real-time instrument for Istanbul buses and Metrobüs.
+IETT retired its battle-tested Mobiett app and replaced it with *Otobüsüm Nerede*, built by a third-party agency. It couldn't clear the lowest bar. `iett-pwa` started as a solo response; today it is an uncompromising real-time instrument with sub-100 ms warm-cache boots and a ~173 KB gzipped (~553 KiB raw) critical bundle for Istanbul buses and Metrobüs.
 
 Four non-negotiable principles:
 
 - **🚫 Zero Ads & Trackers.** No ad networks, no analytics trackers, no device fingerprinting. No accounts, no user database.
 - **🔓 No Paywalls on Public Data.** Public municipal arrival feeds belong to everyone. Nothing is, or will be, locked behind a "Premium" subscription.
-- **📡 Zero Fake "Live" Simulations.** Without a live GPS feed, no timetable-interpolated vehicle is animated or marketed as "AI live tracking". If you see a bus on screen, it is really there.
-- **⚡ Zero Bloat.** ~72 ms warm boot. Equally smooth on desktop, iOS, Android and keypad phones (Qin F22). The "app" is a website (**PWA**) that takes up virtually no storage.
+- **📡 Zero Fake "Live" Simulations.** Without a live GPS feed, no timetable-interpolated vehicle is animated or marketed as "AI live tracking". Live GPS, scheduled pre-departure trips and stale last-known positions (with their age shown) are explicitly distinguished.
+- **⚡ Zero Bloat.** ~72 ms warm-cache boot, ~173 KB gzipped critical bundle. Equally smooth on desktop, iOS, Android and keypad phones (Qin F22). The "app" is a website (**PWA**) that takes up virtually no storage.
 
 In the app, **Settings → About** (`/settings/about`) presents these principles and a **Data Honesty Guide** (Live GPS, Scheduled / Not Yet Departed, Onboard Computer Warning, Cache & Outage Transparency).
 
@@ -193,11 +193,11 @@ Requires a running [**iett-middle**](https://github.com/pcislocked/iett-middle) 
 
 **Speed and data**
 
-- **⚡ Streaming Home bundle.** Pinned stops, favorites, recent searches and notices arrive over a single NDJSON stream (`/v1/home/bundle/stream`) kicked off from `<head>`; rows render as they land. Older servers fall back to `/v1/home/bundle` and individual requests in a controlled way, and a 429 or temporary outage never triggers per-row retries.
+- **⚡ Streaming Home bundle.** Pinned stops, favorites, recent searches and notices arrive over a viewport-prioritized NDJSON stream (`/v1/home/bundle/stream`) kicked off from `<head>`; rows render as they land. Older servers fall back to `/v1/home/bundle` and individual requests in a controlled way, and a 429 or temporary outage never triggers per-row retries.
 - **🧭 3-tier arrival density.** `Cozy` / `Standard` / `Compact` layouts fit the stop board to your screen.
 - **📊 Standardized telemetry grid.** Consistent speed, GPS time and distance fields on vehicle cards, capacity info, and 5 amenity chips: AC, Wi-Fi, USB, accessibility and **bicycle**.
-- **🛰️ Honest state badges.** Clickable true `DEPAR` badges (duplicate `_D0` entries suppressed), explicit labels for scheduled trips that haven't departed, and segment-aware **stuck onboard computer** detection.
-- **📜 Declarative route rules.** Ring, variant and special-route behavior lives in `public/route-rules.json`, not in code.
+- **🛰️ Honest state badges.** Clickable true `DEPAR` badges (duplicate `_D0` entries suppressed), explicit labels for scheduled trips that haven't departed, and **stuck onboard computer** detection using segment-aware dwell/age thresholds when reported stop progress stalls.
+- **📜 Declarative route rules.** Ring, variant and special-route behavior is defined as live-updatable declarative JSON rules in `public/route-rules.json`, with bundled fallback defaults.
 
 **Navigation**
 
@@ -286,4 +286,4 @@ docker run --rm -p 8080:80 iett-pwa:latest
   Under the [IBB Open Data License](https://data.ibb.gov.tr/license):  
   > **Contains public sector information licensed under CC BY 4.0.**
 - **Privacy Policy & KVKK:** Zero accounts, zero user database. Full policy:  
-  [In-app privacy policy](/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)
+  [In-app privacy policy](https://iett.pcislocked.net/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)

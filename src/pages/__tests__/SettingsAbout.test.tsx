@@ -141,15 +141,58 @@ describe('Settings → About (/settings/about)', () => {
     }
   })
 
-  it('stays out of the Home critical path (imported only by SettingsPage)', () => {
+  it('stays out of the Home critical path (imported only by lazily loaded SettingsPage)', () => {
     const srcRoot = path.resolve(__dirname, '../..')
-    for (const file of ['App.tsx', 'pages/HomePage.tsx', 'main.tsx']) {
+    for (const file of ['App.tsx', 'pages/Home.tsx', 'main.tsx']) {
       const full = path.join(srcRoot, file)
-      if (!fs.existsSync(full)) continue
+      expect(fs.existsSync(full)).toBe(true)
       expect(fs.readFileSync(full, 'utf-8')).not.toContain('AboutSettingsSection')
     }
+    const app = fs.readFileSync(path.join(srcRoot, 'App.tsx'), 'utf-8')
+    expect(app).toMatch(/const SettingsPage = lazyWithRetry\(\(\) => import\('@\/pages\/SettingsPage'\)\)/)
+    expect(app).not.toMatch(/import\s+SettingsPage\s+from/)
     expect(fs.readFileSync(path.join(srcRoot, 'pages/SettingsPage.tsx'), 'utf-8')).toContain(
       "import AboutSettingsSection from '@/components/AboutSettingsSection'",
     )
+  })
+
+  it('keeps Light-theme settings headings at >= 4.5:1 contrast on card surfaces (WCAG AA)', () => {
+    const css = fs.readFileSync(path.resolve(__dirname, '../../index.css'), 'utf-8')
+    expect(css).toMatch(/\.settings-heading \{[^}]*color: var\(--color-brand-text/)
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const ratio = (a: string, b: string) => {
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+      return (hi + 0.05) / (lo + 0.05)
+    }
+    const blocks = [
+      css.match(/\[data-theme="light"\] \{([^}]*)\}/)?.[1],
+      css.match(/:root:not\(\[data-theme\]\) \{([^}]*)\}/)?.[1],
+      css.match(/\[data-theme="dark"\] \{([^}]*)\}/)?.[1],
+      css.match(/\[data-theme="amoled"\] \{([^}]*)\}/)?.[1],
+    ]
+    for (const block of blocks) {
+      expect(block).toBeDefined()
+      const text = block!.match(/--color-brand-text:\s*(#[0-9a-fA-F]{6})/)?.[1]
+      const card = block!.match(/--color-surface-card:\s*(#[0-9a-fA-F]{6})/)?.[1]
+      expect(text).toBeDefined()
+      expect(card).toBeDefined()
+      expect(ratio(text!, card!)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('never lets prerelease tags implicitly publish :latest (docker metadata-action flavor)', () => {
+    const workflow = fs.readFileSync(path.resolve(__dirname, '../../../.github/workflows/docker.yml'), 'utf-8')
+    const steps = workflow.split(/\n\s*- name: /).filter((step) => step.includes('docker/metadata-action@'))
+    expect(steps.length).toBe(3)
+    for (const step of steps) {
+      expect(step).toMatch(/flavor: \|\s*\n\s*latest=false/)
+      expect(step).toContain("type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}")
+    }
   })
 })
