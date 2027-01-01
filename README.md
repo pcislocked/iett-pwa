@@ -16,18 +16,29 @@
 
 ## 🇹🇷 Türkçe
 
-`iett-pwa`, İETT'nin emektar Mobiett uygulamasını yayından kaldırmasının ardından üçüncü parti bir ajansa yaptırdığı *"Otobüsüm Nerede"* fiyaskosunu protesto amacıyla, tamamen yapay zeka kodlama araçları ve kişisel çaba ile tek başıma geliştirdiğim bağımsız ve açık kaynaklı bir otobüs takip uygulamasıdır.
+**İstanbul otobüs ve Metrobüs ağı için reklamsız, izleyicisiz, gerçek zamanlı bir ölçüm aracı.** Durağı açarsınız, birkaç saniye içinde *"Buna binmeli miyim, beklemeli miyim?"* sorusunun cevabını alırsınız. Mağaza yok, hesap yok, abonelik yok.
 
-Uygulama; durak/hat bazlı canlı araç takibi, bütün filoyu haritada görebilme, bir otobüse atanan geçmiş/gelecek seferleri görebilme, depar güzergahlarını inceleyebilme, ana ekrana durak sabitleyip sık kullandığınız durakları ve yakın duraklar ile o duraklara gelecek araçları uygulama açılır açmaz (ışık hızında) anında görme gibi özelliklerin yanı sıra genel olarak **performans ve günlük kullanımda hız odaklı** bir projedir.
+[**Uygulamayı aç →**](https://iett.pcislocked.net/)
 
-Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa beklemeli miyim?"* sorusunu birkaç saniye içinde cevaplayabilmek için tasarlandı. Üstelik bu hızı size uygulama mağazalarından yüklediğiniz hantal bir uygulama ile değil, **Progressive Web App (PWA)** teknolojisi ile sunuyoruz. "Uygulama" tamamen bir illüzyon; en başından beri kendini uygulama gibi gösteren bir web sitesi kullanıyorsunuz. PWA adı da oradan geliyor. Düzgün yapıldığı zaman mağaza uygulaması olmadan da hem ışık hızında hem de telefonda neredeyse hiç yer kaplamayan bir deneyim elde edilebiliyor.
+### 🎯 Neden Var? & Tasarım İlkeleri
+
+İETT, emektar Mobiett'i kaldırıp yerine üçüncü parti bir ajansa *Otobüsüm Nerede*'yi yaptırdı. O uygulama en düşük çıtayı bile geçemedi. `iett-pwa` buna tepki olarak tek kişilik bir proje olarak başladı; bugün sıcak önbellekle 100 ms altında açılan, ~173 KB (gzip; ~553 KiB ham) kritik paketli, İstanbul otobüs ve Metrobüs için taviz vermeyen bir gerçek zamanlı araçtır.
+
+Pazarlığa kapalı dört ilke:
+
+- **🚫 Sıfır Reklam & İzleyici.** Reklam ağı, analitik izleyici veya cihaz parmak izi yok. Hesap ve kullanıcı veritabanı yok.
+- **🔓 Kamu Verisine Abonelik Duvarı Yok.** Belediyenin açık varış verisi herkesindir. Hiçbir özellik "Premium" aboneliğin arkasına kilitlenmez ve kilitlenmeyecek.
+- **📡 Sahte "Canlı" Simülasyon Yok.** Canlı GPS verisi yoksa tarifeden türetilmiş hareketli bir araç çizilmez ve "yapay zekâ ile canlı takip" diye pazarlanmaz. Canlı GPS, henüz kalkmamış tarifeli seferler ve yaşı gösterilen eski (son bilinen) konumlar açıkça ayrıştırılır.
+- **⚡ Sıfır Şişkinlik.** ~72 ms sıcak önbellek açılışı, ~173 KB (gzip) kritik paket. Masaüstü, iOS, Android ve tuşlu telefonlarda (Qin F22) aynı akıcılık. Uygulama aslında bir web sitesi (**PWA**): telefonda neredeyse hiç yer kaplamaz.
+
+Uygulama içinde **Ayarlar → Hakkında** (`/settings/about`) bu ilkeleri ve **Veri Dürüstlüğü Rehberi**'ni (Canlı GPS, Tarife / Depardan Çıkmadı, Yol Bilgisayarı Uyarısı, Önbellek & Kesinti Bildirimi) gösterir.
+
+Üç depoluk açık ekosistemin ön yüzüdür:
+[**iett-pwa**](https://github.com/pcislocked/iett-pwa) (bu depo) ·
+[iett-middle](https://github.com/pcislocked/iett-middle) (hibrit API + `/mcp` sunucusu) ·
+[iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant entegrasyonu, v2.2.0)
 
 Çalışır durumda bir [**iett-middle**](https://github.com/pcislocked/iett-middle) API sunucusu gerektirir.
-
-Üç depoluk projenin ön yüz bileşenidir:
-[**iett-pwa**](https://github.com/pcislocked/iett-pwa) (bu depo) ·
-[iett-middle](https://github.com/pcislocked/iett-middle) (API proxy) ·
-[iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant entegrasyonu)
 
 ### 📸 Ekran Görüntüleri
 
@@ -43,79 +54,72 @@ Bir otobüs önünüze gelirken durağı açıp *"Buna binmeli miyim, yoksa bekl
 
 ---
 
-### 🌟 Öne Çıkan Tüm Özellikler
+### 🌟 Özellikler
 
-**İlk açılış.** [Uygulamayı açın](https://iett.pcislocked.net/). İlk karttaki **Öyle yapalım o zaman** düğmesi tarayıcının yükleme penceresini veya tarayıcınıza uygun yönergeyi gösterir. İkinci adımda konumunuzu kullanabilir ya da **GPS Olmadan Devam Et → Anladım** ile haritadan seçeceğiniz bir konumu kullanabilirsiniz. Karşılama ekranını **Ayarlar → Gelişmiş** bölümünden tekrar açabilirsiniz.
+**Hız ve veri**
 
-**Metrobüs.** [Duraklar](https://iett.pcislocked.net/metrobus) ekranında hat adlarına dokunarak aynı duraktan geçen hatları karşılaştırın. İstasyonu açtığınızda iki yönün tahmini varışları yüklenir. [Sefer sıklığı](https://iett.pcislocked.net/metrobus?tab=frequency) tarifedeki kalkış aralıklarını özetler. Bir zaman dilimini açarak hatları, bir hattı açarak tüm kalkışları görebilirsiniz.
+- **⚡ Akışlı Ana Sayfa paketi.** Sabitlenen duraklar, favoriler, son aramalar ve duyurular `<head>` içinden başlatılan, ekranda görünen kartları önceliklendiren NDJSON akışıyla (`/v1/home/bundle/stream`) gelir; satırlar hazır oldukça ekrana düşer. Eski sunucularda `/v1/home/bundle` ve tekil sorgulara kontrollü geri dönüş yapılır, 429 veya geçici kesintide satır başına tekrar isteği başlatılmaz.
+- **🧭 3 kademeli varış yoğunluğu.** `Ferah` / `Standart` / `Kompakt` düzenleriyle durak panosunu ekranınıza göre ayarlayın.
+- **📊 Standart telemetri ızgarası.** Araç kartlarında tutarlı hız, konum zamanı ve mesafe alanları; ayrıca kapasite bilgisi ve klima, Wi-Fi, USB, engelli erişimi ile **bisiklet** olmak üzere 5 donanım çipi.
+- **🛰️ Dürüst durum rozetleri.** Tıklanabilir gerçek `DEPAR` rozetleri (yinelenen `_D0` kayıtları bastırılır), henüz kalkmamış tarifeli seferler için açık etiket ve bildirilen durak ilerlemesi durduğunda güzergah bölümüne duyarlı bekleme/süre eşikleriyle **takılı yol bilgisayarı** tespiti.
+- **📜 Bildirimsel hat kuralları.** Ring, varyant ve özel hat davranışları `public/route-rules.json` içinde canlı güncellenebilir bildirimsel JSON kuralları olarak tanımlanır; uygulama paketinde yedek varsayılanlar bulunur.
 
-**UK ringi.** [UK](https://iett.pcislocked.net/routes/UK) sayfasında Kadıköy → Uzunçayır → Kadıköy tek döngüdür. Sıklık özeti kısa seferleri de kapsar. Tüm saatlerdeki yön etiketleri, yalnızca yolun bir bölümünü giden seferleri ayırt eder.
+**Gezinme**
 
-**Tuşlu cihazlar.** Yön tuşlarıyla **Haritaya gir** düğmesine gelin. OK ile haritayı etkinleştirin, oklarla kaydırın. Tekrar OK ile yakınlaştırma, uzaklaştırma ve görünür noktalar arasında gezinme seçeneklerini açın. Konum seçicide **Merkezi seç** seçeneği bulunur. Geri tuşu harita kontrolünden çıkar.
+- **🔍 `/search` omnibox.** Hat kodu, durak adı, durak numarası, `#durak_kodu`, plaka (`34 HO 1900` biçimi, boşluk/tire bağımsız), kapı numarası veya yapıştırılan `iett.istanbul` bağlantısı tek kutuda.
+- **🚇 Metrobüs.** İstasyon bazlı iki yönlü varış tahminleri, sefer sıklığı özeti ve duyurular.
+- **🗺️ Canlı filo haritası.** Tüm filo veya seçili hat, görünür alanda durak arama, uydu/harita katmanları.
+- **📌 Sabitlenen duraklar & ❤️ favoriler.** Açılır açılmaz canlı kartlar.
+- **📱 Tuşlu telefon & D-pad.** Tüm arayüz ok tuşlarıyla gezilebilir; harita kontrolü, konum seçici ve 240 px QVGA ekranlar desteklenir.
+- **🖥️ Kiosk ve pano modu.** Kilitli durak/hat panoları ve iframe gömme ([kılavuz](docs/EMBED_KIOSK.md)).
 
-**Panolar.** [Kiosk ve iframe kılavuzu](docs/EMBED_KIOSK.md) örnek URL’ler, desteklenen seçenekler ve sorun giderme adımlarını içerir.
+**Uygulama**
 
-**Verilerinizi koruma.** Sıfırlamadan önce Ayarlar’dan JSON yedeğinizi dışa aktarın. Yedekte kayıtlı konum ve durak tercihleriniz bulunabilir. İçe aktarımda dosya doğrulanır. Onaylı sıfırlama, uygulama tercihlerini, geçmişi, favorileri, sabitlenenleri, araç oturumlarını ve API ile harita önbelleklerini temizler. Çevrimdışı açılış dosyaları korunur.
-
-**Yenileme.** Ana sayfa, sabitlenen durakları, favorileri, son aramaları ve duyuruları tek pakette ister. Paket sınırını aşan görünür satırlar ayrı yüklenebilir. Eski bir sunucu 404 veya 405 döndürürse uygulama tekil sorgulara döner. 429 veya geçici bir kesinti durumunda her satır için tekrar istek başlatmaz.
-
-- **📱 Yüklenebilir PWA & Web Share Target:** Sıfır mağaza yükü, anında açılma, 30 günlük harita karo önbelleklemesi, mobil/masaüstü ana ekrana eklenebilirlik ve işletim sistemi paylaşım menüsünden (`iett.istanbul` linklerini) doğrudan uygulama içinde açabilme (`/share-target`).
-- **🚌 Araç Kapasite & Donanım İkonları:** Araç detayında ve geliş listelerinde klima (❄️), yolcu kapasitesi (👥) ve engelli erişilebilirliği (♿) donanımlarını anlık görme.
-- **📌 Sabitlenmiş Duraklar:** Sık kullandığınız durakları ana sayfaya sabitleme (📌) ve tek dokunuşla canlı geliş sürelerini inceleme.
-- **❤️ Favori Durak ve Hatlar:** Favori durak ve hatlarınızı favorilere ekleme (❤️) ve hızlı erişim panosu.
-- **🔍 Tek Karakter Hat Arama & Akıllı Debounce:** 1 karakterli hat kodlarını (`1`, `2`, `E`) dahil tüm hatları, durak adlarını, 4+ haneli durak numaralarını veya yapıştırılan `iett.istanbul` bağlantılarını adaptif gecikme (`700ms`/`300ms`/`150ms`) ve anında `Enter` desteğiyle arama.
-- **🔄 Ring Hat & Varyant Algılama:** Başlangıç ve bitiş durağı aynı olan dairesel (ring) hatları otomatik tespit ederek tepe durağıyla birlikte `🔄 Başlangıç > Tepe Noktası Ring` formatında anlaşılır gösterme.
-- **📢 Resmi İETT Duyuruları & Ücret Tarifesi:** İETT'nin kurumsal duyurularını, hat bazlı sefer uyarılarını ve güncel toplu ulaşım ücret tarifesini uygulama içinden (`/announcements`) inceleme.
-- **🗺️ Canlı Filo Haritası & Standart Plaka Arama:** Tüm İstanbul otobüs filosunu veya belirli bir hattın araçlarını harita katmanlarında canlı izleme; kapı kodu veya standart TR plaka (`34 HO 1900`) formatıyla boşluk/tire bağımsız araç bulma.
-- **📍 Haritada Bölgesel Durak Arama:** Harita ekranında (`/map`) yakınlaşınca beliren yüzen butonla ekrandaki tüm durakları tek tıkla arayıp kırmızı pinlerle haritada gösterme.
-- **🎯 Tek Seferlik Mock Konum Seçici:** Yakın Duraklar ekranında (`/nearby`) GPS izni beklenmeden haritaya dokunarak tek seferlik özel konum seçebilme ve tek tıkla GPS'e sıfırlayabilme.
-- **Kiosk modu.** Durak ve hat panoları varsayılan olarak kilitlidir. Tarayıcı izin verirse ekranı 30 dakikaya kadar açık tutmayı dener.
-- **🖱️ Masaüstü Fareyle Tut-Sürükle & Tekerlek Kaydırması:** PC tarayıcılarında hat filtreleme şeritlerini ve zaman çubuklarını fareyle tut-sürükle ile kaydırabilme ve dikey tekerlek hareketini yatay kaydırmaya çevirme.
-- **⚙️ Özelleştirilebilir Ayarlar & Tam Yedekleme (Schema v2):** Tema (AMOLED/Koyu/Açık), dil (TR/EN + `ku` Braille easter egg), ekranı açık tutma (Screen Wake Lock - 30 dk güvenlik zaman aşımı), dokunsal geri bildirim (Haptik) ve tüm uygulama verilerini (`BackupDataV2`) tek dosyada dışa/içe aktarma.
-- **📱 Tuşlu Telefon (Qin F22) & D-Pad Gezinme Desteği:** Donanım ok tuşlarıyla (`useDpadNavigation`) tam odak gezinmesi, 240px QVGA ekranlar için daralan alt çubuk ve eski Android WebView'lar için `.app-shell` yükseklik koruması.
-- **⏱️ Durak & ARAÇ Canlı Zaman Çubuğu (`StopTimebar`):** 20s otomatik yenilemeli canlı geliş panosu, hem durak hem de ARAÇ detay sayfasında (`DD-MM-YYYY` destekli) canlı saniye sayacı ve 3 kademeli zaman damgası bilgi penceresi (`TimestampInfoModal`).
-- **🔒 Araç Detay & Oturum Altyapısı (`arac.iett.gov.tr`):** Kapı kodu ile araca özel oturum oluşturma, otomatik OCR captcha çözümü / manuel captcha modalı, araç teknik profili (marka, model yılı, kapasite, garaj kodu, yazılım sürümü), geçmiş ve gelecek görev/sefer zaman çizelgesi.
+- **🎨 Açık / Koyu / AMOLED temaları**, dil seçimi (TR/EN + `ku` Braille easter egg), haptik geri bildirim ve ekranı açık tutma.
+- **📝 Kategorili `/changelog`.** Keep a Changelog biçiminde sürüm notları; geri alınmış (rollback) sürümler algılanır.
+- **💾 Tam yedekleme.** Tüm yerel veriyi tek JSON dosyasına aktarın/geri yükleyin; içe aktarım doğrulanır. Onaylı sıfırlama çevrimdışı açılış dosyalarını korur.
+- **📲 Yüklenebilir PWA & Web Share Target.** İşletim sistemi paylaşım menüsünden gelen `iett.istanbul` bağlantıları doğrudan ilgili sayfada açılır.
+- **🔒 Araç detayı (`arac.iett.gov.tr`).** Kapı koduyla araç profili, geçmiş/gelecek görev çizelgesi.
 
 ---
 
-### 🛠️ Teknoloji Yığını (Stack)
+### 🛠️ Mimari
 
-- **Core:** React 18 + Vite + TypeScript
-- **Styling:** Vanilla CSS + Tailwind CSS (özel tema token'ları)
-- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
-- **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
-- **Animations:** Framer Motion (Modal & Backdrop transition)
-- **API Client:** `iett-middle` REST API (Fetch + AbortController stabilization)
+- **Core:** React 18 + Vite + TypeScript 5
+- **Styling:** Tailwind CSS v3 + semantik tema token'ları (Açık/Koyu/AMOLED)
+- **Maps:** Leaflet + react-leaflet 4, CARTO Voyager/Dark Matter ve Esri World Imagery
+- **PWA:** `vite-plugin-pwa` (Service Worker, Manifest, Web Share Target, harita karo önbelleği)
+- **Veri:** `iett-middle` REST + NDJSON akışı, TanStack Query, `AbortController`
+- **Bütçe koruması:** `scripts/verify-home-bundle.mjs` her derlemede Ana Sayfa kritik paketini denetler; ağır ekranlar tembel yüklenir.
 
 ---
 
-### 📱 Ekranlar & Sayfalar
+### 📱 Ekranlar & Rotalar
 
 | Rota | Açıklama |
 |---|---|
-| `/` | **Ana Sayfa** — Hızlı arama, sabitlenmiş duraklar, yakın duraklar, hızlı erişim ve son aramalar |
-| `/search` | **Arama** — Hat kodu, durak adı, 4+ haneli durak numarası ve paylaşılan bağlantı araması |
-| `/stops/:dcode` | **Durak Panosu** — Canlı tahmini gelişler, alt hat filtre ribbon'ı, Screen Wake Lock, max GPS zaman damgası ve duyuru barı |
-| `/routes/:hatKodu` | **Hat Sayfası** — Canlı otobüs konumu haritası, ring/varyant seçimi, sefer saatleri, aksama duyuruları ve sıralı duraklar |
+| `/` | **Ana Sayfa** — Sabitlenen duraklar, favoriler, yakın duraklar, son aramalar (NDJSON akışı) |
+| `/search` | **Arama** — Hat, durak, `#durak_kodu`, plaka, kapı no ve `iett.istanbul` bağlantıları |
+| `/stops/:dcode` | **Durak Panosu** — Canlı varışlar, hat filtresi, yoğunluk seçimi, ekranı açık tutma |
+| `/routes/:hatKodu` | **Hat Sayfası** — Canlı araç haritası, ring/varyant seçimi, tarife, duyurular, sıralı duraklar |
 | `/metrobus` | Duraklar, sefer sıklığı, duyurular ve hatlar. `?station=1` ilk istasyonu açar. |
-| `/routes/UK` | UK ringi ve kısa seferler. Eski `/uzuncayir` bağlantısı bu sayfaya yönlenir. |
-| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Durak ve hat panoları. Etkileşim için `?interactive=1` ekleyin. |
-| `/settings/:section` | `appearance`, `stop`, `map`, `advanced` veya `language` |
-| `/nearby` | **Yakın Duraklar** — Koordinata en yakın durakları harita ve mesafe rozetleriyle listeleme, tek seferlik konum seçici |
-| `/favorites` | **Favoriler** — Hızlı erişim için kaydedilmiş favori durak ve hat listesi |
-| `/pinned` | **Sabitlenmiş Duraklar** — Ana ekranda canlı kart olarak gösterilecek durakları yönetme |
-| `/arac-sorgu` | **Araç Sorgulama** — Kapı kodu veya plaka ile araç arama ve filo filtreleme |
-| `/arac/bus/:kapino` | **Araç Detay Paneli** — Otobüsün teknik donanımları, güncel canlı konumu ve geçmiş/gelecek sefer çizelgesi |
-| `/announcements` | **Duyurular & Uyarılar** — Resmi `iett.istanbul` duyuruları, genel sefer uyarıları ve güncel ücret tarifesi |
-| `/share-target` | **Web Share Target** — Paylaşılan İETT bağlantılarını otomatik olarak ilgili hat veya durak sayfasına yönlendirir |
-| `/map` | **Filo Haritası** — Hat/plaka filtreli tam ekran canlı otobüs takibi ve bölgesel durak arama kapsülü |
-| `/changelog` | **Sürüm Geçmişi** — İki dilli sürüm notları ve güncelleme geçmişi |
-| `/settings` | **Ayarlar** — Tema, dil, zaman barı formatı, ekranı açık tutma, haptik geri bildirim, GPS/sahte konum ve v2 tam yedekleme |
-| `?kiosk=1` | **Akıllı Durak Kiosk Modu** — Herhangi bir durak sayfasını tam ekran, dokunulmaz bilgilendirme ekranına dönüştürür |
+| `/routes/UK` | UK ringi ve kısa seferler. Eski `/uzuncayir` bağlantısı buraya yönlenir. |
+| `/map` | **Filo Haritası** — Hat/plaka filtreli canlı takip ve bölgesel durak arama |
+| `/nearby` | **Yakın Duraklar** — Mesafe rozetleri ve tek seferlik konum seçici |
+| `/favorites`, `/pinned` | **Favoriler** ve **Sabitlenen Duraklar** |
+| `/arac-sorgu`, `/arac/bus/:kapino` | **Araç Sorgulama** ve **Araç Detayı** |
+| `/announcements` | **Duyurular** — Resmi duyurular, sefer uyarıları, ücret tarifesi |
+| `/changelog` | **Sürüm Notları** — Kategorili, iki dilli, rollback algılamalı |
+| `/settings` | **Ayarlar** merkezi |
+| `/settings/:section` | `appearance` \| `stop` \| `map` \| `advanced` \| `language` \| `about` \| `diagnostics` (Geliştirici Modu) |
+| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Durak ve hat panoları. Etkileşim için `?interactive=1`. |
+| `/share-target` | **Web Share Target** — Paylaşılan bağlantıları ilgili sayfaya yönlendirir |
+| `/privacy` | **Gizlilik Politikası** |
+| `?kiosk=1` | **Kiosk Modu** — Durak sayfasını dokunulmaz bilgi ekranına çevirir |
 
 ---
 
-### 🚀 Geliştirme (Development)
+### 🚀 Geliştirme
 
 ```bash
 cp .env.example .env
@@ -123,27 +127,18 @@ npm install
 npm run dev
 ```
 
-Çalışan bir `iett-middle` sunucusu gerektirir (varsayılan: `http://localhost:8000`).  
-Vite geliştirme sunucusu, `/v1/*` isteklerini otomatik olarak iett-middle URL'sine yönlendirir.
+Çalışan bir `iett-middle` sunucusu gerektirir (varsayılan: `http://localhost:8000`). Vite geliştirme sunucusu `/v1/*` isteklerini iett-middle'a yönlendirir.
 
 ```bash
 npm run typecheck    # TypeScript tip kontrolü
-npm run lint         # ESLint kontrolü (--max-warnings 0)
+npm run lint         # ESLint (--max-warnings 0)
 npm test             # Vitest birim ve bileşen testleri
+npm run build        # Derleme + Ana Sayfa paket bütçesi denetimi
 ```
 
----
+### 📦 Docker
 
-### 📦 Derleme & Docker Deployment
-
-#### Statik Derleme (Build):
-```bash
-npm run build
-npm run preview
-```
-
-#### Docker:
-Statik dosyaları derlemek ve Nginx ile sunmak için çok aşamalı (multi-stage) Dockerfile kullanır:
+Çok aşamalı Dockerfile statik dosyaları derler ve Nginx ile sunar:
 
 ```bash
 docker build -t iett-pwa:latest .
@@ -157,27 +152,36 @@ docker run --rm -p 8080:80 iett-pwa:latest
 - **Veri Kaynağı Atfı:** Bu proje İstanbul Büyükşehir Belediyesi (İBB) açık verilerini kullanmaktadır.  
   [İBB Açık Veri Lisansı](https://data.ibb.gov.tr/license) uyarınca:  
   > **Atıf 4.0 Uluslararası (CC BY 4.0) kapsamında lisanslanan kamu sektörü bilgilerini içerir.**
-- **Gizlilik Politikası & KVKK:** Üyelik ve veritabanı bulunmamaktadır. Detaylı KVKK ve veri işleme politikası için:  
-  [Uygulama içi gizlilik politikası](/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
+- **Gizlilik Politikası & KVKK:** Üyelik ve kullanıcı veritabanı yoktur. Ayrıntılar:  
+  [Uygulama içi gizlilik politikası](https://iett.pcislocked.net/privacy) · [GitHub dokümanı](docs/PRIVACY_POLICY.md)
 
 ---
 
 ## 🇬🇧 English
 
-`iett-pwa` is an open-source, lightning-fast bus tracking web application built out of pure frustration when Istanbul's municipal transit authority (IETT) shut down its battle-tested legacy app (*Mobiett*) and replaced it with a third-party agency bloatware disaster called *"Otobüsüm Nerede"*. Built entirely solo using modern AI coding tools and sheer willpower, it is designed for maximum performance, minimal footprint, and zero store bloat.
+**An ad-free, tracker-free, real-time instrument for Istanbul's bus and Metrobüs network.** Open a stop and answer *"Should I board this one or wait?"* in seconds. No app store, no account, no subscription.
 
-The app features stop & route live bus tracking, full fleet map view, past/upcoming bus mission timelines, depar route inspects, pinned stops on the home screen, and instant arrival ETAs the split second you open the app.
+[**Open the app →**](https://iett.pcislocked.net/)
 
-It is engineered to answer one critical real-world question in a few seconds as a bus approaches your stop: **"Should I hop on this bus right now, or wait for the next one?"**
+### 🎯 Why This Exists & Design Principles
 
-Instead of forcing users to download heavy, bloated native apps from app stores, `iett-pwa` delivers this speed using **Progressive Web App (PWA)** technology. The "app" is actually a clever illusion — you've been using a website disguised as a native app all along! That's where the name PWA comes from. When built properly, it delivers a blazingly fast experience while taking up virtually **zero storage space** on your phone.
+IETT retired its battle-tested Mobiett app and replaced it with *Otobüsüm Nerede*, built by a third-party agency. It couldn't clear the lowest bar. `iett-pwa` started as a solo response; today it is an uncompromising real-time instrument with sub-100 ms warm-cache boots and a ~173 KB gzipped (~553 KiB raw) critical bundle for Istanbul buses and Metrobüs.
 
-Requires a running [**iett-middle**](https://github.com/pcislocked/iett-middle) API backend server.
+Four non-negotiable principles:
 
-Frontend component of a three-repository stack:
+- **🚫 Zero Ads & Trackers.** No ad networks, no analytics trackers, no device fingerprinting. No accounts, no user database.
+- **🔓 No Paywalls on Public Data.** Public municipal arrival feeds belong to everyone. Nothing is, or will be, locked behind a "Premium" subscription.
+- **📡 Zero Fake "Live" Simulations.** Without a live GPS feed, no timetable-interpolated vehicle is animated or marketed as "AI live tracking". Live GPS, scheduled pre-departure trips and stale last-known positions (with their age shown) are explicitly distinguished.
+- **⚡ Zero Bloat.** ~72 ms warm-cache boot, ~173 KB gzipped critical bundle. Equally smooth on desktop, iOS, Android and keypad phones (Qin F22). The "app" is a website (**PWA**) that takes up virtually no storage.
+
+In the app, **Settings → About** (`/settings/about`) presents these principles and a **Data Honesty Guide** (Live GPS, Scheduled / Not Yet Departed, Onboard Computer Warning, Cache & Outage Transparency).
+
+Frontend of a three-repository open ecosystem:
 [**iett-pwa**](https://github.com/pcislocked/iett-pwa) (this repo) ·
-[iett-middle](https://github.com/pcislocked/iett-middle) (API proxy) ·
-[iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant integration)
+[iett-middle](https://github.com/pcislocked/iett-middle) (hybrid API + `/mcp` server) ·
+[iett-hacs](https://github.com/pcislocked/iett-hacs) (Home Assistant integration, v2.2.0)
+
+Requires a running [**iett-middle**](https://github.com/pcislocked/iett-middle) API backend.
 
 ### 📸 Screenshots
 
@@ -185,71 +189,68 @@ Frontend component of a three-repository stack:
 
 ---
 
-### 🌟 Full Feature List
+### 🌟 Features
 
-**First visit.** Open [the app](https://iett.pcislocked.net/). The first card offers installation or browser-specific instructions. Choose GPS or confirm the default location in step two. You can pick a different point in Settings and replay the welcome screen under Advanced. On a development server over plain HTTP, installation may be unavailable.
+**Speed and data**
 
-**Choosing a service.** Compare coverage at [Metrobüs stations](https://iett.pcislocked.net/metrobus), then expand a station for arrival estimates in both directions. [Frequency](https://iett.pcislocked.net/metrobus?tab=frequency) summarizes scheduled departures. Choose a period and then a line for its full timetable. The [UK route](https://iett.pcislocked.net/routes/UK) follows one loop through Uzunçayır. Its full timetable marks trips that cover only part of the loop.
+- **⚡ Streaming Home bundle.** Pinned stops, favorites, recent searches and notices arrive over a viewport-prioritized NDJSON stream (`/v1/home/bundle/stream`) kicked off from `<head>`; rows render as they land. Older servers fall back to `/v1/home/bundle` and individual requests in a controlled way, and a 429 or temporary outage never triggers per-row retries.
+- **🧭 3-tier arrival density.** `Cozy` / `Standard` / `Compact` layouts fit the stop board to your screen.
+- **📊 Standardized telemetry grid.** Consistent speed, GPS time and distance fields on vehicle cards, capacity info, and 5 amenity chips: AC, Wi-Fi, USB, accessibility and **bicycle**.
+- **🛰️ Honest state badges.** Clickable true `DEPAR` badges (duplicate `_D0` entries suppressed), explicit labels for scheduled trips that haven't departed, and **stuck onboard computer** detection using segment-aware dwell/age thresholds when reported stop progress stalls.
+- **📜 Declarative route rules.** Ring, variant and special-route behavior is defined as live-updatable declarative JSON rules in `public/route-rules.json`, with bundled fallback defaults.
 
-**Keyboard and D-pad.** Focus **Enter map**, press OK, and pan with the arrows. Press OK again to choose zoom, visible stops and buses, or the center point in a location picker. Use the arrows to cycle, OK to select and Back to leave map controls. The [display guide](docs/EMBED_KIOSK.md) covers locked and interactive boards.
+**Navigation**
 
-**Backups and reset.** Export a JSON backup from Settings before resetting. Keep it private because it may contain saved locations and stop preferences. Imports are validated before writing. A confirmed reset clears app preferences, history, favorites, pins, vehicle sessions and runtime API and map caches. The offline app shell is preserved.
+- **🔍 `/search` omnibox.** Route codes, stop names, stop numbers, `#stop_code`, plates (`34 HO 1900` style, space/dash agnostic), door numbers or pasted `iett.istanbul` URLs in one box.
+- **🚇 Metrobüs.** Per-station arrivals in both directions, frequency summaries and alerts.
+- **🗺️ Live fleet map.** Whole fleet or a single route, viewport stop search, satellite/map layers.
+- **📌 Pinned stops & ❤️ favorites.** Live cards the moment the app opens.
+- **📱 Keypad & D-pad.** The entire UI is arrow-key navigable, including map control, location pickers and 240 px QVGA screens.
+- **🖥️ Kiosk and display mode.** Locked stop/route boards and iframe embedding ([guide](docs/EMBED_KIOSK.md)).
 
-**Home refresh.** Home requests saved rows, nearby stops and notices together. Visible rows beyond the bundle limits can load separately. Older servers returning 404 or 405 trigger individual requests. A 429 or temporary outage does not trigger a retry for each row.
+**App**
 
-- **📱 Installable PWA Experience & Web Share Target:** Mobile/desktop home-screen installation, 30-day offline map tile caching, zero store overhead, and OS-level link sharing support (`/share-target`).
-- **🚌 Vehicle Amenities & Capacity:** Live indicators for AC (❄️), passenger capacity (👥), and disability accessibility (♿) on vehicle detail sheets and arrival lists.
-- **📌 Pinned Stops:** Pin your daily stops for one-tap live arrival access right on the home page.
-- **❤️ Favorites:** Pin & manage your favorite routes and stops for fast access.
-- **🔍 Recent Searches & Smart Search:** Search by route code (e.g. `14M`), stop name, or 4+ digit stop code; automatically stores recent searches.
-- **🔄 Ring Route & Variant Detection:** Automatically identifies circular routes and formats them intuitively as `🔄 Start > Peak Turnaround Ring`.
-- **📢 Official Announcements & Fare Table:** Access municipal announcements, line disruptions, and official transit fares inside the app (`/announcements`).
-- **🗺️ Live Fleet Map & Regional Stop Search:** Track the fleet live or search stops in the current viewport with a floating pill button (`/map`).
-- **🎯 One-Time Location Picker:** Select custom coordinates on the map in Nearby Stops (`/nearby`) without waiting for GPS permissions.
-- **Kiosk mode.** Stop and route boards are locked by default. Supported browsers can keep the screen awake for up to 30 minutes.
-- **🖱️ Desktop Mouse Drag & Wheel Horizontal Scroll:** Fluid click-and-drag and vertical wheel translation for ribbons and timebars on desktop browsers.
-- **⚙️ Fully Customizable Settings & Schema v2 Backup:** Easily adjust themes (AMOLED/Dark/Light), languages (TR/EN + `ku` Braille easter egg), refresh intervals, wake lock, haptics, and export/import all local settings via `BackupDataV2`.
-- **📱 Keypad Phone (Qin F22) & D-Pad Navigation:** Full arrow-key focus movement (`useDpadNavigation`), narrow <360px AppBar compaction, and `.app-shell` viewport fallbacks for legacy Android WebViews.
-- **⏱️ Arrivals Board & Max GPS Timestamp:** Live arrivals with max valid GPS timestamp detection (`maxGpsTime`), stale data warnings (>5 min), and 4 dynamic announcement banner states.
-- **🔒 Vehicle Profile & Captcha Engine (`arac.iett.gov.tr`):** Per-vehicle session creation, automated OCR captcha solving / manual captcha fallback, vehicle specs, and past/upcoming mission timelines.
-- **📍 Location Privacy & Mock Location:** Optional GPS integration with built-in fallback to mock location or manual map pin placement if location access is denied.
+- **🎨 Light / Dark / AMOLED themes**, language selection (TR/EN + `ku` Braille easter egg), haptics and screen wake lock.
+- **📝 Categorized `/changelog`.** Keep a Changelog release notes with rollback detection.
+- **💾 Full backup.** Export/import all local data as one validated JSON file. A confirmed reset preserves the offline app shell.
+- **📲 Installable PWA & Web Share Target.** `iett.istanbul` links shared from the OS open straight in the right page.
+- **🔒 Vehicle detail (`arac.iett.gov.tr`).** Door-code vehicle profile and past/upcoming mission timeline.
 
 ---
 
-### 🛠️ Tech Stack
+### 🛠️ Architecture
 
-- **Core:** React 18 + Vite + TypeScript
-- **Styling:** Vanilla CSS + Tailwind CSS (custom theme tokens)
-- **Maps:** Leaflet + react-leaflet + CARTO Voyager/Dark Matter basemaps and Esri World Imagery satellite tiles
-- **PWA:** `vite-plugin-pwa` (Service Worker, Web App Manifest, Web Share Target, Workbox Tile Cache)
-- **Animations:** Framer Motion
-- **API Client:** `iett-middle` REST API (Fetch + `AbortController` stabilization)
+- **Core:** React 18 + Vite + TypeScript 5
+- **Styling:** Tailwind CSS v3 + semantic theme tokens (Light/Dark/AMOLED)
+- **Maps:** Leaflet + react-leaflet 4, CARTO Voyager/Dark Matter and Esri World Imagery
+- **PWA:** `vite-plugin-pwa` (Service Worker, Manifest, Web Share Target, map tile cache)
+- **Data:** `iett-middle` REST + NDJSON streaming, TanStack Query, `AbortController`
+- **Budget guard:** `scripts/verify-home-bundle.mjs` checks the Home critical bundle on every build; heavy screens are lazy-loaded.
 
 ---
 
-### 📱 Screens & Pages
+### 📱 Screens & Routes
 
 | Route | Description |
 |---|---|
-| `/` | **Home** — Quick search, pinned stops, nearby stops, quick access, and recent searches |
-| `/search` | **Search** — Search by route code, stop name, 4+ digit stop ID, or pasted IETT URL |
-| `/stops/:dcode` | **Stop Board** — Live arrival ETAs, bottom route filter ribbon, Wake Lock, max GPS timestamp, and announcements |
-| `/routes/:hatKodu` | **Route Page** — Live bus map, ring/variant selector, departure schedule, disruption notices, and ordered stops |
-| `/nearby` | **Nearby Stops** — Closest stops with map, distance badges, and one-time location picker |
-| `/favorites` | **Favorites** — Saved favorite stops and routes for quick access |
-| `/pinned` | **Pinned Stops** — Manage stops pinned as live cards on the Home page |
-| `/arac-sorgu` | **Vehicle Lookup** — Search fleet by door code or TR plate |
-| `/arac/bus/:kapino` | **Vehicle Detail Panel** — Specs, live location, and past/upcoming mission timeline |
-| `/announcements` | **Announcements & Fares** — Official `iett.istanbul` notices, service alerts, and fare table |
-| `/share-target` | **Web Share Target** — Automatically routes shared IETT links to the corresponding stop or route |
-| `/map` | **Fleet Map** — Fullscreen fleet tracker filtered by route/plate with regional stop search |
-| `/metrobus` | Stations, frequency, alerts and links to individual routes. `?station=1` opens the first station. |
+| `/` | **Home** — Pinned stops, favorites, nearby stops, recent searches (NDJSON stream) |
+| `/search` | **Search** — Routes, stops, `#stop_code`, plates, door numbers and `iett.istanbul` URLs |
+| `/stops/:dcode` | **Stop Board** — Live arrivals, route filter, density picker, wake lock |
+| `/routes/:hatKodu` | **Route Page** — Live bus map, ring/variant selector, timetable, notices, ordered stops |
+| `/metrobus` | Stations, frequency, alerts and routes. `?station=1` opens the first station. |
 | `/routes/UK` | Loop service and short trips. Legacy `/uzuncayir` links redirect here. |
-| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Stop and route displays. Add `?interactive=1` to enable controls. |
-| `/settings/:section` | `appearance`, `stop`, `map`, `advanced` or `language` |
-| `/changelog` | **Changelog** — Bilingual release notes and version history |
-| `/settings` | **Settings** — Theme, language, timebar format, wake lock, haptics, mock GPS, and v2 full backup |
-| `?kiosk=1` | **Smart Display Kiosk Mode** — Turns any stop page into a non-interactive public display board |
+| `/map` | **Fleet Map** — Route/plate-filtered live tracking with regional stop search |
+| `/nearby` | **Nearby Stops** — Distance badges and one-time location picker |
+| `/favorites`, `/pinned` | **Favorites** and **Pinned Stops** |
+| `/arac-sorgu`, `/arac/bus/:kapino` | **Vehicle Lookup** and **Vehicle Detail** |
+| `/announcements` | **Announcements** — Official notices, service alerts, fare table |
+| `/changelog` | **Release Notes** — Categorized, bilingual, rollback-aware |
+| `/settings` | **Settings** hub |
+| `/settings/:section` | `appearance` \| `stop` \| `map` \| `advanced` \| `language` \| `about` \| `diagnostics` (Dev Mode) |
+| `/embed/stops/:dcode`, `/embed/routes/:hatKodu` | Stop and route displays. Add `?interactive=1` for controls. |
+| `/share-target` | **Web Share Target** — Routes shared links to the matching page |
+| `/privacy` | **Privacy Policy** |
+| `?kiosk=1` | **Kiosk Mode** — Turns a stop page into a non-interactive display |
 
 ---
 
@@ -261,21 +262,16 @@ npm install
 npm run dev
 ```
 
-Requires a running `iett-middle` backend instance (default: `http://localhost:8000`).
+Requires a running `iett-middle` backend (default: `http://localhost:8000`).
 
 ```bash
 npm run typecheck    # TypeScript type checks
-npm run lint         # ESLint checks (--max-warnings 0)
+npm run lint         # ESLint (--max-warnings 0)
 npm test             # Vitest unit and component tests
+npm run build        # Build + Home bundle budget check
 ```
 
-#### Static Build:
-```bash
-npm run build
-npm run preview
-```
-
-### 📦 Docker Deployment
+### 📦 Docker
 
 ```bash
 docker build -t iett-pwa:latest .
@@ -289,6 +285,5 @@ docker run --rm -p 8080:80 iett-pwa:latest
 - **Data Source Attribution:** Sourced from Istanbul Metropolitan Municipality (IBB) Open Data.  
   Under the [IBB Open Data License](https://data.ibb.gov.tr/license):  
   > **Contains public sector information licensed under CC BY 4.0.**
-- **Privacy Policy & KVKK:** Zero accounts, zero user database. Full data & privacy policy:  
-  [In-app privacy policy](/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)
-
+- **Privacy Policy & KVKK:** Zero accounts, zero user database. Full policy:  
+  [In-app privacy policy](https://iett.pcislocked.net/privacy) · [GitHub document](docs/PRIVACY_POLICY.en.md)

@@ -27,6 +27,7 @@
   --color-text-2:        #94a3b8;
   --color-text-3:        #475569;
   --color-brand:         #00AFF0;
+  --color-brand-text:    #00AFF0;
   --color-danger:        #ef4444;
   --color-warning:       #f59e0b;
   --color-success:       #10b981;
@@ -44,6 +45,7 @@
   --color-text-2:        #a0aec0;
   --color-text-3:        #4a5568;
   --color-brand:         #00AFF0;
+  --color-brand-text:    #00AFF0;
   --color-danger:        #ff4444;
   --color-warning:       #ffaa00;
   --color-success:       #00e676;
@@ -61,6 +63,8 @@
   --color-text-2:        #475569;
   --color-text-3:        #94a3b8;
   --color-brand:         #0284c7;
+  /* Darker brand for text on white cards (>= 4.5:1 WCAG AA; #0284c7 is only 4.10:1) */
+  --color-brand-text:    #0369a1;
   --color-danger:        #dc2626;
   --color-warning:       #d97706;
   --color-success:       #059669;
@@ -78,6 +82,7 @@
     --color-text-2:        #475569;
     --color-text-3:        #94a3b8;
     --color-brand:         #0284c7;
+    --color-brand-text:    #0369a1;
     --color-danger:        #dc2626;
     --color-warning:       #d97706;
     --color-success:       #059669;
@@ -139,7 +144,7 @@
     background: var(--color-bg);
   }
   .settings-group { @apply rounded-2xl bg-surface-card ring-1 ring-inset ring-surface-border; }
-  .settings-heading { @apply text-sm font-semibold; color: var(--settings-accent); }
+  .settings-heading { @apply text-sm font-semibold; color: var(--color-brand-text, var(--settings-accent)); }
   .metro-tilt { transition: transform 100ms ease-out; }
   .metro-tilt:active { transform: scale(0.97) perspective(400px) rotateX(2deg); }
   .metro-row { @apply flex items-center gap-4 px-4 py-3.5 border-b border-surface-border metro-tilt; }
