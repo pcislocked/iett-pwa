@@ -108,7 +108,7 @@ describe('SettingsPage', () => {
     renderSettings('/settings')
     expect(screen.getByRole('heading', { name: 'Ayarlar' })).toBeInTheDocument()
     expect(screen.getByText('iett-pwa · v1.0.0')).toBeInTheDocument()
-    for (const section of ['appearance', 'stop', 'map', 'advanced', 'language']) {
+    for (const section of ['appearance', 'stop', 'map', 'advanced', 'language', 'about']) {
       expect(screen.getByTestId(`settings-menu-${section}`)).toHaveAttribute('href', `/settings/${section}`)
     }
     expect(screen.getByTestId('settings-menu-language')).toHaveTextContent('Türkçe')

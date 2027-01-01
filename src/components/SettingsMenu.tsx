@@ -95,6 +95,10 @@ export default function SettingsMenu({ language, gpsConsent }: {
 
       <section className="settings-group overflow-hidden" aria-labelledby="settings-about">
         <h2 id="settings-about" className="settings-heading px-4 pt-3 pb-1">{t('settings.about')}</h2>
+        <MenuRow to="/settings/about" testId="settings-menu-about" color="#ff9500"
+          title={t('aboutPage.menuTitle')} subtitle={t('aboutPage.menuSub')}>
+          <path fillRule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 4.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM10.5 11h3v6.5h-3Z" />
+        </MenuRow>
         <div
           aria-disabled="true"
           data-testid="settings-help-soon-row"

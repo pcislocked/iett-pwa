@@ -5,6 +5,7 @@ import { resetDismissedPwaAnnouncements } from '@/hooks/usePwaAnnouncements'
 import { type Settings, clampRefreshInterval, loadSettings, saveSettings } from '@/utils/settings'
 import { useUserPrefs, type StopMapSplitMode } from '@/hooks/useUserPrefs'
 import SettingsMenu from '@/components/SettingsMenu'
+import AboutSettingsSection from '@/components/AboutSettingsSection'
 import CompactBackButton from '@/components/CompactBackButton'
 import ArrivalDensityPicker from '@/components/ArrivalDensityPicker'
 import WelcomeOnboardingModal from '@/components/WelcomeOnboardingModal'
@@ -29,9 +30,9 @@ import {
 
 const StartupTracePanel = lazy(() => import('@/components/StartupTracePanel'))
 
-type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced' | 'diagnostics'
+type SettingsSection = 'language' | 'appearance' | 'stop' | 'map' | 'advanced' | 'about' | 'diagnostics'
 
-const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced', 'diagnostics'])
+const VALID_SECTIONS = new Set<string>(['language', 'appearance', 'stop', 'map', 'advanced', 'about', 'diagnostics'])
 
 const LANGUAGE_OPTIONS: ReadonlyArray<{ code: string; label: string; native: string }> = [
   { code: 'tr', label: 'Türkçe', native: 'TR' },
@@ -398,6 +399,7 @@ export default function SettingsPage() {
     stop: t('settings.menuStop'),
     map: t('settings.menuMapGps'),
     advanced: t('settings.menuAdvanced'),
+    about: t('settings.about'),
     diagnostics: t('settings.startupTraceTitle', { defaultValue: 'Açılış İzleme (Startup Trace)' }),
   }
 
@@ -1046,6 +1048,9 @@ export default function SettingsPage() {
           </div>
         </>
       )}
+
+      {/* ── SUB-MENU: ABOUT (/settings/about) ── */}
+      {activeSection === 'about' && <AboutSettingsSection />}
 
       {/* ── SUB-MENU 6: DEVELOPER DIAGNOSTICS (/settings/diagnostics) ── */}
       {activeSection === 'diagnostics' && (
