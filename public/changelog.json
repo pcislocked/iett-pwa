@@ -1,6 +1,35 @@
 {
-  "updatedAt": "2026-12-26",
+  "updatedAt": "2027-01-01",
   "releases": [
+    {
+      "version": "0.5.3.1",
+      "date": "2027-01-01",
+      "title": {
+        "tr": "Uygulama Hakkında Sayfası ve Okunabilirlik İyileştirmeleri",
+        "en": "About This App Page & Readability Improvements"
+      },
+      "changes": {
+        "tr": {
+          "added": [
+            "Ayarlar menüsüne uygulamanın ilkelerini, açık kaynak bileşenlerini ve veri durumu açıklamalarını içeren Uygulama Hakkında sayfası eklendi."
+          ],
+          "fixed": [
+            "Açık temada Ayarlar bölüm başlıklarının okunabilirliği iyileştirildi.",
+            "Çeşitli sorunlar giderildi."
+          ]
+        },
+        "en": {
+          "added": [
+            "Added an About This App page in Settings outlining the project's principles, open-source ecosystem, and data status guide."
+          ],
+          "fixed": [
+            "Improved Settings section heading readability in Light theme.",
+            "Fixed various issues."
+          ]
+        }
+      },
+      "url": "https://github.com/pcislocked/iett-pwa/releases/tag/v0.5.3.1"
+    },
     {
       "version": "0.5.3",
       "date": "2026-12-26",

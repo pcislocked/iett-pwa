@@ -5,6 +5,20 @@ All notable changes to iett-pwa will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.3.1] - 2027-01-01
+
+### Added
+- Dedicated `About This App` (`/settings/about`) section in Settings outlining the project's design principles, open-source ecosystem, and data status guide across Turkish, English, and Kurdish locales.
+
+### Changed
+- Raised the Nginx Home bundle rate limit from `3r/s` (`burst=12`) to `5r/s` (`burst=16`) and refreshed bilingual documentation.
+
+### Fixed
+- Improved Settings section heading contrast in Light theme to meet WCAG AA (`5.93:1`) and disabled implicit `:latest` container tag generation on hyphenated prerelease tags.
+
+### Security
+- Updated build-time dependency overrides (`minimatch >= 11.0.25` and `glob >= 15.0.14`) and patched minor dependencies to clear open security advisories.
+
 ## [0.5.3] - 2026-12-26
 
 ### Added
